@@ -1,17 +1,28 @@
 package org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.mode_availability;
 
+import com.google.inject.Inject;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.constraints.RemoteWalkConstraint;
 import org.matsim.api.core.v01.TransportMode;
 import org.matsim.api.core.v01.population.Person;
+import org.matsim.contrib.drt.run.MultiModeDrtConfigGroup;
 import org.matsim.contribs.discrete_mode_choice.model.DiscreteModeChoiceTrip;
 import org.matsim.contribs.discrete_mode_choice.model.mode_availability.ModeAvailability;
 import org.matsim.core.population.PersonUtils;
+import org.matsim.core.config.Config;
 
 import java.util.*;
 
 import static org.eqasim.switzerland.ch_cmdp.mode_choice.utilities.estimators.Utils.destinationIsWork;
 
 public class SwissDetailedModeAvailability implements ModeAvailability {
+    private final List<String> drtModes;
+
+    @Inject
+    public SwissDetailedModeAvailability(Config config) {
+        drtModes = config.getModules().get(MultiModeDrtConfigGroup.GROUP_NAME) instanceof MultiModeDrtConfigGroup drt
+                ? drt.modes().toList() : List.of();
+    }
+
     @Override
     public Collection<String> getAvailableModes(Person person, List<DiscreteModeChoiceTrip> trips) {
         Boolean isFreight = (Boolean) person.getAttributes().getAttribute("isFreight");
@@ -21,6 +32,10 @@ public class SwissDetailedModeAvailability implements ModeAvailability {
         }
 
         Collection<String> modes = new HashSet<>();
+
+        // Passenger DRT is opt-in through configuration. Keep freight truck-only above;
+        // trip constraints handle service hours/areas. Add any future passenger eligibility here.
+        modes.addAll(drtModes);
 
         // Modes that are always available
         modes.add(TransportMode.walk);

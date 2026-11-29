@@ -15,6 +15,7 @@ import org.eqasim.switzerland.ch_cmdp.rustRouting.RustRoutingModule;
 import org.eqasim.switzerland.ch_cmdp.routing.MissingTripRoutingModule;
 import org.eqasim.switzerland.ch_cmdp.dsim.DsimIntegration;
 import org.eqasim.switzerland.ch_cmdp.dsim.DsimJvmSupport;
+import org.eqasim.switzerland.ch_cmdp.drt.SwissDrtSetup;
 import org.eqasim.core.components.routing.speedy.MemoryEfficientRoutingModule;
 import org.eqasim.core.components.travel_time.FloatTravelTimeModule;
 import org.eqasim.core.components.scoring.AnalysisOnlyScoringModule;
@@ -49,6 +50,9 @@ import java.io.IOException;
  *
  * <p>Optional arguments (boolean options take {@code true} or {@code false}):
  * <ul>
+ *   <li>{@code --drt-vehicles PATH}: opt into a free, door-to-door DRT starter (QSim only).
+ *       See {@link SwissDrtSetup} for fleet generation, settings and remaining modelling work.
+ *       Omit this option when DRT is already configured in the input XML.</li>
  *   <li>{@code --dsim-simulate-bikes}: default {@code false}. Simulate capacity-free bikes on an
  *       isolated network layer in DSim; the temporary layer is removed for final scenario export.</li>
  *   <li>{@code --teleport-bike}: default is obtained from the config. Teleport bikes at 4 m/s with distance factor 1.4, including with QSim.
@@ -90,7 +94,7 @@ public class RunSimulation {
                 .allowOptions(ScenarioAttributeCleaner.OPTION, MemoryEfficientRoutingModule.OPTION,
                         FloatTravelTimeModule.OPTION, DsimIntegration.OPTION, DsimIntegration.SIMULATE_BIKES_OPTION,
                         PtRouteCacheModule.OPTION, SimulationRuntime.TELEPORT_BIKE_OPTION, AnalysisOnlyScoringModule.OPTION,
-                        RustRoutingModule.OPTION) //
+                        RustRoutingModule.OPTION, SwissDrtSetup.VEHICLES_OPTION) //
                 .allowPrefixes("mode-parameter", "cost-parameter", "preventwaitingtoentertraffic", "samplingRateForPT") //
                 .build();
         boolean lightenScenario = ScenarioAttributeCleaner.isEnabled(cmd);
@@ -103,6 +107,7 @@ public class RunSimulation {
                 new SimulationRuntimeConfigGroup(), new RustRoutingConfigGroup(), new WalkConfigGroup());
         configurator.updateConfig(config);
         configurator.configure(config);
+        SwissDrtSetup.applyCommand(cmd, config);
         cmd.applyConfiguration(config);
         PtRouteCacheModule.applyCommand(cmd, config);
         var rustSettings = RustRoutingModule.applyCommand(cmd, config);
@@ -141,6 +146,7 @@ public class RunSimulation {
             if (floatTravelTimes) controller.addOverridingModule(new FloatTravelTimeModule());
             if (dsim == null) configurator.configureController(controller);
             else dsim.configureController(controller, configurator);
+            SwissDrtSetup.configureController(controller);
             // Preserve the tested QSim scoring optimization; DSim retains its own scoring setup.
             // The module falls back to conventional scoring when the configuration requires it.
             if (dsim == null && analysisOnlyScoring) controller.addOverridingModule(new AnalysisOnlyScoringModule());
@@ -165,6 +171,9 @@ public class RunSimulation {
             if (dsim == null) {
                 controller.addOverridingModule(new SBBTransitModule());
                 controller.configureQSimComponents(components -> {
+                    // Each configureQSimComponents call replaces the previous selection.
+                    // Keep DRT active when installing the Swiss transit engine last.
+                    SwissDrtSetup.configureQSim(config, components);
                     new SBBTransitEngineQSimModule().configure(components);
                 });
                 controller.addOverridingQSimModule(new SampledTransitDwellQSimModule());

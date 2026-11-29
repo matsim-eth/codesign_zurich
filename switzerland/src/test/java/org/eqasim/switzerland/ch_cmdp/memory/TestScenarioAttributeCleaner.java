@@ -74,7 +74,7 @@ public class TestScenarioAttributeCleaner {
         var vehicle = VehicleUtils.createVehicle(Id.createVehicleId("car"), VehicleUtils.createDefaultVehicleType());
         VehicleUtils.insertVehicleIdsIntoAttributes(person, Map.of("car", vehicle.getId()));
         Object assignments = person.getAttributes().getAttribute("vehicles");
-        var availability = new SwissDetailedModeAvailability();
+        var availability = new SwissDetailedModeAvailability(scenario.getConfig());
         var modes = availability.getAvailableModes(person, List.of());
 
         assertTrue(ScenarioAttributeCleaner.clean(scenario) > 0);
