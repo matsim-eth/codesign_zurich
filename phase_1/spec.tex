@@ -1,0 +1,123 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+% --- Packages ---
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{url}
+\makeatletter\g@addto@macro{\UrlBreaks}{\UrlOrds}\makeatother
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{parskip}
+\usepackage{microtype}
+\usepackage{amsmath, amssymb, mathtools}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% --- Tables: small longtables with booktabs rules; one macro per row shape ---
+\renewcommand{\_}{\textunderscore\allowbreak{}}
+\providecommand{\tabstart}[2]{\begingroup\small\begin{longtable}{@{}#1@{}}\toprule #2 \\ \midrule \endhead}
+\providecommand{\tabend}{\bottomrule\end{longtable}\endgroup}
+\providecommand{\typerow}[3]{{\raggedright #1\par} & {\raggedright #2\par} & {\raggedright #3\par} \\}
+
+% --- Style ---
+\hypersetup{colorlinks=true, linkcolor=blue!60!black, urlcolor=blue!60!black}
+\titleformat{\section}{\large\bfseries}{}{0em}{}[\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries}{}{0em}{}
+\setlength{\emergencystretch}{1em}
+\setlist{itemsep=0.3em,topsep=0.4em,parsep=0pt}
+\pagestyle{fancy}
+\fancyhf{}
+\setlength{\headheight}{14pt}
+\rhead{\textit{Phase 1: software specification}}
+\lhead{\textit{v0.1 \textperiodcentered{} \today}}
+\cfoot{\thepage}
+
+\begin{document}
+
+% --- Title page ---
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\Huge\bfseries Phase 1: software specification\par}
+  \vspace{0.5cm}
+  {\Large Software Design Document\par}
+  \vspace{1cm}
+  {\large Version 0.1 \textperiodcentered{} \today\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+Status (10 Dec 2026): skeleton with the facts on the code base and on the data available for the metrics.
+The Jira epic \emph{Spec file} fixes the scope and writes the existing components.
+The changelog and the experiment register grow while we work.
+
+\section{Code base}
+
+\begin{itemize}
+  \item Branch \texttt{cmdp\_codesign} (remote \texttt{origin}, \path{matsim-eth/codesign_zurich}) = \path{origin/cmdp} (\texttt{e2f38362f},
+  13 Nov 2026) plus one commit, \texttt{3817caa85} (29 Nov 2026): the opt-in DRT setup \path{ch_cmdp/drt/SwissDrtSetup}.
+  \item The supplied jars, \path{data/zurich_scenario/switzerland_run.jar} and
+  \path{data/zurich_scenario/Zurich_drt_example/switzerland-drt.jar} (built 2 Dec 2026), contain four classes
+  that this branch lacks:
+  \begin{itemize}
+    \item \path{ch_cmdp/mode_choice/constraints/AirportConstraint}
+    \item \path{ch_cmdp/runtime/SimulationRunner}
+    \item \path{ch_cmdp/runtime/ExportBikeRouting}
+    \item \path{ch_cmdp/trucks/TruckLinkData}
+  \end{itemize}
+  \item All four are on \path{upstream/cmdp_new_developments} (eqasim-org), 21 commits ahead of this branch (head
+  \texttt{f4a765451}, 7 Dec 2026; local remote-tracking refs, read 10 Dec 2026). Its last commit before
+  2 Dec 2026 is \texttt{6e20d2348} (28 Nov 2026).
+  \item \texttt{switzerland-drt.jar} adds the DRT setup of \texttt{3817caa85}; its sources are in the jar under
+  \path{META-INF/drt-sources/}.
+  \item Both supplied configs list \texttt{AirportConstraint} in their trip constraints (\texttt{tripConstraints}).
+\end{itemize}
+
+\section{Data available for the metrics}
+
+Read on 10 Dec 2026 in the baseline output (\path{data/zurich_scenario/simulation_output/}) and in the code. The
+metrics of \texttt{scoping.tex} can be computed from these data; which data a metric uses is decided by its
+implementation.
+
+\tabstart{L{3.3cm}L{4.5cm}L{6.9cm}}{Data & File or component & Content}
+\typerow{Link volumes and travel times per hour}{MATSim link statistics (\texttt{linkstats})}{fields \texttt{LINK}, \texttt{ORIG\_ID}, \texttt{FROM}, \texttt{TO}, \texttt{LENGTH}, \texttt{FREESPEED}, \texttt{CAPACITY}, volumes \texttt{HRS} and travel times \texttt{TRAVELTIME} per hour (strings of \texttt{CalcLinkStats} in the supplied jar); written every \path{linkStats.writeLinkStatsInterval} iterations (100 in the config), averaged over \path{linkStats.averageLinkStatsOverIterations} (8); the baseline, 40 iterations, wrote none}
+\typerow{Link passages per hour}{\path{output_detailed_link_statistics.csv.gz}}{\texttt{link\_id}, \texttt{hour}, \texttt{start\_time\_s}, \texttt{end\_time\_s}, \texttt{cars}, \texttt{trucks}, \texttt{bikes}, \texttt{buses}, \texttt{cars\_french}, \texttt{cars\_crossborder}, \texttt{cars\_swiss}, \texttt{cars\_unknown}; final iteration; no travel times (\path{docs/detailed_link_statistics.md})}
+\typerow{Link flows per hour}{\path{output_traffic_flow.csv}, \path{output_traffic_flow_daily_counts.csv}}{\texttt{linkId} with \texttt{bin0} to \texttt{bin23}; \texttt{linkId} with \texttt{dailyCount}}
+\typerow{Intersection delays per link and hour}{\path{ITERS/it.N/N.traffic_light_delay.csv}, \path{N.traffic_light_unsignalizedIntersection.csv}}{\texttt{linkId} with hourly bins (5--23 h for signals, 0--24 h for unsignalised intersections); unit not stated in the files}
+\typerow{Vehicle movements with times}{events: \path{output_events.xml.zst}, \path{ITERS/it.N/N.events.xml.zst}}{any time bin; 0.69 GB in the baseline output}
+\typerow{Utility of each person's selected plan}{\path{dmc_utilities.csv}}{\texttt{person\_id;utility}; written at shutdown (\texttt{UtilitiesWriterHandler})}
+\typerow{Utilities of all alternatives}{\path{ITERS/it.N/N.detailed_utilities.csv}}{written when the logit selector's \texttt{writeDetailedUtilities} is true (\texttt{UtilityWriter})}
+\typerow{Trips and legs}{\path{output_trips.csv.zst}, \path{output_legs.csv.zst}}{columns not read: no Zstandard reader on the workstation}
+\typerow{Robotaxi rides}{\path{eqasim_drt_passenger_rides.csv}, when \path{eqasim.analysisInterval} > 0}{\texttt{person\_id}, \texttt{operator\_id}, \texttt{main\_mode}, \texttt{vehicle\_id}, \texttt{origin\_link\_id}, \texttt{origin\_x}, \texttt{origin\_y}, \texttt{destination\_link\_id}, \texttt{destination\_x}, \texttt{destination\_y}, \texttt{departure\_time}, \texttt{arrival\_time}, \texttt{waiting\_time}, \texttt{distance} (\path{core/simulation/modes/drt/analysis/passengers/PassengerAnalysisWriter})}
+\typerow{PT passengers per link}{\path{pt_link_volumes.csv.gz}}{15-min bins: \texttt{timeBin}, \texttt{linkId}, \texttt{lineId}, \texttt{lineName}, \texttt{routeId}, \texttt{route\_direction}, \texttt{line\_main\_direction}, \texttt{passengers}}
+\typerow{PT boardings per stop}{\path{pt_passenger_counts.csv.gz}}{15-min bins: \texttt{time\_bin}, \texttt{stop\_id}, \texttt{line\_id}, \texttt{line\_name}, \texttt{route\_id}, \texttt{route\_direction}, \texttt{line\_main\_direction}, \texttt{vehicle\_id}, \texttt{boardings}, \texttt{alightings}}
+\typerow{Emissions}{not written by the run; \path{core/components/emissions}}{\texttt{RunComputeEmissionsEvents} (needs \path{--hbefa-cold-avg}, \path{--hbefa-hot-avg}); \texttt{RunExportEmissionsNetwork} (per link and time bin: \path{--time-bin-size}, default 3600 s; \path{--pollutants}, default \texttt{PM,CO,NOx}); \texttt{RunComputeEmissionsGrid} (a grid over a polygon)}
+\typerow{PT fares}{not written by the run}{computed in mode choice by the Swiss PT cost models (\path{ch_cmdp/mode_choice/costs})}
+\typerow{Person attributes}{the population}{\texttt{age}, \texttt{sex}, \texttt{incomePerCapita}, \texttt{employed}, \texttt{home\_coordinate\_x}, \texttt{home\_coordinate\_y}, \texttt{ovgk}, \texttt{subscriptions}, \texttt{cantonName}, \texttt{isFreight}, \texttt{isCrossBorder}, \texttt{isOutside}; no ethnicity, no urgency}
+\typerow{Network}{\path{zurich_network.xml.gz}, \path{output_network.xml.zst}}{link length, free-flow speed, capacity}
+\typerow{City polygon}{\path{gis/zurich_city.shp}}{CH1903+/LV95, the coordinate system of the scenario}
+\tabend
+
+\section{Existing components used by the study}
+
+The Jira task \emph{Write version 0.1: the existing components used by the study} writes this section.
+
+\section{Changes}
+
+\tabstart{L{2.4cm}L{6.0cm}L{4.0cm}L{2.0cm}}{Date & Change & Files & Commit}
+\tabend
+
+\section{Experiments}
+
+\tabstart{L{1.0cm}L{2.4cm}L{2.2cm}L{2.0cm}L{1.3cm}L{2.4cm}L{1.6cm}}{ID & Purpose & Jar and config & Knob values & Seeds & Output folder & Result}
+\tabend
+
+\end{document}

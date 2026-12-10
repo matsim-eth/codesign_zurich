@@ -7,3 +7,21 @@ dependency-reduced-pom.xml
 *.iml
 *.idea
 simulation_output
+/data/
+
+# LaTeX build files
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.dvi
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+*.xdv
