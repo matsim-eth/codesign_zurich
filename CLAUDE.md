@@ -25,7 +25,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Path | Content | Edit it when |
 |---|---|---|
 | `phase_1/scoping.tex` and its PDF | The framework: the templates of the target, the knobs and the metrics | a template is agreed |
-| `phase_1/spec.tex` and its PDF | The code the study uses, the data available for the metrics, the implementation choices, the changelog, the experiment register | the code changes; an implementation choice is made; an experiment is planned or run |
+| `phase_1/spec.tex` and its PDF | The vision, the components and the interfaces of the study; how to use Euler; the code base and the data available for the metrics; the implementation choices; the changelog; the experiment register | an interface or a component changes; an implementation choice is made; the code changes; an experiment is planned or run |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
 | `phase_1/Features needed from digital twin.pdf` | The first overview of the metrics and the knobs | never: it is the source of `scoping.tex` |
 | `CLAUDE.md` | This guide | the organisation, the workflow or the commands change |
@@ -44,6 +44,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   parameter value and no implementation choice. The person in charge of a task decides its implementation
   and records it in `phase_1/spec.tex`. Parameter values are chosen when an experiment is designed
   (user, 10 Dec 2026).
+- **Setup stage: vision and interfaces only** (user, 10 Dec 2026). While the study is being set up,
+  `phase_1/spec.tex` defines the vision, the components and the interfaces (the data the components
+  exchange) on which everyone will work. No code is written and no implementation is chosen at this stage.
+- **One run file per run** (user, 10 Dec 2026). All parameters of a run (strategy, scenario, settings) are
+  read from one YAML file; nothing is set by hand or written into the code (`phase_1/spec.tex`, *Data
+  objects*, *Run file*).
+- **No personal or sensitive data in git** (user, 10 Dec 2026). Each collaborator uses their own Euler
+  account. Personal settings (user name, share, paths) live in files ending in `.local.yaml`, which git
+  ignores; credentials, keys, run folders, outputs and scenario data are never committed; records store
+  locations relative to the root folder of the personal settings (`phase_1/spec.tex`, *Using Euler*).
 - **Metric definitions are inputs.** Every metric is computed by the scheme of `phase_1/scoping.tex`,
   *Metrics*, with its parameters read from an input file. Never hard-code a definition (user, 10 Dec 2026).
 - **`phase_1/spec.tex` is updated while working**: it integrates the existing documentation with what we

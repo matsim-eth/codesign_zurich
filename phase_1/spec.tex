@@ -19,12 +19,19 @@
 \usepackage{amsmath, amssymb, mathtools}
 \usepackage{array}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
 
 % --- Tables: small longtables with booktabs rules; one macro per row shape ---
 \renewcommand{\_}{\textunderscore\allowbreak{}}
 \providecommand{\tabstart}[2]{\begingroup\small\begin{longtable}{@{}#1@{}}\toprule #2 \\ \midrule \endhead}
 \providecommand{\tabend}{\bottomrule\end{longtable}\endgroup}
 \providecommand{\typerow}[3]{{\raggedright #1\par} & {\raggedright #2\par} & {\raggedright #3\par} \\}
+\providecommand{\quadrow}[4]{{\raggedright #1\par} & {\raggedright #2\par} & {\raggedright #3\par} & {\raggedright #4\par} \\}
+% --- Block heading inside a component description ---
+\providecommand{\blockhead}[1]{\par\noindent\textbf{#1}\par\nobreak}
+% --- A page of the Euler documentation, given by its path and linked ---
+\providecommand{\eulerpage}[1]{\href{https://docs.hpc.ethz.ch/#1}{\path{#1}}}
 
 % --- Style ---
 \hypersetup{colorlinks=true, linkcolor=blue!60!black, urlcolor=blue!60!black}
@@ -55,9 +62,382 @@
 \tableofcontents
 \newpage
 
-Status (10 Dec 2026): skeleton with the facts on the code base and on the data available for the metrics.
-The Jira epic \emph{Spec file} fixes the scope and writes the existing components.
+Status (10 Dec 2026): version 0.1 sets the vision, the components and the interfaces of the study. No
+implementation is chosen yet. The sections on the code base and on the data available for the metrics hold
+facts read in the repository. The section on Euler holds facts read in ETH's documentation on 10 Dec 2026.
 The changelog and the experiment register grow while we work.
+
+\section{Vision and principles}
+
+The study evaluates joint strategies of the municipality and of the robotaxi operator by simulation, and
+searches for the Pareto front of the Stackelberg equilibria (\texttt{scoping.tex}, \emph{Target}). This
+specification fixes the components of the study and the data they exchange, so that collaborators can build
+different components at the same time.
+
+\begin{itemize}
+  \item \textbf{One run file per run.} All parameters of a run (strategy, scenario, settings) are read from
+  one file in YAML (user, 10 Dec 2026). Nothing is set by hand or written into the code.
+  \item \textbf{Knobs are inputs.} Every knob reaches the simulation as an input of the run. No knob needs a
+  change of code between runs.
+  \item \textbf{Metrics after the run.} The metrics are computed from the stored outputs of a run and from the
+  file of metric definitions (\texttt{scoping.tex}, \emph{Metrics}). A new definition needs no new run when
+  the outputs it needs were kept.
+  \item \textbf{Reproducible runs.} The run file and the code version determine a run; its run record keeps
+  both.
+  \item \textbf{Interfaces only.} The components exchange only the data objects of section \emph{Data
+  objects}. Each component can be built and tested alone, on stored or mock data.
+  \item \textbf{Black-box search.} The search driver sees a run as a black box: a run file goes in, a metric
+  record comes out, with simulation noise.
+  \item \textbf{Person-agnostic setup.} Nothing in the repository depends on one person's account. Personal
+  settings and credentials stay out of git (section \emph{Using Euler}).
+  \item \textbf{Open choices.} Apart from the YAML run file, the file formats, languages, libraries and tools
+  are chosen by the person in charge of each component and recorded here (agreed 10 Dec 2026).
+\end{itemize}
+
+\section{Architecture}
+
+\tabstart{L{3.0cm}L{4.1cm}L{5.0cm}L{2.4cm}}{Component & Responsibility & Input $\to$ output & Jira epic}
+\quadrow{Model extensions}{Make every knob act on the simulation}{knob values in the run folder $\to$ behaviour of the run}{Code changes}
+\quadrow{Run builder}{Assemble all inputs of one run}{run file $\to$ run folder}{Euler pipeline}
+\quadrow{Run executor}{Run the simulation on Euler}{run folder $\to$ outputs and run record}{Euler pipeline}
+\quadrow{Metric extraction}{Compute the metrics and the money flows}{outputs of the run and of its reference run, metric definitions $\to$ metric record}{Code changes}
+\quadrow{Search driver}{Choose the runs; estimate the front of the equilibria}{knob domains, metric definitions, metric records $\to$ run files, search result}{Search method}
+\quadrow{Experiment register}{Record each experiment}{experiment entry $\to$ section \emph{Experiments}}{Pilot experiments}
+\tabend
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  comp/.style={rectangle, rounded corners, draw=gray!70, fill=blue!8, minimum width=3.4cm,
+               minimum height=1.0cm, align=center, font=\small},
+  file/.style={rectangle, draw=gray!70, fill=white, minimum width=2.8cm, minimum height=0.8cm,
+               align=center, font=\small},
+  data/.style={-{Stealth[length=2.2mm]}, line width=0.6pt, draw=black!70},
+  prov/.style={-{Stealth[length=2.2mm]}, line width=0.6pt, draw=black!70, dashed},
+  lab/.style={font=\footnotesize, align=center}
+]
+  \node[comp] (mx) at (7,5.2) {Model extensions};
+  \node[comp] (rb) at (0,2.6) {Run builder};
+  \node[comp] (re) at (7,2.6) {Run executor\\(Euler)};
+  \node[comp] (sd) at (0,0) {Search driver};
+  \node[comp] (me) at (7,0) {Metric extraction};
+  \node[file] (kd) at (0,-2.4) {knob domains};
+  \node[comp] (er) at (3.5,-2.4) {Experiment register};
+  \node[file] (md) at (7,-2.4) {metric definitions};
+  \draw[data] (sd) -- node[lab, left] {run file\\(YAML)} (rb);
+  \draw[data] (rb) -- node[lab, above] {run folder} (re);
+  \draw[data] (re) -- node[lab, right] {outputs,\\run record} (me);
+  \draw[data] (me) -- node[lab, below] {metric record} (sd);
+  \draw[data] (kd) -- (sd);
+  \draw[data] (md) -- (me);
+  \draw[prov] (mx) -- node[lab, right] {code version} (re);
+  \draw[prov] (sd.south east) -- node[lab, right, pos=0.4] {search\\result} (er.north west);
+\end{tikzpicture}
+\caption{The components of the study (rounded boxes), the input files of an experiment (square boxes) and
+the data objects they exchange (labels). Solid arrows carry data; dashed arrows carry the code version and the
+result that the register records.}
+\label{fig:architecture}
+\end{figure}
+
+\section{Components}
+
+Each component lists its responsibility, inputs, outputs, dependencies and acceptance criteria. The criteria
+test the interfaces only; how a component meets them is the choice of its owner.
+
+\subsection{Model extensions}
+\begin{itemize}
+  \item \textbf{Responsibility}: make each knob of \texttt{scoping.tex} act on the parts of the model in its
+  column \emph{Acts on}, with its value read from the run folder.
+  \item \textbf{Inputs}: the knob values in the run folder.
+  \item \textbf{Outputs}: the behaviour of the simulation: fleet, prices seen by people, service area,
+  people's parameters.
+  \item \textbf{Depends on}: the code base (Jira task \emph{Code base}).
+  \item \textbf{Build order}: 1.
+  \item \textbf{Jira}: epic \emph{Code changes}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Given two run folders that differ in one knob value, when both run with the same code version, then
+  each simulation uses its own value, with no change of code.
+  \item Tax and subsidy do not act on the simulation: they enter the money flows only (\texttt{scoping.tex},
+  \emph{Money flows}).
+\end{itemize}
+
+\subsection{Run builder}
+\begin{itemize}
+  \item \textbf{Responsibility}: turn a run file into a run folder.
+  \item \textbf{Inputs}: the run file; the scenario and the knob domains that it names.
+  \item \textbf{Outputs}: the run folder.
+  \item \textbf{Depends on}: Model extensions, which fix the inputs that each knob needs.
+  \item \textbf{Build order}: 2.
+  \item \textbf{Jira}: epic \emph{Euler pipeline}, task \emph{Run builder}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Given a run file with a value outside its knob domain, or an operator value that the municipality's
+  policy does not allow, when the builder runs, then it stops and names the knob.
+  \item Given a valid run file, then the run folder holds everything the run needs.
+\end{itemize}
+
+\subsection{Run executor}
+\begin{itemize}
+  \item \textbf{Responsibility}: run a run folder on Euler, keep the outputs listed in the run settings, and
+  write the run record.
+  \item \textbf{Inputs}: the run folder; the personal settings of the person who starts the run (section
+  \emph{Using Euler}).
+  \item \textbf{Outputs}: the kept outputs and the run record.
+  \item \textbf{Depends on}: Run builder.
+  \item \textbf{Build order}: 3.
+  \item \textbf{Jira}: epic \emph{Euler pipeline}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every run ends with a run record whose status is completed, failed or cancelled.
+  \item A run started by any collaborator from the same run folder and code version uses the same inputs and
+  the same random seed.
+  \item Run records hold locations relative to the root folder of the personal settings, never personal
+  paths.
+\end{itemize}
+
+\subsection{Metric extraction}
+\begin{itemize}
+  \item \textbf{Responsibility}: compute every metric of the metric definitions, and the money flows, from
+  the outputs of a run and of its reference run.
+  \item \textbf{Inputs}: the kept outputs of the run and of its reference run; the metric definitions; the
+  run file, for the knob values that the money flows use.
+  \item \textbf{Outputs}: the metric record.
+  \item \textbf{Depends on}: the outputs listed in the run settings. It can start now on the stored baseline
+  output.
+  \item \textbf{Build order}: 4.
+  \item \textbf{Jira}: epic \emph{Code changes}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Given new metric definitions, when the extraction runs again on the same outputs, then the metric
+  record changes with no new run.
+  \item A metric whose outputs are missing is listed as missing, not computed from other data.
+\end{itemize}
+
+\subsection{Search driver}
+\begin{itemize}
+  \item \textbf{Responsibility}: choose the runs to evaluate, and estimate the Pareto front of the
+  Stackelberg equilibria (\texttt{scoping.tex}, \emph{Target}).
+  \item \textbf{Inputs}: the knob domains; the metric definitions, for the roles; the budget of runs; the
+  metric records.
+  \item \textbf{Outputs}: the run files to evaluate; the search result.
+  \item \textbf{Depends on}: the run file and the metric record only. It can start now with a mock run.
+  \item \textbf{Build order}: 5.
+  \item \textbf{Jira}: epic \emph{Search method}; the user decides the method at a later stage
+  (10 Dec 2026).
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every run file it proposes lies in the knob domains.
+  \item The search result lists every evaluation it uses.
+\end{itemize}
+
+\subsection{Experiment register}
+\begin{itemize}
+  \item \textbf{Responsibility}: record each experiment: its parameter values, its runs, its result.
+  \item \textbf{Inputs}: the experiment entries.
+  \item \textbf{Outputs}: section \emph{Experiments} of this specification.
+  \item \textbf{Depends on}: none.
+  \item \textbf{Build order}: 6, from the first experiment.
+  \item \textbf{Jira}: epic \emph{Pilot experiments}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every run belongs to exactly one experiment.
+  \item The parameter values of an experiment are recorded before its first run.
+\end{itemize}
+
+\section{Data objects}
+
+The data objects are the interfaces between the components. Each table fixes the content of one object. The
+exact keys and the file format are chosen by the first owner who implements the object and recorded here; the
+run file is YAML.
+
+\subsection{Run file}
+
+One YAML file per run: the only source of the parameters of the run.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{run identifier}{the name of the run}{unique among all runs}
+\typerow{experiment}{the experiment that the run belongs to}{an experiment entry exists}
+\typerow{scenario}{the scenario: base inputs and values of the people's knobs $\omega$}{a scenario that exists}
+\typerow{strategy of the municipality}{the values of $\gamma$, $\psi$, $d$, $Z$}{each value in its knob domain}
+\typerow{strategy of the operator}{the values of $N$, the start points, the vehicle type, $f$}{each value in its knob domain and in $X_O(x_M)$}
+\typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has no robotaxi}
+\typerow{settings}{sample size $s$, number of iterations, random seed, computing resources, code version, outputs to keep}{the outputs to keep include those that the metric definitions need}
+\tabend
+
+\subsection{Scenario}
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{identifier}{the name of the scenario}{unique}
+\typerow{base inputs}{config, population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters}{for example the files of \path{data/zurich_scenario/}}
+\typerow{utility weights}{the people's mode-choice coefficients: a knob of the people}{---}
+\typerow{added demand}{an added population: tourists, users of on-demand services}{none, or a named population with its data source}
+\tabend
+
+\subsection{Knob domains}
+
+One per experiment.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{knob}{a knob of \texttt{scoping.tex}, \emph{Knobs}}{each knob appears once}
+\typerow{owner}{municipality, operator or people}{as in \texttt{scoping.tex}}
+\typerow{type}{real, integer, categorical, subset of zones, placement rule}{as in \texttt{scoping.tex}}
+\typerow{domain}{an interval, a set, a catalogue or a set of zones}{not empty}
+\typerow{unit}{the unit of the value}{---}
+\typerow{fixed value}{for a knob that the experiment keeps constant, its value}{in the domain}
+\tabend
+
+\subsection{Run folder}
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{run file}{a copy of the run file}{---}
+\typerow{simulation inputs}{the simulation config with the knob values applied, and the files that the knobs need (for example the fleet and the service area)}{built from the run file and the scenario only}
+\typerow{whole folder}{everything one run needs}{no other input than the code version and the personal settings}
+\tabend
+
+\subsection{Run record}
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{run identifier}{from the run file}{---}
+\typerow{status}{completed, failed or cancelled}{one of the three}
+\typerow{start and end time}{when the run started and ended}{---}
+\typerow{code version}{the commit and the jar used}{as in the run settings}
+\typerow{outputs}{where the kept outputs are stored}{relative to the root folder of the personal settings}
+\typerow{message}{the reason of a failure}{present when the status is failed}
+\tabend
+
+\subsection{Metric definitions}
+
+One per experiment.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{metric}{the name of the metric}{unique}
+\typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense (\texttt{scoping.tex}, \emph{Scheme})}{values allowed by \texttt{scoping.tex}}
+\typerow{role}{objective, constraint with its bound, or diagnostic}{---}
+\typerow{money flows}{the forms of $T$, $S$, $I$, $R$, $C$ and their parameter values (for example the operating costs)}{---}
+\typerow{needed outputs}{the outputs of a run that each metric reads}{included in the outputs to keep of the run settings}
+\tabend
+
+\subsection{Metric record}
+
+One per run.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{runs}{the run $r$ and its reference run $r_0$}{both completed}
+\typerow{definitions}{the version of the metric definitions used}{---}
+\typerow{values}{for each metric: value, unit, role}{one entry per metric of the definitions}
+\typerow{money flows}{$T$, $S$, $I$, $R$, $C$, $\Pi$, $B$}{---}
+\typerow{diagnostics}{where the tables per part (per hour, per link, per group) are stored}{relative locations}
+\typerow{missing}{the metrics that could not be computed, with the missing outputs}{---}
+\tabend
+
+\subsection{Search result}
+
+One per experiment.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{experiment}{the experiment of the search}{---}
+\typerow{evaluations}{every run file evaluated, with its metric records}{---}
+\typerow{best responses}{for each policy $x_M$ evaluated, the estimated best response of the operator, with its uncertainty}{---}
+\typerow{equilibria}{the estimated Stackelberg equilibria that meet the constraints (the set $Q$)}{---}
+\typerow{front}{the estimated Pareto front $P$, with its uncertainty}{---}
+\typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
+\tabend
+
+\subsection{Experiment entry}
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{experiment identifier}{the name of the experiment}{unique}
+\typerow{purpose}{what the experiment is for, in one sentence}{---}
+\typerow{parameter values}{scenario, knob domains, metric definitions, run settings}{recorded before the first run}
+\typerow{runs}{the run identifiers}{each run belongs to this experiment only}
+\typerow{result}{the search result, or a summary of the runs}{---}
+\typerow{status}{planned, running or done}{---}
+\tabend
+
+\section{Using Euler}
+
+The runs execute on the ETH Euler cluster (user, 9 Dec 2026). Every collaborator uses it in the same way,
+with their own account; nothing in the repository depends on one person (user, 10 Dec 2026).
+
+\subsection{Rules for a shared setup}
+\begin{itemize}
+  \item \textbf{Own account}: each collaborator runs jobs with their own Euler account, charged to the share
+  agreed for the study (Jira task \emph{Euler access and shared scenario copy}).
+  \item \textbf{Personal settings}: each collaborator keeps their settings in a file whose name ends in
+  \path{.local.yaml}: the Euler user name, the share, the root folder of their runs, the location of the
+  shared scenario copy. Git ignores these files. A template with the same keys and no values is committed
+  with the run executor.
+  \item \textbf{Never in git}: credentials and keys (SSH keys, tokens such as \texttt{GITHUB\_TOKEN}),
+  personal settings, cluster logs, run folders and outputs, scenario data. The \path{.gitignore} of the
+  repository excludes them.
+  \item \textbf{No personal key on Euler}: to reach the repository from Euler, a collaborator uses a deploy
+  key or an access token restricted to this repository, with the minimum privileges and an expiry date
+  (ETH's rule, subsection \emph{Euler facts}).
+  \item \textbf{Outside the repository}: run folders and outputs live under the root folder of the personal
+  settings, outside the repository.
+  \item \textbf{Relative locations}: run records, metric records and the experiment register store locations
+  relative to the root folder of the personal settings, never personal paths.
+  \item \textbf{One scenario copy}: one copy of the scenario lives in group storage on Euler (Project or Work,
+  subsection \emph{Storage}); each collaborator points to it in their personal settings. Only a shareholder
+  group that bought such storage has it (Jira task \emph{Euler access and shared scenario copy}).
+\end{itemize}
+
+\subsection{Euler facts}
+
+Read on 10 Dec 2026 in the official documentation of the ETH HPC service, \url{https://docs.hpc.ethz.ch/}.
+The column \emph{Page} gives the page under that address.
+
+\tabstart{L{2.6cm}L{8.4cm}L{4.0cm}}{Topic & Fact & Page}
+\typerow{Account}{Open to every ETH member; created at the first SSH login. Strictly personal: never shared, not even with the supervisor. Nobody runs jobs from another person's account.}{\eulerpage{users/user_account/}, \eulerpage{support/faq/}}
+\typerow{External collaborators}{They need an ETH guest account: their ETH sponsor asks the department's IT support group (ISG) to create it, linked to a valid e-mail address and with the VPN enabled.}{\eulerpage{tutorials/getting-started/}}
+\typerow{Login}{\texttt{ssh <username>@euler.ethz.ch} with the ETH user name and password, from the ETH network or through the ETH VPN only.}{\eulerpage{connections/ssh/}, \eulerpage{connections/firewall/}}
+\typerow{Login nodes}{Light tasks only: editing, compiling, preparing and submitting jobs, managing files and transfers. Computations go to the batch system.}{\eulerpage{hardware/login_nodes/}, \eulerpage{support/faq/}}
+\typerow{Keys on Euler}{Never store a personal private key on Euler. To reach a repository, use a deploy key or an access token restricted to that repository, with the minimum privileges and an expiry date.}{\eulerpage{connections/ssh/}}
+\typerow{Shares}{The public share is free for every ETH member: at most 48 cores and 128 GiB of memory, no GPU, no guaranteed resources. A shareholder group uses, on average, a share of the cluster proportional to its investment. \texttt{my\_share\_info} lists the shares of a user.}{\eulerpage{users/user_account/}, \eulerpage{users/shareholders/}}
+\typerow{Charging a job}{\texttt{sbatch -A <share>} for one job, or the line \texttt{account=<share>} in \texttt{\textasciitilde/.slurm/defaults}. The public share is named \texttt{public}.}{\eulerpage{batchsystem/slurm/}}
+\typerow{Jobs}{Slurm: a job script submitted with \texttt{sbatch}. A job that requests nothing gets 1 core, 1024 MB of memory per core and 1 hour. Do not specify partitions.}{\eulerpage{batchsystem/slurm/}, \eulerpage{batchsystem/submission-line-advisor/}}
+\typerow{Job length}{No maximum is stated in the documentation. News items name batch queues of 4 h, 24 h and 120 h.}{\eulerpage{news/2026-04-30-emergency-security-maintenance/}}
+\typerow{Job arrays}{\texttt{sbatch -{}-array=1-N}; each job finds its index in \texttt{\$SLURM\_ARRAY\_TASK\_ID}. No maximum size is stated.}{\eulerpage{batchsystem/slurm/}}
+\typerow{Internet on compute nodes}{None by default. \texttt{module load eth\_proxy} opens it, with limited capacity: thousands of jobs must not reach the same external service at the same time.}{\eulerpage{connections/firewall/}}
+\typerow{Java and Maven}{The Java page gives \texttt{module load stack/2024-06 openjdk/25.0.2\_10}. The module list of stack 2024-06 holds OpenJDK 11, 17 and 21, not 25, and \texttt{maven/3.8.4}. The command \texttt{module spider openjdk} on Euler settles it.}{\eulerpage{software/proglang/java/}, \eulerpage{software/software-stack/}}
+\typerow{Python}{Modules \texttt{python/3.9.18} to \texttt{python/3.12.8} with stack 2024-06; own packages in a virtual environment (\texttt{python -m venv}).}{\eulerpage{software/proglang/python/}}
+\typerow{Data transfer}{\texttt{rsync} or \texttt{scp} to \texttt{euler.ethz.ch}; Globus for users with access to Project storage. For terabytes, contact cluster support first.}{\eulerpage{support/faq/}, \eulerpage{tutorials/getting-started/}, \eulerpage{services/globus/}}
+\typerow{Support}{\texttt{cluster-support@id.ethz.ch}. Maintenance and outages are announced on the mailing list cluster-news.}{\eulerpage{support/contact/}}
+\tabend
+
+\subsection{Storage}
+
+From the page \eulerpage{hardware/storage/}, read on 10 Dec 2026.
+
+\tabstart{L{1.5cm}L{5.2cm}L{2.8cm}L{5.0cm}}{Storage & Location and access & Limits & Backup and deletion}
+\quadrow{Home}{\path{/cluster/home/<username>} (\texttt{\$HOME}); personal and private}{50 GB; 500,000 files and folders}{snapshots hourly and daily, backup every night; deleted with the ETH account}
+\quadrow{Scratch}{\path{/cluster/scratch/<username>} (\texttt{\$SCRATCH}); personal}{2.5 TB; 1,000,000 files and folders}{no backup; files deleted after 2 weeks (15 days in the usage rules of the same page)}
+\quadrow{Project}{\path{/cluster/project/<group>}; members of a shareholder group that bought it}{set by the group}{snapshots hourly and daily, backups several times a week, kept 90 days; never deleted}
+\quadrow{Work}{\path{/cluster/work/<group>}; members of a shareholder group that bought it; for large files}{set by the group}{backups several times a week; never deleted}
+\quadrow{Tmp}{\texttt{\$TMPDIR} on the compute node, one folder per job, requested with \texttt{-{}-tmp=<size>}}{the disk of the node}{no backup; deleted when the job ends}
+\tabend
+
+In Home, Project and Work, a folder named \texttt{nobackup} is not backed up, with all its content.
+
+\subsection{Consequences for the study}
+\begin{itemize}
+  \item \textbf{Size of a run}: the folder of the baseline run (iterations 0 to 40) takes 2.9 GiB; the
+  scenario inputs take 0.4 GiB (measured 10 Dec 2026 in \path{data/zurich_scenario/}).
+  \item \textbf{Scratch is temporary}: outputs and records kept only on Scratch are deleted after two weeks
+  (Jira task \emph{Storage of the raw outputs}).
+  \item \textbf{Shared scenario copy}: Home and Scratch are personal storage, and Scratch deletes files after
+  two weeks; the shared storage is Project or Work (Jira task \emph{Euler access and shared scenario copy}).
+  \item \textbf{Public share}: it allows at most 48 cores and 128 GiB of memory; the baseline run set 48
+  threads (MATSim global setting). The documentation does not say whether the limit holds per job or per
+  user (Jira task \emph{Settings of one run}).
+\end{itemize}
 
 \section{Code base}
 
@@ -117,7 +497,9 @@ The Jira task \emph{Write version 0.1: the existing components used by the study
 
 \section{Experiments}
 
-\tabstart{L{1.0cm}L{2.4cm}L{2.2cm}L{2.0cm}L{1.3cm}L{2.4cm}L{1.6cm}}{ID & Purpose & Jar and config & Knob values & Seeds & Output folder & Result}
+One row per experiment, with the fields of the experiment entry (section \emph{Data objects}).
+
+\tabstart{L{2.0cm}L{2.9cm}L{3.2cm}L{1.9cm}L{2.1cm}L{1.5cm}}{Experiment & Purpose & Parameter values & Runs & Result & Status}
 \tabend
 
 \end{document}

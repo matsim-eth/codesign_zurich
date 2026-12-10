@@ -25,3 +25,18 @@ simulation_output
 *.synctex.gz
 *.toc
 *.xdv
+
+# Personal settings, credentials and keys: never committed (phase_1/spec.tex, Using Euler)
+*.local.yaml
+*.local.yml
+.env
+.env.*
+.netrc
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+
+# Notebook checkpoints can hold copies of data
+.ipynb_checkpoints/
