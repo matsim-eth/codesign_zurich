@@ -155,8 +155,13 @@ mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar
   - the DRT coefficients are not calibrated;
   - rides are free (`ZeroCostModel`): a priced service needs a fare cost model;
   - the predictor uses the configured worst-case waiting and travel times, not the experienced ones.
-- Policies: `core/simulation/policies` has a city tax, a discount and a limited traffic zone, but
-  `RunSimulation` does not install `PolicyModule`. Road tolls are in `ch_cmdp/tolls`.
+- Policies: `core/simulation/policies` has a city tax, a discount and a limited traffic zone. The
+  configurator always installs `PolicyModule`, but a policy acts only when the config has the group
+  `eqasim:policies`, which neither supplied config has. The runner always installs the road tolls of
+  `ch_cmdp/tolls`: car and truck routing count the link attribute `toll` (absent from the supplied network)
+  and a penalty on border-crossing links.
+- `phase_1/spec.tex`, *Existing components used by the study*, describes the components the study uses;
+  *Interfaces of the code changes* gives what each planned change reads, changes and writes.
 - `docs/` has one page per component (calibration, routing, QSim engine, link statistics, walking).
   Read the page before changing the component.
 - `phase_1/spec.tex`, *Data available for the metrics*, lists the outputs that hold the raw data of the

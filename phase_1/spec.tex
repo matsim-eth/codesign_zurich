@@ -150,7 +150,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   column \emph{Acts on}, with its value read from the run folder.
   \item \textbf{Inputs}: the knob values in the run folder.
   \item \textbf{Outputs}: the behaviour of the simulation: fleet, prices seen by people, service area,
-  people's parameters.
+  people's parameters. For each robotaxi trip, the fare charged; for each robotaxi or PT trip, the incentive
+  paid.
   \item \textbf{Depends on}: the code base (Jira task \emph{Code base}).
   \item \textbf{Build order}: 1.
   \item \textbf{Jira}: epic \emph{Code changes}.
@@ -161,6 +162,12 @@ test the interfaces only; how a component meets them is the choice of its owner.
   each simulation uses its own value, with no change of code.
   \item Tax and subsidy do not act on the simulation: they enter the money flows only (\texttt{scoping.tex},
   \emph{Money flows}).
+  \item The waiting time and the risk of rejection that people predict for the robotaxi come from the service
+  delivered in earlier iterations of the same run, not from configured bounds (user, 10 Dec 2026).
+  \item For each robotaxi trip, the price that the mode choice uses equals the fare charged minus the incentive
+  paid; for each PT trip, it equals the PT fare minus the incentive paid. Fare and incentive follow the forms
+  and values of the run file, so a form uses only trip attributes that the mode choice knows (user, 10 Dec
+  2026).
 \end{itemize}
 
 \subsection{Run builder}
@@ -265,10 +272,10 @@ One YAML file per run: the only source of the parameters of the run.
 \typerow{run identifier}{the name of the run}{unique among all runs}
 \typerow{experiment}{the experiment that the run belongs to}{an experiment entry exists}
 \typerow{scenario}{the scenario: base inputs and values of the people's knobs $\omega$}{a scenario that exists}
-\typerow{strategy of the municipality}{the values of $\gamma$, $\psi$, $d$, $Z$}{each value in its knob domain}
-\typerow{strategy of the operator}{the values of $N$, the start points, the vehicle type, $f$}{each value in its knob domain and in $X_O(x_M)$}
+\typerow{strategy of the municipality}{the values of $\gamma$, $\psi$ and $Z$; the form of the incentives with its values $d$}{each value in its knob domain; a form that the code implements}
+\typerow{strategy of the operator}{the values of $N$, the start points and the vehicle type; the form of the fare with its values $f$}{each value in its knob domain and in $X_O(x_M)$; a form that the code implements}
 \typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has no robotaxi}
-\typerow{settings}{sample size $s$, number of iterations, random seed, computing resources, code version, outputs to keep}{the outputs to keep include those that the metric definitions need}
+\typerow{settings}{sample size $s$, number of iterations, random seed, computing resources, code version, outputs to keep, the robotaxi predictions of the first iteration}{the outputs to keep include those that the metric definitions need}
 \tabend
 
 \subsection{Scenario}
@@ -291,6 +298,7 @@ One per experiment.
 \typerow{domain}{an interval, a set, a catalogue or a set of zones}{not empty}
 \typerow{unit}{the unit of the value}{---}
 \typerow{fixed value}{for a knob that the experiment keeps constant, its value}{in the domain}
+\typerow{form}{for the fare and the incentives, the form whose values the knob holds (user, 10 Dec 2026)}{a form that the code implements; one form for all runs of the experiment}
 \tabend
 
 \subsection{Run folder}
@@ -320,7 +328,7 @@ One per experiment.
 \typerow{metric}{the name of the metric}{unique}
 \typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense (\texttt{scoping.tex}, \emph{Scheme})}{values allowed by \texttt{scoping.tex}}
 \typerow{role}{objective, constraint with its bound, or diagnostic}{---}
-\typerow{money flows}{the forms of $T$, $S$, $I$, $R$, $C$ and their parameter values (for example the operating costs)}{---}
+\typerow{money flows}{the forms of $T$, $S$ and $C$ and their parameter values (for example the operating costs); $R$ and $I$ are the sums of the fares charged and of the incentives paid, which the run records for each trip (user, 10 Dec 2026)}{---}
 \typerow{needed outputs}{the outputs of a run that each metric reads}{included in the outputs to keep of the run settings}
 \tabend
 
@@ -488,7 +496,178 @@ implementation.
 
 \section{Existing components used by the study}
 
-The Jira task \emph{Write version 0.1: the existing components used by the study} writes this section.
+Read on 10 Dec 2026 in the branch \texttt{cmdp\_codesign}. In the paths, \path{ch_cmdp/} stands for
+\path{switzerland/src/main/java/org/eqasim/switzerland/ch_cmdp/} and \path{core/} for
+\path{core/src/main/java/org/eqasim/core/}. The other components have a page in \path{docs/}, for example
+\path{docs/on_demand_mobility.md} for the robotaxi tools.
+
+\tabstart{L{2.6cm}L{4.6cm}L{7.5cm}}{Component & Code & What it does}
+\typerow{Runner}{\path{ch_cmdp/RunSimulation}}{Loads the config and the scenario, applies the command-line overrides (\texttt{-{}-config:}, \texttt{-{}-mode-parameter:}, \texttt{-{}-cost-parameter:}), installs the modules, writes \path{run_config.xml} in the working folder and runs MATSim. Its Javadoc lists every option.}
+\typerow{Configurator}{\path{ch_cmdp/SwitzerlandConfigurator}, \path{core/simulation/EqasimConfigurator}}{Registers the config groups and the modules. A module tied to a config group is installed only when the config has that group; a module without a group is always installed.}
+\typerow{Mode choice}{\path{ch_cmdp/mode_choice/SwissModeChoiceModule}, \path{core/simulation/mode_choice}}{For each mode, a predictor computes the variables of the trip and a utility estimator combines them with the coefficients; a multinomial logit selector chooses (supplied config: tour-based model). A cost model gives the price of a trip; the config maps each mode to a cost model by name (parameter set \texttt{cost\_model}).}
+\typerow{Prices}{\path{ch_cmdp/mode_choice/costs}}{Car: \texttt{SwissWeissCarCostModel}, by distance with constants in the code, plus a parking price in the car utility. PT: \texttt{SwissPtCostModel}: zero with a general subscription and for young children; otherwise the prices of \path{pricingDescription.xml} per tariff authority, capped at 35 CHF with a half-fare subscription and at 60 CHF otherwise. Robotaxi: \texttt{ZeroCostModel}.}
+\typerow{Coefficients}{\path{ch_cmdp/mode_choice/parameters}}{Default values, then the YAML files named by \path{eqasim.modeParametersPath} and \path{eqasim.costParametersPath}, then the command line; a name is a dotted path of public fields. The robotaxi coefficients \texttt{drt.*} default to zero.}
+\typerow{Mode availability}{\path{ch_cmdp/mode_choice/utilities/mode_availability}}{\texttt{SwissDetailedModeAvailability}. Freight agents: truck only. Every other person: walk, PT, car passenger and every robotaxi mode; car and bike unless the person's attributes exclude them.}
+\typerow{Robotaxi setup}{\path{ch_cmdp/drt/SwissDrtSetup}, \path{core/simulation/modes/drt/utils/AdaptConfigForDrt}}{With \texttt{-{}-drt-vehicles}, adds a door-to-door robotaxi (QSim only) with free rides, a maximum wait of 600 s, a maximum travel time of 1.5 times the direct travel time plus 300 s, and rebalancing every 1800 s on a 500 m grid.}
+\typerow{Robotaxi choice}{\path{core/simulation/modes/drt/mode_choice}}{Utility: constant, travel time, waiting time, price, and access and egress time. The predictor takes the configured worst-case waiting and travel times. \texttt{DrtServiceAreaConstraint} keeps a robotaxi trip only when both its ends lie inside the area of a shape file (scheme \texttt{serviceAreaBased}).}
+\typerow{Fleet generator}{\path{core/simulation/modes/drt/utils/CreateDrtVehicles}}{Draws the start links of $N$ vehicles at random among the links open to cars (seed 1234 by default, with replacement), optionally inside a shape file. All vehicles get one capacity and one service window.}
+\typerow{Robotaxi analysis}{\path{core/simulation/modes/drt/analysis}}{With a robotaxi and \path{eqasim.analysisInterval} $> 0$: three CSV files per active iteration, one row per ride, per vehicle movement and per vehicle activity; the last iteration's files are copied to the output folder.}
+\typerow{Policies}{\path{core/simulation/policies}}{City tax, discount and limited traffic zone, as penalties on utility and routing. The configurator always installs the module, but a policy acts only when the config has the group \texttt{eqasim:policies}, which neither supplied config has.}
+\typerow{Tolls}{\path{ch_cmdp/tolls}}{Always installed by the runner. Car and truck routing count the link attribute \texttt{toll} (no link of the supplied network has it) and add 180 s on border-crossing links.}
+\typerow{Termination}{\path{core/simulation/termination}}{With the group \texttt{eqasim:termination}, the run stops when the smoothed mode shares change by less than a threshold, or at the last iteration.}
+\typerow{Emission tools}{\path{core/components/emissions}}{Three separate programs, not called by the runner: emission events from the events of a run with HBEFA emission factors, then emissions per link and time bin, or on a grid. No HBEFA file is in the repository or in \path{data/}. The tools read \path{.xml.gz} outputs; the supplied config writes \path{.zst}.}
+\typerow{eqasim trip analysis}{\path{core/simulation/analysis}}{Not installed: its registration is commented out in the configurator, so \path{eqasim_trips.csv} and \path{eqasim_legs.csv} are not written. MATSim writes \path{output_trips.csv.zst} and \path{output_legs.csv.zst}.}
+\tabend
+
+\section{Interfaces of the code changes}
+
+Each code change of the Jira epic \emph{Code changes} serves a knob or a metric. Its interface says what it
+reads, what it changes in the run and what it writes; the acceptance criteria test that interface. \emph{Today}
+gives the existing behaviour (section \emph{Existing components used by the study}). The owner of each task
+chooses the implementation and records it here.
+
+\subsection{Fare model}
+\begin{itemize}
+  \item \textbf{Serves}: the fare form and its values $f$, a knob of the operator.
+  \item \textbf{Today}: the robotaxi mode uses \texttt{ZeroCostModel}, so rides are free. The robotaxi predictor
+  asks the cost model of the mode for the price of each trip.
+  \item \textbf{Reads}: the fare form and its values, from the run folder.
+  \item \textbf{Changes}: the price of the robotaxi in the mode choice.
+  \item \textbf{Writes}: for each robotaxi trip, the fare charged.
+  \item \textbf{Jira}: task \emph{Fare model for the robotaxi}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item With all values of $f$ equal to zero and the same other inputs, the run gives the same outputs as with
+  free rides.
+  \item For each robotaxi trip, the price that the mode choice uses equals the fare charged minus the incentive
+  paid (section \emph{Model extensions}).
+\end{itemize}
+
+\subsection{Waiting-time prediction}
+\begin{itemize}
+  \item \textbf{Serves}: the effect of the fleet and of the service area on people's choice (user, 10 Dec 2026).
+  \item \textbf{Today}: the robotaxi predictor gives the configured worst case: the maximum wait (600 s in the
+  supplied example) and the maximum travel time (1.5 times the direct travel time plus 300 s). In the supplied
+  example, requests that would break these bounds are rejected. The predictions do not use earlier iterations,
+  and the utility has no term for rejections.
+  \item \textbf{Reads}: the waiting times and the rejected requests of earlier iterations of the same run; the
+  predictions of the first iteration, from the run folder.
+  \item \textbf{Changes}: the waiting time and the risk of rejection in the choice of the robotaxi.
+  \item \textbf{Writes}: nothing new is required.
+  \item \textbf{Jira}: task \emph{Waiting-time prediction for the robotaxi}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item The first iteration uses the predictions of the run folder. Each later iteration uses predictions
+  computed from the waits and the rejections recorded in earlier iterations of the same run.
+  \item All else equal, longer recorded waits or more rejections never make the robotaxi more attractive.
+\end{itemize}
+
+\subsection{Service area}
+\begin{itemize}
+  \item \textbf{Serves}: the service area $Z \subseteq \mathcal{Z}$, a knob of the municipality.
+  \item \textbf{Today}: the supplied example serves the whole road network (scheme \texttt{door2door}). With the
+  scheme \texttt{serviceAreaBased}, \texttt{DrtServiceAreaConstraint} allows a robotaxi trip only when both its
+  origin and its destination lie inside the area of a shape file. \texttt{CreateDrtVehicles} can keep the start
+  links on links with an end inside a shape file.
+  \item \textbf{Reads}: the zones $\mathcal{Z}$ and the chosen subset $Z$, from the run folder.
+  \item \textbf{Changes}: the robotaxi trips available to people, and where the vehicles start.
+  \item \textbf{Writes}: nothing new is required: the rides file holds origins and destinations.
+  \item \textbf{Jira}: task \emph{Service area}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item No robotaxi trip has its origin or its destination outside $Z$.
+  \item Every vehicle starts on a link with an end inside $Z$.
+\end{itemize}
+
+\subsection{Incentives to people}
+\begin{itemize}
+  \item \textbf{Serves}: the incentive form and its values $d$, a knob of the municipality.
+  \item \textbf{Today}: no component gives incentives. The discount policy of \path{core/simulation/policies}
+  scales the price of one mode by a factor through a utility penalty: it changes no price, records no amount,
+  and no supplied config activates it.
+  \item \textbf{Reads}: the incentive form and its values, from the run folder.
+  \item \textbf{Changes}: the prices of PT and robotaxi trips in the mode choice.
+  \item \textbf{Writes}: for each PT or robotaxi trip, the incentive paid.
+  \item \textbf{Jira}: task \emph{Incentives to people}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item With all values of $d$ equal to zero and the same other inputs, the run gives the same outputs as
+  without incentives.
+  \item For each PT or robotaxi trip, the price that the mode choice uses equals the fare minus the incentive
+  paid (section \emph{Model extensions}).
+\end{itemize}
+
+\subsection{Fleet generation}
+\begin{itemize}
+  \item \textbf{Serves}: the number of vehicles $N$, the start points (a placement rule with parameters) and the
+  vehicle type (capacity, cost and emissions, from a catalogue), knobs of the operator.
+  \item \textbf{Today}: \texttt{CreateDrtVehicles} draws the start links at random among the links open to cars,
+  with a seed and with replacement; all vehicles get one capacity and one service window. The supplied fleet
+  has 100 vehicles with 4 seats, in service from 0 to 30 h.
+  \item \textbf{Reads}: $N$, the placement rule and its parameters, the vehicle type and its catalogue entry, the
+  service area $Z$ and the random seed of the run.
+  \item \textbf{Changes}: the fleet file of the run folder.
+  \item \textbf{Writes}: the fleet file, with the vehicle type of each vehicle, which the costs $C$ and the
+  emissions read.
+  \item \textbf{Jira}: task \emph{Fleet generation: vehicle types and start points}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item The fleet has exactly $N$ vehicles, each with the capacity of its type. With $N = 0$, no person can
+  choose the robotaxi, as in a reference run.
+  \item The same run file gives the same fleet.
+  \item Every start point follows the placement rule.
+\end{itemize}
+
+\subsection{Metric extraction tool}
+\begin{itemize}
+  \item \textbf{Serves}: the component \emph{Metric extraction} (section \emph{Components}); its interface and its
+  acceptance criteria are there.
+  \item \textbf{Today}: no component computes the metrics of \texttt{scoping.tex}. Section \emph{Data available
+  for the metrics} lists the outputs it can read.
+  \item \textbf{Jira}: task \emph{Metric extraction tool}.
+\end{itemize}
+
+\subsection{Money flows}
+\begin{itemize}
+  \item \textbf{Serves}: the flows $T$, $S$, $I$, $R$, $C$ and the derived $\Pi$ and $B$ (\texttt{scoping.tex},
+  \emph{Money flows}); part of the component \emph{Metric extraction}.
+  \item \textbf{Today}: no component computes them.
+  \item \textbf{Reads}: the forms of $T$, $S$ and $C$ with their values, from the metric definitions; the fares
+  charged and the incentives paid for each trip; the robotaxi vehicle movements and the vehicle types.
+  \item \textbf{Writes}: the money flows of the metric record.
+  \item \textbf{Jira}: task \emph{Money flows}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item $R$ is the sum of the fares charged, and $I$ the sum of the incentives paid, each divided by the sample
+  size $s$.
+  \item Every metric record satisfies $\Pi = R - C - T + S$ and $B = T - S - I$.
+  \item With all values of $\gamma$, $\psi$ and $d$ equal to zero, $T = S = I = 0$.
+\end{itemize}
+
+\subsection{Emissions}
+\begin{itemize}
+  \item \textbf{Serves}: the emission metrics (\texttt{scoping.tex}, \emph{Metrics}, \emph{Emissions}); part of
+  the component \emph{Metric extraction}.
+  \item \textbf{Today}: the run writes no emissions. The emission tools need HBEFA emission factors, which are not
+  in the repository. They read the vehicle type of each vehicle from the scenario vehicles and stop at a vehicle
+  that is not there; the robotaxi vehicles are defined in the fleet file instead.
+  \item \textbf{Reads}: the vehicle movements of the run, the vehicle type of each vehicle, and the emission model
+  named in the metric definitions with its data (HBEFA factors, or factors per vehicle-km and vehicle type).
+  \item \textbf{Writes}: emissions per pollutant, per link or zone and per time bin, as the metric definitions
+  need.
+  \item \textbf{Jira}: task \emph{Emissions}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every vehicle of the run, robotaxis included, emits according to its vehicle type.
+  \item The emission model and its data are inputs: changing them needs no change of code.
+\end{itemize}
 
 \section{Changes}
 
