@@ -37,7 +37,7 @@
 \begin{document}
 \maketitle
 
-Status (10 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
+Status (11 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
 and the metrics. It fixes no parameter value and no implementation. Parameter values are chosen when an
 experiment is designed; implementations are decided by the person in charge and recorded in \texttt{spec.tex}.
 
@@ -47,30 +47,39 @@ Let $X_M$ be the set of policies of the municipality and, for $x_M \in X_M$, $X_
 that $x_M$ allows the robotaxi operator. Let
 $\mathcal{D} = \{(x_M, x_O) : x_M \in X_M,\ x_O \in X_O(x_M)\}$. Let $\Pi : \mathcal{D} \to \mathbb{R}$ be the
 operator's profit, $F : \mathcal{D} \to \mathbb{R}^k$ the municipality's objectives, each to be minimised,
-and $G : \mathcal{D} \to \mathbb{R}^h$ its constraints. Then:
+and $G : \mathcal{D} \to \mathbb{R}^h$ its constraints. Let $\varepsilon \ge 0$. For $a, b \in \mathbb{R}^k$, let
+$a \prec b$ if $a \le b$ componentwise and $a \ne b$. For $A, B \subseteq \mathbb{R}^k$, let $A \sqsubseteq B$ if
+$\forall a \in A\ \exists b \in B : a \le b$, and $A \sqsubset B$ if $A \sqsubseteq B$ and $B \not\sqsubseteq A$. Then:
 
 \begin{gather*}
-\mathrm{BR}(x_M) = \arg\max_{x_O \in X_O(x_M)} \Pi(x_M, x_O), \\
-Q = \{(x_M, x_O) : x_M \in X_M,\ x_O \in \mathrm{BR}(x_M),\ G(x_M, x_O) \le 0\},
+\mathrm{BR}_\varepsilon(x_M) = \{x_O \in X_O(x_M) : \Pi(x_M, x_O) \ge \max_{x'_O \in X_O(x_M)} \Pi(x_M, x'_O) - \varepsilon\}, \\
+W_\varepsilon(x_M) = \{x_O \in \mathrm{BR}_\varepsilon(x_M) : \nexists\, x'_O \in \mathrm{BR}_\varepsilon(x_M),\
+F(x_M, x_O) \prec F(x_M, x'_O)\}, \\
+O_\varepsilon(x_M) = F(x_M, W_\varepsilon(x_M)), \\
+Q_\varepsilon = \{x_M \in X_M : G(x_M, x_O) \le 0\ \forall x_O \in \mathrm{BR}_\varepsilon(x_M)\},
 \end{gather*}
 
 \begin{equation*}
-P = \{\xi \in Q : \nexists\, \xi' \in Q,\ F(\xi') \le F(\xi) \wedge F(\xi') \ne F(\xi)\},
+P_\varepsilon = \{x_M \in Q_\varepsilon : \nexists\, x'_M \in Q_\varepsilon,\ O_\varepsilon(x'_M) \sqsubset O_\varepsilon(x_M)\},
 \end{equation*}
 
-with $\le$ componentwise. The target is $P$, the Pareto front of the Stackelberg equilibria that meet the
-constraints.
+with $\le$ componentwise. The target is $P_\varepsilon$, the Pareto front of policies under the pessimistic
+$\varepsilon$-rule (user, 11 Dec 2026).
 
 \begin{itemize}
   \item $F = (F_{\mathrm{cong}}, F_{\mathrm{em}}, F_{\mathrm{wel}}, F_{\mathrm{PT}})$, $k = 4$: congestion, emissions,
   welfare of people, public transport (user, 10 Dec 2026).
-  \item $G$ holds the metrics with the role \emph{constraint} (section \emph{Metrics}). With $h = 0$, $Q$ is the set of all
-  Stackelberg equilibria.
+  \item $\mathrm{BR}_\varepsilon(x_M)$ holds the operator's $\varepsilon$-best responses to $x_M$; $W_\varepsilon(x_M)$ holds
+  those worst for the municipality.
+  \item $G$ holds the metrics with the role \emph{constraint} (section \emph{Metrics}). With $h = 0$,
+  $Q_\varepsilon = X_M$.
+  \item $\varepsilon = 0$ gives the exact pessimistic rule. The value of $\varepsilon$ is chosen when an experiment is
+  designed.
   \item $X_O(x_M) = X_O$ unless the policy restricts the operator, for example through the service area.
-  \item The municipality chooses first; the operator replies with a best response; people react through the
-  MATSim mode choice.
+  \item The municipality chooses first; the operator replies with an $\varepsilon$-best response; people react
+  through the MATSim mode choice.
   \item One MATSim run at $(x_M, x_O)$ gives $\Pi$, $F$ and $G$ at $(x_M, x_O)$, with simulation noise.
-  \item The method that computes $P$ is the Jira epic \emph{Search method}.
+  \item The method that computes $P_\varepsilon$ is the Jira epic \emph{Search method}.
 \end{itemize}
 
 \section*{Knobs}
@@ -102,7 +111,7 @@ People & Added demand: tourists, users of on-demand services & categorical: adde
 \begin{itemize}
   \item $x_M = (\gamma, \psi, d, Z)$ and $x_O = (N, \text{start points}, \text{vehicle type}, f)$.
   \item The people's knobs are no player's decision: they are scenario parameters $\omega$, and $\Pi$, $F$, $G$
-  and $P$ depend on $\omega$.
+  and $P_\varepsilon$ depend on $\omega$.
   \item With $0$ in the domain of $N$, the operator may stay out of the market.
 \end{itemize}
 

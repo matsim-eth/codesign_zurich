@@ -13,9 +13,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   decision-makers, the municipality (the city of Zurich) and a robotaxi operator. People react through
   the MATSim mode choice. One simulation run evaluates one joint strategy.
 - Decisions (user):
-  - the target is the Pareto front of the Stackelberg equilibria (10 Dec 2026): the municipality chooses
-    first; the operator replies with the strategy that maximises its profit; the front is taken over the
-    municipality's objectives. How to compute it is decided later. `phase_1/scoping.tex` states the target;
+  - the target is the Pareto front of policies under the pessimistic ε-rule (10 and 11 Dec 2026): the
+    municipality chooses first; the operator may reply with any strategy within ε of its best profit; each
+    policy is judged by its front of worst outcomes, and a policy is dominated when another one's worst
+    outcomes are no worse. `phase_1/scoping.tex` states the target;
+  - the search is a nested Bayesian optimisation with one shared profit model, in BoTorch, with fallbacks if it
+    takes too long (11 Dec 2026; `phase_1/spec.tex`, *Search driver*);
   - the runs execute on the ETH Euler cluster (9 Dec 2026).
 - Paths in this file: `ch_cmdp/` stands for `switzerland/src/main/java/org/eqasim/switzerland/ch_cmdp/`,
   and `core/...` for `core/src/main/java/org/eqasim/core/...`.
@@ -26,6 +29,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|---|
 | `phase_1/scoping.tex` and its PDF | The framework: the templates of the target, the knobs and the metrics | a template is agreed |
 | `phase_1/spec.tex` and its PDF | The vision, the components and the interfaces of the study; how to use Euler; the code base and the data available for the metrics; the implementation choices; the changelog; the experiment register | an interface or a component changes; an implementation choice is made; the code changes; an experiment is planned or run |
+| `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
 | `phase_1/Features needed from digital twin.pdf` | The first overview of the metrics and the knobs | never: it is the source of `scoping.tex` |
 | `CLAUDE.md` | This guide | the organisation, the workflow or the commands change |
@@ -100,15 +104,18 @@ Decided by the user on 10 Dec 2026.
 - `data/zurich_scenario/simulation_output/`: a baseline run of 2 Dec 2026, iterations 0 to 40, about
   1 h 40 min with 48 threads on a cluster. Its `output_config.xml` differs from `zurich_config.xml`: the
   run calibrated agent and subpopulation parameters (`calibrate=agent,subpopulations`) and stopped at
-  `lastIteration` 40; the supplied config calibrates nothing and sets `lastIteration` 200.
+  `lastIteration` 40; the supplied config calibrates nothing and sets `lastIteration` 200. The reference of
+  the study is the supplied config, with calibration off (user, 11 Dec 2026; `phase_1/spec.tex`,
+  *Reference configuration*).
 - `data/zurich_scenario/Zurich_drt_example/`: the robotaxi example. `zurich_drt_config.xml` adds a
   demand-responsive transport (DRT) service of 100 four-seat vehicles (`drt_vehicles_100.xml`).
   `drt_mode_parameters.yml` ends with four illustrative, uncalibrated DRT coefficients. `README.txt` and
   `drt_service_user_guide.pdf` explain the settings, labelled `DRT 1` to `DRT 5` in the config.
-  `switzerland-drt.jar` was built from commit `3817caa85`. The config reads the scenario inputs from `..`,
-  so this folder must stay inside `zurich_scenario/`.
+  `switzerland-drt.jar` is `switzerland_run.jar` plus the DRT setup of `3817caa85`. The config reads the
+  scenario inputs from `..`, so this folder must stay inside `zurich_scenario/`.
 - **Code base**: both supplied configs use the trip constraint `AirportConstraint`. This branch lacks it;
-  the supplied jars contain it (`phase_1/spec.tex`, *Code base*).
+  the supplied jars contain it. Both jars match upstream commit `6e20d2348`, and the study merges that commit
+  (user, 11 Dec 2026; `phase_1/spec.tex`, *Code base*).
 
 ## Build, test, run
 

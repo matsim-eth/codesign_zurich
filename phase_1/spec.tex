@@ -60,7 +60,6 @@
 \end{titlepage}
 
 \tableofcontents
-\newpage
 
 Status (10 Dec 2026): version 0.1 sets the vision, the components and the interfaces of the study. No
 implementation is chosen yet. The sections on the code base and on the data available for the metrics hold
@@ -70,9 +69,11 @@ The changelog and the experiment register grow while we work.
 \section{Vision and principles}
 
 The study evaluates joint strategies of the municipality and of the robotaxi operator by simulation, and
-searches for the Pareto front of the Stackelberg equilibria (\texttt{scoping.tex}, \emph{Target}). This
-specification fixes the components of the study and the data they exchange, so that collaborators can build
-different components at the same time.
+searches for the Pareto front of policies under the pessimistic $\varepsilon$-rule (\texttt{scoping.tex},
+\emph{Target}). After the
+study is run and the metrics are computed, a script delivers the final report, to submit to authorities and
+institutions (user, 10 Dec 2026). This specification fixes the components of the study and the data they
+exchange, so that collaborators can build different components at the same time.
 
 \begin{itemize}
   \item \textbf{One run file per run.} All parameters of a run (strategy, scenario, settings) are read from
@@ -103,6 +104,7 @@ different components at the same time.
 \quadrow{Metric extraction}{Compute the metrics and the money flows}{outputs of the run and of its reference run, metric definitions $\to$ metric record}{Code changes}
 \quadrow{Search driver}{Choose the runs; estimate the front of the equilibria}{knob domains, metric definitions, metric records $\to$ run files, search result}{Search method}
 \quadrow{Experiment register}{Record each experiment}{experiment entry $\to$ section \emph{Experiments}}{Pilot experiments}
+\quadrow{Report builder}{Turn the results of the study into the final report}{report file, experiment entries with their results $\to$ final report}{Search campaign and analysis}
 \tabend
 
 \begin{figure}[ht]
@@ -124,6 +126,9 @@ different components at the same time.
   \node[file] (kd) at (0,-2.4) {knob domains};
   \node[comp] (er) at (3.5,-2.4) {Experiment register};
   \node[file] (md) at (7,-2.4) {metric definitions};
+  \node[comp] (rp) at (3.5,-4.6) {Report builder};
+  \node[file] (rf) at (0,-6.6) {report file};
+  \node[file] (fr) at (7,-6.6) {final report};
   \draw[data] (sd) -- node[lab, left] {run file\\(YAML)} (rb);
   \draw[data] (rb) -- node[lab, above] {run folder} (re);
   \draw[data] (re) -- node[lab, right] {outputs,\\run record} (me);
@@ -132,10 +137,13 @@ different components at the same time.
   \draw[data] (md) -- (me);
   \draw[prov] (mx) -- node[lab, right] {code version} (re);
   \draw[prov] (sd.south east) -- node[lab, right, pos=0.4] {search\\result} (er.north west);
+  \draw[data] (er) -- node[lab, right] {experiment entries\\with their results} (rp);
+  \draw[data] (rf) |- (rp);
+  \draw[data] (rp) -| (fr);
 \end{tikzpicture}
-\caption{The components of the study (rounded boxes), the input files of an experiment (square boxes) and
-the data objects they exchange (labels). Solid arrows carry data; dashed arrows carry the code version and the
-result that the register records.}
+\caption{The components of the study (rounded boxes), the files that people write or receive (square boxes)
+and the data objects that the components exchange (labels). Solid arrows carry data; dashed arrows carry the
+code version and the result that the register records.}
 \label{fig:architecture}
 \end{figure}
 
@@ -227,20 +235,32 @@ test the interfaces only; how a component meets them is the choice of its owner.
 
 \subsection{Search driver}
 \begin{itemize}
-  \item \textbf{Responsibility}: choose the runs to evaluate, and estimate the Pareto front of the
-  Stackelberg equilibria (\texttt{scoping.tex}, \emph{Target}).
+  \item \textbf{Responsibility}: choose the runs to evaluate, and estimate $P_\varepsilon$, the Pareto front of
+  policies under the pessimistic $\varepsilon$-rule (\texttt{scoping.tex}, \emph{Target}).
+  \item \textbf{Method} (user, 11 Dec 2026): a nested search with one shared profit model. A space-filling
+  design comes first. Then multi-objective Bayesian optimisation, with the acquisition qLogNEHVI, chooses the
+  policies from the outcomes at the estimated $W_\varepsilon(x_M)$. The operator's $\varepsilon$-best responses
+  come from one Gaussian process of $\Pi$ over $(x_M, x_O)$, shared by all policies. Options and evidence:
+  \path{phase_1/literature/search_method_options.md}.
+  \item \textbf{Library} (user, 11 Dec 2026): BoTorch, in our own loop; the run builder and the run executor
+  submit the runs.
+  \item \textbf{Budget} (user, 11 Dec 2026): 300 to 600 runs planned; the number is fixed after the noise pilot.
+  \item \textbf{Fallbacks} (user, 11 Dec 2026): if the expected computation time is too large, the best
+  response becomes the best evaluated operator point, and the method becomes a backup strategy (Jira task
+  \emph{Computation time of the search: estimate, with fallbacks}).
   \item \textbf{Inputs}: the knob domains; the metric definitions, for the roles; the budget of runs; the
-  metric records.
+  value of $\varepsilon$; the metric records.
   \item \textbf{Outputs}: the run files to evaluate; the search result.
   \item \textbf{Depends on}: the run file and the metric record only. It can start now with a mock run.
   \item \textbf{Build order}: 5.
-  \item \textbf{Jira}: epic \emph{Search method}; the user decides the method at a later stage
-  (10 Dec 2026).
+  \item \textbf{Jira}: epic \emph{Search method}.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
   \item Every run file it proposes lies in the knob domains.
   \item The search result lists every evaluation it uses.
+  \item For each policy evaluated, the search result gives the estimated $\mathrm{BR}_\varepsilon(x_M)$ and
+  $W_\varepsilon(x_M)$, with their uncertainty.
 \end{itemize}
 
 \subsection{Experiment register}
@@ -256,6 +276,32 @@ test the interfaces only; how a component meets them is the choice of its owner.
 \begin{itemize}
   \item Every run belongs to exactly one experiment.
   \item The parameter values of an experiment are recorded before its first run.
+\end{itemize}
+
+\subsection{Report builder}
+\begin{itemize}
+  \item \textbf{Responsibility}: after the study is run and the metrics are computed, turn the results into the
+  final report, to submit to authorities and institutions (user, 10 Dec 2026).
+  \item \textbf{Inputs}: the report file; the entries of the experiments that it names, with their search
+  results; the metric records that the search results list, and the tables they point to; the scenario and the
+  knob domains, for the geometry of the maps.
+  \item \textbf{Outputs}: the final report.
+  \item \textbf{Depends on}: the search result, the metric record and the experiment entry only. It can start
+  now on mock data.
+  \item \textbf{Build order}: 7.
+  \item \textbf{Jira}: epic \emph{Search campaign and analysis}, task \emph{Report builder}. The user decides the
+  recipients, the language and the content (task \emph{Report: audience and format}).
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every value in the final report comes from the search results, the metric records or the experiment
+  entries; the report builder computes no metric.
+  \item Every table and figure names its experiment, its runs and the version of the metric definitions.
+  \item A missing result (a failed run, a metric listed as missing) appears in the report as missing.
+  \item Given a new template, for example in another language, the report builder writes the new report with
+  no change of code.
+  \item The same report file and the same inputs give a report with the same content.
+  \item The report holds aggregates only: no identifier and no home location of a person or a household.
 \end{itemize}
 
 \section{Data objects}
@@ -282,7 +328,7 @@ One YAML file per run: the only source of the parameters of the run.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{identifier}{the name of the scenario}{unique}
-\typerow{base inputs}{config, population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters}{for example the files of \path{data/zurich_scenario/}}
+\typerow{base inputs}{config, population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters}{for the reference, the files of \path{data/zurich_scenario/} with the supplied config, calibration off (section \emph{Reference configuration})}
 \typerow{utility weights}{the people's mode-choice coefficients: a knob of the people}{---}
 \typerow{added demand}{an added population: tourists, users of on-demand services}{none, or a named population with its data source}
 \tabend
@@ -352,9 +398,10 @@ One per experiment.
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{experiment}{the experiment of the search}{---}
 \typerow{evaluations}{every run file evaluated, with its metric records}{---}
-\typerow{best responses}{for each policy $x_M$ evaluated, the estimated best response of the operator, with its uncertainty}{---}
-\typerow{equilibria}{the estimated Stackelberg equilibria that meet the constraints (the set $Q$)}{---}
-\typerow{front}{the estimated Pareto front $P$, with its uncertainty}{---}
+\typerow{epsilon}{the value of $\varepsilon$ used}{chosen when the experiment is designed}
+\typerow{best responses}{for each policy $x_M$ evaluated, the estimated $\mathrm{BR}_\varepsilon(x_M)$ and $W_\varepsilon(x_M)$, with their uncertainty}{---}
+\typerow{feasible policies}{the estimated set $Q_\varepsilon$: the policies whose constraints hold for every $\varepsilon$-best response}{---}
+\typerow{front}{the estimated $P_\varepsilon$: the policies of the front, each with its front of worst outcomes $O_\varepsilon(x_M)$, with their uncertainty}{---}
 \typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
 \tabend
 
@@ -363,10 +410,31 @@ One per experiment.
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{experiment identifier}{the name of the experiment}{unique}
 \typerow{purpose}{what the experiment is for, in one sentence}{---}
-\typerow{parameter values}{scenario, knob domains, metric definitions, run settings}{recorded before the first run}
+\typerow{parameter values}{scenario, knob domains, metric definitions, run settings, the value of $\varepsilon$}{recorded before the first run}
 \typerow{runs}{the run identifiers}{each run belongs to this experiment only}
 \typerow{result}{the search result, or a summary of the runs}{---}
 \typerow{status}{planned, running or done}{---}
+\tabend
+
+\subsection{Report file}
+
+One per report.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{report identifier}{the name of the report}{unique}
+\typerow{experiments}{the experiments whose results the report presents}{each with status done}
+\typerow{template}{the structure and the text of the report, written by the team in the language of the report, with the places of the tables and figures}{the content decided in the Jira task \emph{Report: audience and format}}
+\tabend
+
+\subsection{Final report}
+
+One per report file.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{report file}{a copy of the report file}{---}
+\typerow{document}{the report to submit}{in the language of the template}
+\typerow{sources}{the experiment, the runs and the version of the metric definitions of each table and figure}{one entry per table and figure}
+\typerow{code version}{the commit of the report builder}{---}
 \tabend
 
 \section{Using Euler}
@@ -376,11 +444,14 @@ with their own account; nothing in the repository depends on one person (user, 1
 
 \subsection{Rules for a shared setup}
 \begin{itemize}
-  \item \textbf{Own account}: each collaborator runs jobs with their own Euler account, charged to the share
-  agreed for the study (Jira task \emph{Euler access and shared scenario copy}).
+  \item \textbf{Own account}: each collaborator runs jobs with their own Euler account. Only ETH members run
+  jobs, so every account is created at the first SSH login (user, 10 Dec 2026).
+  \item \textbf{Share}: the pilots run on the public share. Before the search campaign, the study moves to the
+  share of a shareholder group, with Project or Work storage (user, 10 Dec 2026; Jira task \emph{Group share
+  with group storage}).
   \item \textbf{Personal settings}: each collaborator keeps their settings in a file whose name ends in
   \path{.local.yaml}: the Euler user name, the share, the root folder of their runs, the location of the
-  shared scenario copy. Git ignores these files. A template with the same keys and no values is committed
+  scenario copy. Git ignores these files. A template with the same keys and no values is committed
   with the run executor.
   \item \textbf{Never in git}: credentials and keys (SSH keys, tokens such as \texttt{GITHUB\_TOKEN}),
   personal settings, cluster logs, run folders and outputs, scenario data. The \path{.gitignore} of the
@@ -392,9 +463,12 @@ with their own account; nothing in the repository depends on one person (user, 1
   settings, outside the repository.
   \item \textbf{Relative locations}: run records, metric records and the experiment register store locations
   relative to the root folder of the personal settings, never personal paths.
-  \item \textbf{One scenario copy}: one copy of the scenario lives in group storage on Euler (Project or Work,
-  subsection \emph{Storage}); each collaborator points to it in their personal settings. Only a shareholder
-  group that bought such storage has it (Jira task \emph{Euler access and shared scenario copy}).
+  \item \textbf{One scenario copy}: from the search campaign on, one copy of the scenario lives in the Project
+  or Work storage of the group's share (subsection \emph{Storage}); each collaborator points to it in their
+  personal settings (user, 10 Dec 2026). Until then, whoever runs a pilot keeps their own copy of the scenario
+  inputs in their Home, unpacked from the archives received on 9 Dec 2026.
+  \item \textbf{Scenario data}: every collaborator may hold a copy of the scenario data (user, 10 Dec 2026). The
+  archives came with no licence or terms of use (checked 10 Dec 2026).
 \end{itemize}
 
 \subsection{Euler facts}
@@ -409,6 +483,7 @@ The column \emph{Page} gives the page under that address.
 \typerow{Login nodes}{Light tasks only: editing, compiling, preparing and submitting jobs, managing files and transfers. Computations go to the batch system.}{\eulerpage{hardware/login_nodes/}, \eulerpage{support/faq/}}
 \typerow{Keys on Euler}{Never store a personal private key on Euler. To reach a repository, use a deploy key or an access token restricted to that repository, with the minimum privileges and an expiry date.}{\eulerpage{connections/ssh/}}
 \typerow{Shares}{The public share is free for every ETH member: at most 48 cores and 128 GiB of memory, no GPU, no guaranteed resources. A shareholder group uses, on average, a share of the cluster proportional to its investment. \texttt{my\_share\_info} lists the shares of a user.}{\eulerpage{users/user_account/}, \eulerpage{users/shareholders/}}
+\typerow{Joining or buying a share}{A shareholder group manages its own members, possibly through its department's ISG: to join a share, a person contacts the group. Professors, institutes and departments become shareholders by investing in the cluster, at any time; the price list is in the IT service catalogue, and cluster support discusses each investment.}{\eulerpage{users/shareholders/}}
 \typerow{Charging a job}{\texttt{sbatch -A <share>} for one job, or the line \texttt{account=<share>} in \texttt{\textasciitilde/.slurm/defaults}. The public share is named \texttt{public}.}{\eulerpage{batchsystem/slurm/}}
 \typerow{Jobs}{Slurm: a job script submitted with \texttt{sbatch}. A job that requests nothing gets 1 core, 1024 MB of memory per core and 1 hour. Do not specify partitions.}{\eulerpage{batchsystem/slurm/}, \eulerpage{batchsystem/submission-line-advisor/}}
 \typerow{Job length}{No maximum is stated in the documentation. News items name batch queues of 4 h, 24 h and 120 h.}{\eulerpage{news/2026-04-30-emergency-security-maintenance/}}
@@ -433,6 +508,7 @@ From the page \eulerpage{hardware/storage/}, read on 10 Dec 2026.
 \tabend
 
 In Home, Project and Work, a folder named \texttt{nobackup} is not backed up, with all its content.
+Shareholders can buy any amount of Project or Work storage; cluster support gives the details.
 
 \subsection{Consequences for the study}
 \begin{itemize}
@@ -441,32 +517,82 @@ In Home, Project and Work, a folder named \texttt{nobackup} is not backed up, wi
   \item \textbf{Scratch is temporary}: outputs and records kept only on Scratch are deleted after two weeks
   (Jira task \emph{Storage of the raw outputs}).
   \item \textbf{Shared scenario copy}: Home and Scratch are personal storage, and Scratch deletes files after
-  two weeks; the shared storage is Project or Work (Jira task \emph{Euler access and shared scenario copy}).
+  two weeks; the shared storage is Project or Work, so the group's share must include one of them (Jira task
+  \emph{Group share with group storage}).
   \item \textbf{Public share}: it allows at most 48 cores and 128 GiB of memory; the baseline run set 48
   threads (MATSim global setting). The documentation does not say whether the limit holds per job or per
-  user (Jira task \emph{Settings of one run}).
+  user. The pilots run on it, so the settings of each pilot must fit this limit (Jira task \emph{Settings of
+  one run}).
 \end{itemize}
 
 \section{Code base}
 
+The study merges the upstream commit \texttt{6e20d2348} into \texttt{cmdp\_codesign}, because both supplied jars
+match it (user, 11 Dec 2026). Later upstream commits enter only in a task of their own, with a new baseline
+run. The facts below were read in the repository and in the jars on 11 Dec 2026.
+
 \begin{itemize}
-  \item Branch \texttt{cmdp\_codesign} (remote \texttt{origin}, \path{matsim-eth/codesign_zurich}) = \path{origin/cmdp} (\texttt{e2f38362f},
+  \item The code of branch \texttt{cmdp\_codesign} (remote \texttt{origin}, \path{matsim-eth/codesign_zurich}) is \path{origin/cmdp} (\texttt{e2f38362f},
   13 Nov 2026) plus one commit, \texttt{3817caa85} (29 Nov 2026): the opt-in DRT setup \path{ch_cmdp/drt/SwissDrtSetup}.
+  \item This code cannot run the supplied configs. Both configs list the trip constraint \texttt{AirportConstraint}
+  (\texttt{tripConstraints}), which the branch lacks. For 38 of the 209 keys of
+  \path{calibrated_dmc_parameters.yml}, no parameter class of the branch declares the field, and the parameter
+  loader stops with an error at the first such key.
   \item The supplied jars, \path{data/zurich_scenario/switzerland_run.jar} and
-  \path{data/zurich_scenario/Zurich_drt_example/switzerland-drt.jar} (built 2 Dec 2026), contain four classes
-  that this branch lacks:
+  \path{data/zurich_scenario/Zurich_drt_example/switzerland-drt.jar}, contain four classes that this branch
+  lacks:
   \begin{itemize}
     \item \path{ch_cmdp/mode_choice/constraints/AirportConstraint}
     \item \path{ch_cmdp/runtime/SimulationRunner}
     \item \path{ch_cmdp/runtime/ExportBikeRouting}
     \item \path{ch_cmdp/trucks/TruckLinkData}
   \end{itemize}
-  \item All four are on \path{upstream/cmdp_new_developments} (eqasim-org), 21 commits ahead of this branch (head
-  \texttt{f4a765451}, 7 Dec 2026; local remote-tracking refs, read 10 Dec 2026). Its last commit before
-  2 Dec 2026 is \texttt{6e20d2348} (28 Nov 2026).
-  \item \texttt{switzerland-drt.jar} adds the DRT setup of \texttt{3817caa85}; its sources are in the jar under
-  \path{META-INF/drt-sources/}.
-  \item Both supplied configs list \texttt{AirportConstraint} in their trip constraints (\texttt{tripConstraints}).
+  \item All four are on \path{upstream/cmdp_new_developments} (eqasim-org): 21 commits after \texttt{e2f38362f},
+  with no merge commit; head \texttt{f4a765451} (7 Dec 2026, fetched 11 Dec 2026).
+  \item \textbf{The jars match \texttt{6e20d2348}} (28 Nov 2026, 14:51). The eqasim classes of
+  \texttt{switzerland\_run.jar} carry the time 28 Nov 2026, 20:46. They are the classes of the sources at
+  \texttt{6e20d2348}. The class \texttt{RegionTable}, which the next commit adds, is not in the jar. Nor is the
+  utility-version check, which \texttt{6e20d2348} removes from the commit before it. Every field named in the
+  keys of the supplied parameter file is declared in the parameter classes of \texttt{6e20d2348}.
+  \item \texttt{switzerland-drt.jar} holds the same classes, three of them recompiled on 2 Dec 2026:
+  \texttt{SwissDrtSetup} and \texttt{SwissDetailedModeAvailability}, both as in \texttt{3817caa85}, and
+  \texttt{SimulationRunner}, as in \texttt{6e20d2348} plus the calls to \texttt{SwissDrtSetup}. Their sources are
+  in the jar under \path{META-INF/drt-sources/}.
+  \item \textbf{Merge}: a merge of \texttt{6e20d2348} into \texttt{cmdp\_codesign} has one conflict, in the file
+  \path{ch_cmdp/RunSimulation.java} (tested without changing any file, 11 Dec 2026). There, \texttt{3817caa85}
+  adds the calls to \texttt{SwissDrtSetup}, while upstream moves the setup into \texttt{SimulationRunner}. The
+  \texttt{SimulationRunner} of \path{META-INF/drt-sources/} resolves the conflict (Jira task \emph{Merge of the
+  upstream code base}).
+  \item \textbf{Later commits} (3 to 7 Dec 2026; 61 files changed from \texttt{6e20d2348}): network calibration
+  by named regions and with feature-based penalties, destination-city effects in the PT utility, facility links
+  kept through preparation and calibration. The supplied config sets eight network-calibration parameters that
+  the head no longer defines, for example \texttt{penaltiesFile} and \texttt{specialRegionPath}.
+\end{itemize}
+
+\section{Reference configuration}
+
+The reference of the study is the supplied config \path{data/zurich_scenario/zurich_config.xml}, with
+calibration off, and the supplied population (user, 11 Dec 2026). The reference run without the robotaxi and
+every strategy run start from it. The facts below were read on 11 Dec 2026.
+
+\begin{itemize}
+  \item \textbf{Two configs}: the supplied config and the config of the stored baseline run
+  (\path{simulation_output/output_config.xml}) read the same population and use the same random seed. They
+  differ in two settings. The baseline run updated the components \texttt{agent} and \texttt{subpopulations} of
+  the network calibration (module \texttt{eqasim:networkCalibration}, parameter \texttt{calibrate}) and stopped
+  at iteration 40. The supplied config updates no component and allows 200 iterations.
+  \item \textbf{What the calibration updates}: \texttt{agent} changes the car constant of each person (person
+  attribute \texttt{carASC}) to fit the observed traffic counts, by zones of a grid. \texttt{subpopulations}
+  moves the locations of freight and cross-border agents, and adds or removes cross-border agents at the border
+  stations. When \texttt{calibrate} is empty, the active components keep their input values.
+  \item \textbf{The inputs are already calibrated}: in the supplied population, 130,392 persons carry
+  \texttt{carASC}, and 88,225 of these values are not zero.
+  \item \textbf{No calibration in the study runs}: in every run, the calibration would move the car constants
+  toward the observed counts, and so partly cancel the effect of each strategy.
+  \item \textbf{The supplier's setup}: the supplied config was saved after the baseline run ended (file times
+  2 Dec 2026, 17:01 and 16:07), and the config of the robotaxi example updates no component either.
+  \item \textbf{Pilot}: the Euler pilot first reruns the stored baseline with its own config, only to check our
+  build against the stored output (Jira task \emph{Pilot: reproduce the baseline on Euler}).
 \end{itemize}
 
 \section{Data available for the metrics}
@@ -680,5 +806,27 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 
 \tabstart{L{2.0cm}L{2.9cm}L{3.2cm}L{1.9cm}L{2.1cm}L{1.5cm}}{Experiment & Purpose & Parameter values & Runs & Result & Status}
 \tabend
+
+\subsection{Acceptance of the pilots}
+
+Each pilot passes or fails by a rule fixed before it runs (user, 11 Dec 2026). The \emph{shares} are the shares
+of bike, car, car passenger, PT and walk, out of the trips of these five modes, in \path{modestats.csv} at the
+last iteration of a run. The \emph{stored run} is the baseline in \path{data/zurich_scenario/simulation_output/},
+at its last iteration, 40. The \emph{spread} is the standard deviation of a metric across random seeds, which
+the noise pilot measures.
+
+\tabstart{L{3.6cm}L{4.6cm}L{6.5cm}}{Pilot & What it checks & Acceptance rule}
+\typerow{Reproduce the baseline on Euler}{our build and Euler give the supplier's results}{each share within 0.5 points of the stored run}
+\typerow{Reference run without the robotaxi}{the run settles, close to the supplier's calibrated run}{each share moves less than 0.1 points over the last 10 iterations, and ends within 1 point of the stored run}
+\typerow{Robotaxi example with the full population}{the robotaxi works at full scale}{the run ends and records at least one ride}
+\typerow{Noise across random seeds}{how much the metrics vary by chance}{no rule: it measures the spread}
+\typerow{One knob at a time}{each knob acts on the metrics}{for each knob, some metric moves in the expected direction by more than twice its spread}
+\tabend
+
+Facts read on 11 Dec 2026: in its last 10 iterations, the stored run moved each share by at most 0.07 points.
+It lies 0.5 to 4.1 points from the targets in \path{cantonal_target_mode_shares.csv} for the canton of Zurich;
+the comparison is rough, since \path{modestats.csv} counts all agents, not only residents. The 379 target
+counts of the network calibration are not used: on their links, the stored run counts about twice as many
+vehicles per day, so their units need a check first.
 
 \end{document}
