@@ -170,8 +170,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
   each simulation uses its own value, with no change of code.
   \item Tax and subsidy do not act on the simulation: they enter the money flows only (\texttt{scoping.tex},
   \emph{Money flows}).
-  \item The waiting time and the risk of rejection that people predict for the robotaxi come from the service
-  delivered in earlier iterations of the same run, not from configured bounds (user, 10 Dec 2026).
+  \item The waiting time, the ride time and the risk of rejection that people predict for the robotaxi come from
+  the service delivered in earlier iterations of the same run, not from configured bounds (user, 10 and 11 Dec
+  2026).
   \item For each robotaxi trip, the price that the mode choice uses equals the fare charged minus the incentive
   paid; for each PT trip, it equals the PT fare minus the incentive paid. Fare and incentive follow the forms
   and values of the run file, so a form uses only trip attributes that the mode choice knows (user, 10 Dec
@@ -329,7 +330,7 @@ One YAML file per run: the only source of the parameters of the run.
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{identifier}{the name of the scenario}{unique}
 \typerow{base inputs}{config, population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters}{for the reference, the files of \path{data/zurich_scenario/} with the supplied config, calibration off (section \emph{Reference configuration})}
-\typerow{utility weights}{the people's mode-choice coefficients: a knob of the people}{---}
+\typerow{utility weights}{the people's mode-choice coefficients: a knob of the people}{for the robotaxi, the rules of section \emph{Robotaxi behaviour and costs}}
 \typerow{added demand}{an added population: tourists, users of on-demand services}{none, or a named population with its data source}
 \tabend
 
@@ -374,7 +375,7 @@ One per experiment.
 \typerow{metric}{the name of the metric}{unique}
 \typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense (\texttt{scoping.tex}, \emph{Scheme})}{values allowed by \texttt{scoping.tex}}
 \typerow{role}{objective, constraint with its bound, or diagnostic}{---}
-\typerow{money flows}{the forms of $T$, $S$ and $C$ and their parameter values (for example the operating costs); $R$ and $I$ are the sums of the fares charged and of the incentives paid, which the run records for each trip (user, 10 Dec 2026)}{---}
+\typerow{money flows}{the forms of $T$, $S$ and $C$ and their parameter values (for example the operating costs), and the rate $v$ of the value added tax (VAT); $R$ and $I$ are the sums of the fares charged, net of VAT, and of the incentives paid, which the run records for each trip (user, 10 and 11 Dec 2026)}{$C$ as in section \emph{Robotaxi behaviour and costs}}
 \typerow{needed outputs}{the outputs of a run that each metric reads}{included in the outputs to keep of the run settings}
 \tabend
 
@@ -595,6 +596,89 @@ every strategy run start from it. The facts below were read on 11 Dec 2026.
   build against the stored output (Jira task \emph{Pilot: reproduce the baseline on Euler}).
 \end{itemize}
 
+\section{Robotaxi behaviour and costs}
+
+The robotaxi's utility weights and the operator's cost $C$ follow the rules below (user, 11 Dec 2026). The
+reading records \path{phase_1/literature/read_E_robotaxi_choice.md} and
+\path{phase_1/literature/read_F_robotaxi_costs.md} give the sources, the location of each fact and the
+arithmetic. The values are those of the reference; an experiment may vary them.
+
+\subsection{Utility weights}
+
+The source is the stated-preference survey of Hörl, Becker and Axhausen (2021, Table 1): 343 people in the canton
+of Zurich, 24 choices each, between car, PT, bicycle, walk and a robotaxi with one passenger. The ratios between
+its weights carry over to our model; its absolute values do not. For example, its value of PT time at 3\,km is
+3.4\,CHF per hour, against 12.3 in our model. Our PT weights are therefore the anchor.
+
+\tabstart{L{2.9cm}L{7.4cm}L{4.4cm}}{Term & Rule & Value}
+\typerow{Constant}{equal to PT's, as the survey finds ($-0.061$ against PT, standard error 0.747)}{0; the pilots test $-1.5$ to $+1.4$}
+\typerow{In-vehicle time}{between our PT and car-passenger weights, at the survey's position between bus and car: 0.43 of the way; the car-passenger weight of a 10-minute ride}{$-0.075$ per minute}
+\typerow{Waiting time}{7.75 times our PT waiting weight: the survey's ratio of robotaxi waiting to PT transfer waiting}{$-0.075$ per minute}
+\typerow{Access and egress time}{our PT term, made linear at 5 minutes; the authors' code also uses the PT value}{$-0.085$ per minute}
+\typerow{Price}{the price term of all modes, as in the survey}{$-0.1082 \cdot (d / 15\,\mathrm{km})^{-0.5026}$ per CHF}
+\tabend
+
+\begin{itemize}
+  \item \textbf{Our weights used} (\path{calibrated_dmc_parameters.yml}): PT in-vehicle $-0.0499$ per minute, PT
+  waiting $-0.0097$ per minute, car passenger $-0.108$ per minute at 10 minutes (the marginal of
+  $-2.0244 \cdot (t/10)^{0.5342}$), PT access and egress $-1.582 \cdot (t/10)^{0.3411}$.
+  \item \textbf{Constant}: the range is the survey's 95\,\% interval. It carries over because the survey's price
+  weight equals ours at 15\,km: $-0.110$ and $-0.108$ per CHF, at the survey's reference income. The pilot
+  \emph{One knob at a time} varies the constant over this range.
+  \item \textbf{In-vehicle time}: the interpolation between car passenger and PT is the user's rule. The survey has
+  no car passenger (p.~24). With the car driver as the upper end, the weight would be $-0.073$ per minute.
+  \item \textbf{Waiting time}: our PT predictor counts the waits at transfers, not the first wait at the stop, so it
+  matches the survey's PT transfer waiting.
+  \item \textbf{No interpolation for the other terms}: our car-passenger utility has no waiting, access or price
+  term. Its constant ($-2.74$) corrects for needing a driver, and terms for earlier car-passenger trips ($+2.72$
+  and $+1.65$) offset it.
+  \item \textbf{Run file}: the values set four mode-choice parameters. They are the constant
+  \path{drt.alpha_u} and the weights \path{drt.betaTravelTime_u_min}, \path{drt.betaWaitingTime_u_min} and
+  \path{drt.betaAccessEgressTime_u_min}. The price uses the cost parameters of all modes.
+  \item \textbf{Predictions}: the weights assume waits and ride times predicted from earlier iterations (code
+  change \emph{Waiting- and ride-time prediction}), not the configured worst case.
+\end{itemize}
+
+\subsection{Operating cost}
+
+Per simulated day, before the division by the sample size $s$ (Hörl, Becker and Axhausen 2021, Eq.~1; Bösch,
+Becker, Becker and Axhausen 2017, Section 2.4 and Appendix B.4):
+\begin{equation*}
+C = \sum_k \left( c_{\mathrm{veh},k} \, N_k + c_{\mathrm{km},k} \, \mathrm{vkm}_k \right) + c_{\mathrm{ride}} \cdot \mathrm{rides},
+\end{equation*}
+with $N_k$ the vehicles of type $k$, $\mathrm{vkm}_k$ their vehicle-km, empty ones included, and $\mathrm{rides}$
+the passenger rides served. The values are rebuilt from Bösch et al.\ (Tables 1--2, Appendices B.2 and B.4) for
+an automated, electric fleet vehicle, in Swiss prices of 2016--17. The value added tax (VAT) is removed from the
+vehicle price, maintenance, tires and energy, and kept on parking, toll and insurance, as Bösch's Table 3
+implies. Depreciation and interest are spread over a life of 300{,}000\,km.
+
+\tabstart{L{3.0cm}L{1.8cm}L{4.8cm}L{4.8cm}}{Vehicle type & Seats & $c_{\mathrm{veh}}$ [CHF per vehicle-day] & $c_{\mathrm{km}}$ [CHF per vehicle-km]}
+\quadrow{Solo}{1}{34.0}{0.091}
+\quadrow{Midsize}{4}{34.4}{0.194}
+\quadrow{Van}{8}{34.5}{0.347}
+\quadrow{Minibus}{20}{40.6}{0.394}
+\tabend
+
+\begin{itemize}
+  \item \textbf{Items}: $c_{\mathrm{veh}}$ holds overhead (14\,CHF), vehicle operations (10\,CHF), parking
+  (9.6\,CHF), the motorway sticker or, for the minibus, the heavy-vehicle charge, and insurance. $c_{\mathrm{km}}$
+  holds depreciation, interest, maintenance with the battery, tires and energy. $c_{\mathrm{ride}} = 0.375$\,CHF
+  for every type: a cleaning at 15\,CHF after every 40th ride.
+  \item \textbf{Check}: at Bösch's 241 vehicle-km per vehicle-day, the midsize costs 0.482\,CHF per vehicle-km;
+  Bösch's Appendix D gives 0.48.
+  \item \textbf{Catalogue}: the four types give the capacity and the cost of the operator's knob \emph{vehicle
+  type}. Neither source gives emissions per type (task \emph{Emissions}).
+  \item \textbf{Price year}: an experiment brings the prices to its price year with the Swiss consumer price
+  index. The vehicle and battery prices of 2017 may need new values instead.
+  \item \textbf{VAT}: the costs are net of VAT, so the revenue $R$ is counted net of VAT too (\texttt{scoping.tex},
+  \emph{Money flows}). VAT goes neither to the municipality nor to the operator.
+  \item \textbf{Fee for public ground}: if the tax $T$ holds a fee for parking on public ground, the parking item
+  leaves $c_{\mathrm{veh}}$.
+  \item \textbf{Not used}: Hörl et al.\ use 33.30\,CHF per vehicle-day, 0.098\,CHF per vehicle-km and 0.375\,CHF
+  per ride, for one vehicle type. Their per-km value equals the depreciation with VAT
+  ($35{,}000 \cdot 1.2 \cdot 0.7 / 300{,}000$), so it seems to omit maintenance and energy.
+\end{itemize}
+
 \section{Data available for the metrics}
 
 Read on 10 Dec 2026 in the baseline output (\path{data/zurich_scenario/simulation_output/}) and in the code. The
@@ -670,24 +754,28 @@ chooses the implementation and records it here.
   paid (section \emph{Model extensions}).
 \end{itemize}
 
-\subsection{Waiting-time prediction}
+\subsection{Waiting- and ride-time prediction}
 \begin{itemize}
-  \item \textbf{Serves}: the effect of the fleet and of the service area on people's choice (user, 10 Dec 2026).
+  \item \textbf{Serves}: the effect of the fleet and of the service area on people's choice (user, 10 Dec 2026),
+  with times that follow the simulation for every mode (user, 11 Dec 2026).
   \item \textbf{Today}: the robotaxi predictor gives the configured worst case: the maximum wait (600 s in the
   supplied example) and the maximum travel time (1.5 times the direct travel time plus 300 s). In the supplied
   example, requests that would break these bounds are rejected. The predictions do not use earlier iterations,
-  and the utility has no term for rejections.
-  \item \textbf{Reads}: the waiting times and the rejected requests of earlier iterations of the same run; the
-  predictions of the first iteration, from the run folder.
-  \item \textbf{Changes}: the waiting time and the risk of rejection in the choice of the robotaxi.
+  and the utility has no term for rejections. Car times come from routes on the link travel times measured in
+  the simulation (\path{core/components/travel_time}). PT times come from the timetable, which rail, tram and
+  similar modes follow exactly in the simulation; buses run in road traffic.
+  \item \textbf{Reads}: the waiting times, the ride times and the rejected requests of earlier iterations of the
+  same run; the predictions of the first iteration, from the run folder.
+  \item \textbf{Changes}: the waiting time, the ride time and the risk of rejection in the choice of the robotaxi.
   \item \textbf{Writes}: nothing new is required.
-  \item \textbf{Jira}: task \emph{Waiting-time prediction for the robotaxi}.
+  \item \textbf{Jira}: task \emph{Waiting- and ride-time prediction for the robotaxi}.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
   \item The first iteration uses the predictions of the run folder. Each later iteration uses predictions
-  computed from the waits and the rejections recorded in earlier iterations of the same run.
+  computed from the waits, the ride times and the rejections recorded in earlier iterations of the same run.
   \item All else equal, longer recorded waits or more rejections never make the robotaxi more attractive.
+  \item All else equal, longer recorded ride times never make the robotaxi more attractive.
 \end{itemize}
 
 \subsection{Service area}
@@ -763,15 +851,18 @@ chooses the implementation and records it here.
   \item \textbf{Serves}: the flows $T$, $S$, $I$, $R$, $C$ and the derived $\Pi$ and $B$ (\texttt{scoping.tex},
   \emph{Money flows}); part of the component \emph{Metric extraction}.
   \item \textbf{Today}: no component computes them.
-  \item \textbf{Reads}: the forms of $T$, $S$ and $C$ with their values, from the metric definitions; the fares
-  charged and the incentives paid for each trip; the robotaxi vehicle movements and the vehicle types.
+  \item \textbf{Reads}: the forms of $T$, $S$ and $C$ with their values, and the VAT rate $v$, from the metric
+  definitions; the fares charged and the incentives paid for each trip; the robotaxi vehicle movements, the rides
+  served and the vehicle types.
   \item \textbf{Writes}: the money flows of the metric record.
   \item \textbf{Jira}: task \emph{Money flows}.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
-  \item $R$ is the sum of the fares charged, and $I$ the sum of the incentives paid, each divided by the sample
-  size $s$.
+  \item $R$ is the sum of the fares charged divided by $1 + v$, and $I$ the sum of the incentives paid; both are
+  divided by the sample size $s$.
+  \item $C$ has the form of section \emph{Robotaxi behaviour and costs}: for each vehicle type, its vehicles and
+  its vehicle-km, empty ones included, and the rides served, each times its unit cost.
   \item Every metric record satisfies $\Pi = R - C - T + S$ and $B = T - S - I$.
   \item With all values of $\gamma$, $\psi$ and $d$ equal to zero, $T = S = I = 0$.
 \end{itemize}

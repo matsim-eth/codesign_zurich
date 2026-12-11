@@ -126,11 +126,11 @@ All flows are amounts per simulated day, measured in run $r$ and divided by the 
 \rowcolor{headgrey} Flow & Template & Example of a form \\
 \midrule
 \endhead
-Tax $T$ & $T(\gamma, r)$: the tax due at rates $\gamma$ for the operation in $r$ & a rate per vehicle-km in the area \\
+Tax $T$ & $T(\gamma, r)$: the tax due at rates $\gamma$ for the operation in $r$ & a fixed fee, a fee per vehicle, or a rate per vehicle-km in the area \\
 Subsidy $S$ & $S(\psi, r)$ & a rate per ride \\
 Incentives $I$ & $I(d, r)$: the amounts paid to people & a discount per PT or robotaxi trip \\
-Revenue $R$ & $R(f, r) = \sum_{\text{rides}} \mathrm{fare}(\text{ride}; f)$ & a base fare plus a price per km \\
-Operating cost $C$ & $C(x_O, r)$ & a cost per vehicle plus a cost per vehicle-km \\
+Revenue $R$ & $R(f, r) = \sum_{\text{rides}} \mathrm{fare}(\text{ride}; f) / (1 + v)$, with $v$ the rate of the value added tax & a base fare plus a price per km \\
+Operating cost $C$ & $C(x_O, r)$ & a cost per vehicle, plus a cost per vehicle-km, plus a cost per ride \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -139,8 +139,8 @@ Operating cost $C$ & $C(x_O, r)$ & a cost per vehicle plus a cost per vehicle-km
 \Pi = R - C - T + S, \qquad B = T - S - I,
 \end{equation*}
 
-with $B$ the net budget of the municipality for the robotaxi policy. The forms of $C$ and the values of its
-parameters come with the Jira task \emph{Robotaxi behaviour and costs}.
+with $B$ the net budget of the municipality for the robotaxi policy. The form of $C$ and the source of its
+values are in \texttt{spec.tex}, section \emph{Robotaxi behaviour and costs}.
 
 \section*{Metrics}
 
