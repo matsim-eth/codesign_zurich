@@ -24,7 +24,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Paths in this file: `ch_cmdp/` stands for `switzerland/src/main/java/org/eqasim/switzerland/ch_cmdp/`,
   and `core/...` for `core/src/main/java/org/eqasim/core/...`.
 - Current state: the setup stage. `phase_1/spec.tex` defines the vision, the components and the interfaces.
-  No code is written yet.
+  No study code is written yet.
+- Code base: `cmdp_codesign` holds the upstream commit `6e20d2348`, merged on 12 Dec 2026 (merge commit
+  `07a29dec0`). The main class `ch_cmdp/RunSimulation` only calls `ch_cmdp/runtime/SimulationRunner`, which sets
+  up and starts a run, robotaxi included (`phase_1/spec.tex`, *Code base*). The architecture notes in
+  `phase_1/project_history.md` describe the code before this merge.
 - Details (the eqasim and MATSim background, the full text of the decision on the target, the data, the
   architecture of the code, the conventions): `phase_1/project_history.md`, section *Old instructions file (verbatim)*.
 
@@ -102,5 +106,7 @@ mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar
 
 - Run: `java -Djava.awt.headless=true -Xmx16g -jar switzerland.jar --config-path <config.xml>
   --config:controller.outputDirectory <new folder>`.
+- Known test failures: at `6e20d2348`, 9 tests of `core` and 1 of `switzerland` fail in upstream code (Jira task
+  *Upstream test failures at 6e20d2348*). Compare a test run with that list before blaming your change.
 - Details (the Rust router, the overrides, the working directory): `phase_1/project_history.md`, section
   *Build, test, run*.

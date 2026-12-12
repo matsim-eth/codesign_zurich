@@ -589,28 +589,32 @@ Shareholders can buy any amount of Project or Work storage; cluster support give
 
 \section{Code base}
 
-The study merges the upstream commit \texttt{6e20d2348} into \texttt{cmdp\_codesign}, because both supplied jars
-match it (user, 11 Dec 2026). Later upstream commits enter only in a task of their own, with a new baseline
-run. The facts below were read in the repository and in the jars on 11 Dec 2026.
+The branch \texttt{cmdp\_codesign} (remote \texttt{origin}, \path{matsim-eth/codesign_zurich}) holds the upstream
+commit \texttt{6e20d2348}, merged on 12 Dec 2026 in the merge commit \texttt{07a29dec0}, because both supplied
+jars match it (user, 11 Dec 2026). Later upstream commits enter only in a task of their own, with a new
+baseline run.
 
 \begin{itemize}
-  \item The code of branch \texttt{cmdp\_codesign} (remote \texttt{origin}, \path{matsim-eth/codesign_zurich}) is \path{origin/cmdp} (\texttt{e2f38362f},
-  13 Nov 2026) plus one commit, \texttt{3817caa85} (29 Nov 2026): the opt-in DRT setup \path{ch_cmdp/drt/SwissDrtSetup}.
-  \item This code cannot run the supplied configs. Both configs list the trip constraint \texttt{AirportConstraint}
-  (\texttt{tripConstraints}), which the branch lacks. For 38 of the 209 keys of
-  \path{calibrated_dmc_parameters.yml}, no parameter class of the branch declares the field, and the parameter
-  loader stops with an error at the first such key.
-  \item The supplied jars, \path{data/zurich_scenario/switzerland_run.jar} and
-  \path{data/zurich_scenario/Zurich_drt_example/switzerland-drt.jar}, contain four classes that this branch
-  lacks:
+  \item \textbf{Content}: \texttt{core} is identical to \texttt{6e20d2348}. In \texttt{switzerland}, the branch
+  differs from it in five files:
   \begin{itemize}
-    \item \path{ch_cmdp/mode_choice/constraints/AirportConstraint}
-    \item \path{ch_cmdp/runtime/SimulationRunner}
-    \item \path{ch_cmdp/runtime/ExportBikeRouting}
-    \item \path{ch_cmdp/trucks/TruckLinkData}
+    \item \texttt{SwissDrtSetup}, the opt-in robotaxi setup, and its test \texttt{TestSwissDrtSetup}, from commit
+    \texttt{3817caa85} (29 Nov 2026);
+    \item \texttt{SwissDetailedModeAvailability} and \texttt{SimulationRunner}, which use the robotaxi setup;
+    \item \texttt{TestScenarioAttributeCleaner}, changed by two lines.
   \end{itemize}
-  \item All four are on \path{upstream/cmdp_new_developments} (eqasim-org): 21 commits after \texttt{e2f38362f},
-  with no merge commit; head \texttt{f4a765451} (7 Dec 2026, fetched 11 Dec 2026).
+  \item \textbf{The runner}: \path{ch_cmdp/RunSimulation} only calls \path{ch_cmdp/runtime/SimulationRunner}, which
+  holds the setup of a run: the command line, the config with the robotaxi option, the scenario and its
+  preprocessing, \path{run_config.xml}, and the run itself. The merge kept upstream's \texttt{RunSimulation} and
+  took the supplier's \texttt{SimulationRunner}, stored in \path{switzerland-drt.jar} under
+  \path{META-INF/drt-sources/}: upstream's file plus the import and the calls to \texttt{SwissDrtSetup}.
+  \item \textbf{The supplied configs}: the branch has the trip constraint \texttt{AirportConstraint} that both
+  configs list, and every key of \path{calibrated_dmc_parameters.yml} has its field in the parameter classes
+  (checked 12 Dec 2026). Every eqasim class of the supplied jars has its source in the branch.
+  \item \textbf{Build and tests} (12 Dec 2026; Azul Zulu JDK 25.0.5.1 and Maven 3.9.16, on Windows): the runnable
+  jar builds (profile \texttt{standalone}, without the native Rust router), and \texttt{TestSwissDrtSetup}
+  passes. In \texttt{core}, 9 of 301 tests fail; in \texttt{switzerland}, 1 of 235. All ten check upstream code
+  that the merge does not change (Jira task \emph{Upstream test failures at 6e20d2348}).
   \item \textbf{The jars match \texttt{6e20d2348}} (28 Nov 2026, 14:51). The eqasim classes of
   \texttt{switzerland\_run.jar} carry the time 28 Nov 2026, 20:46. They are the classes of the sources at
   \texttt{6e20d2348}. The class \texttt{RegionTable}, which the next commit adds, is not in the jar. Nor is the
@@ -620,12 +624,8 @@ run. The facts below were read in the repository and in the jars on 11 Dec 2026.
   \texttt{SwissDrtSetup} and \texttt{SwissDetailedModeAvailability}, both as in \texttt{3817caa85}, and
   \texttt{SimulationRunner}, as in \texttt{6e20d2348} plus the calls to \texttt{SwissDrtSetup}. Their sources are
   in the jar under \path{META-INF/drt-sources/}.
-  \item \textbf{Merge}: a merge of \texttt{6e20d2348} into \texttt{cmdp\_codesign} has one conflict, in the file
-  \path{ch_cmdp/RunSimulation.java} (tested without changing any file, 11 Dec 2026). There, \texttt{3817caa85}
-  adds the calls to \texttt{SwissDrtSetup}, while upstream moves the setup into \texttt{SimulationRunner}. The
-  \texttt{SimulationRunner} of \path{META-INF/drt-sources/} resolves the conflict (Jira task \emph{Merge of the
-  upstream code base}).
-  \item \textbf{Later commits} (3 to 7 Dec 2026; 61 files changed from \texttt{6e20d2348}): network calibration
+  \item \textbf{Later commits} on \path{upstream/cmdp_new_developments} (3 to 7 Dec 2026, head \texttt{f4a765451},
+  fetched 11 Dec 2026; 61 files changed from \texttt{6e20d2348}): network calibration
   by named regions and with feature-based penalties, destination-city effects in the PT utility, facility links
   kept through preparation and calibration. The supplied config sets eight network-calibration parameters that
   the head no longer defines, for example \texttt{penaltiesFile} and \texttt{specialRegionPath}.
@@ -770,13 +770,13 @@ implementation.
 
 \section{Existing components used by the study}
 
-Read on 10 Dec 2026 in the branch \texttt{cmdp\_codesign}. In the paths, \path{ch_cmdp/} stands for
+Read on 10 Dec 2026 in the branch \texttt{cmdp\_codesign}, and checked again on 12 Dec 2026 after the merge of \texttt{6e20d2348}. In the paths, \path{ch_cmdp/} stands for
 \path{switzerland/src/main/java/org/eqasim/switzerland/ch_cmdp/} and \path{core/} for
 \path{core/src/main/java/org/eqasim/core/}. The other components have a page in \path{docs/}, for example
 \path{docs/on_demand_mobility.md} for the robotaxi tools.
 
 \tabstart{L{2.6cm}L{4.6cm}L{7.5cm}}{Component & Code & What it does}
-\typerow{Runner}{\path{ch_cmdp/RunSimulation}}{Loads the config and the scenario, applies the command-line overrides (\texttt{-{}-config:}, \texttt{-{}-mode-parameter:}, \texttt{-{}-cost-parameter:}), installs the modules, writes \path{run_config.xml} in the working folder and runs MATSim. Its Javadoc lists every option.}
+\typerow{Runner}{\path{ch_cmdp/RunSimulation}, \path{ch_cmdp/runtime/SimulationRunner}}{\path{RunSimulation} only calls \path{SimulationRunner}. It reads the command line, loads the config, adds the robotaxi setup (\texttt{-{}-drt-vehicles}) and applies the command-line overrides (\texttt{-{}-config:}, \texttt{-{}-mode-parameter:}, \texttt{-{}-cost-parameter:}). Then it loads and adjusts the scenario, installs the modules, writes \path{run_config.xml} in the working folder and runs MATSim. The tolls are always installed; the PT engine of the SBB (Swiss railways) only with QSim. The Javadoc of \path{RunSimulation} lists every option.}
 \typerow{Configurator}{\path{ch_cmdp/SwitzerlandConfigurator}, \path{core/simulation/EqasimConfigurator}}{Registers the config groups and the modules. A module tied to a config group is installed only when the config has that group; a module without a group is always installed.}
 \typerow{Mode choice}{\path{ch_cmdp/mode_choice/SwissModeChoiceModule}, \path{core/simulation/mode_choice}}{For each mode, a predictor computes the variables of the trip and a utility estimator combines them with the coefficients; a multinomial logit selector chooses (supplied config: tour-based model). A cost model gives the price of a trip; the config maps each mode to a cost model by name (parameter set \texttt{cost\_model}).}
 \typerow{Prices}{\path{ch_cmdp/mode_choice/costs}}{Car: \texttt{SwissWeissCarCostModel}, by distance with constants in the code, plus a parking price in the car utility. PT: \texttt{SwissPtCostModel}: zero with a general subscription and for young children; otherwise the prices of \path{pricingDescription.xml} per tariff authority, capped at 35 CHF with a half-fare subscription and at 60 CHF otherwise. Robotaxi: \texttt{ZeroCostModel}.}
@@ -911,8 +911,7 @@ chooses the implementation and records it here.
 \subsection{Service type}
 \begin{itemize}
   \item \textbf{Serves}: the service that the robotaxi company offers: door-to-door or door-to-station (user, 12 Dec
-  2026). Whether it becomes a knob of the operator or a setting fixed by each experiment is open; Lorenzo decides
-  it, as owner of the structure of the inputs.
+  2026). It is a setting fixed by each experiment, not a knob of the operator (user, 12 Dec 2026).
   \item \textbf{Today}: the supplied example runs door-to-door (scheme \texttt{door2door}). The robotaxi tools
   also offer a stop-based scheme, \texttt{stopbased}, and eqasim can run the robotaxi as a feeder to PT stations
   (\path{core/simulation/modes/feeder_drt}; \path{docs/on_demand_mobility.md}).
@@ -949,8 +948,7 @@ chooses the implementation and records it here.
 \subsection{Rebalancing}
 \begin{itemize}
   \item \textbf{Serves}: the service model of the robotaxi company: how idle vehicles move and where they wait
-  (user, 12 Dec 2026). Whether it becomes a knob of the operator is open; Lorenzo decides it, as owner of the
-  structure of the inputs.
+  (user, 12 Dec 2026). It is a setting fixed by each experiment, not a knob of the operator (user, 12 Dec 2026).
   \item \textbf{Today}: the robotaxi setup rebalances every 1800 s on a 500 m grid (section \emph{Existing
   components used by the study}). In the supplied example, idle vehicles do not return to depots
   (\path{idleVehiclesReturnToDepots} false).
@@ -1016,6 +1014,7 @@ chooses the implementation and records it here.
 \section{Changes}
 
 \tabstart{L{2.4cm}L{6.0cm}L{4.0cm}L{2.0cm}}{Date & Change & Files & Commit}
+\quadrow{12 Dec 2026}{Merge of the upstream commit \texttt{6e20d2348} (section \emph{Code base}); the conflict in \texttt{RunSimulation} is resolved with the supplier's \texttt{SimulationRunner}}{92 files, among them \path{ch_cmdp/RunSimulation.java} and \path{ch_cmdp/runtime/SimulationRunner.java}}{\texttt{07a29dec0}}
 \tabend
 
 \section{Experiments}
