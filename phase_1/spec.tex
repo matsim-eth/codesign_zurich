@@ -61,8 +61,9 @@
 
 \tableofcontents
 
-Status (10 Dec 2026): version 0.1 sets the vision, the components and the interfaces of the study. No
-implementation is chosen yet. The sections on the code base and on the data available for the metrics hold
+Status (12 Dec 2026): version 0.1 sets the vision, the components, the interfaces and the roles of the study.
+It also records the choices made so far: the code base, the reference configuration, the search method, and the
+robotaxi's behaviour and costs. The sections on the code base and on the data available for the metrics hold
 facts read in the repository. The section on Euler holds facts read in ETH's documentation on 10 Dec 2026.
 The changelog and the experiment register grow while we work.
 
@@ -105,6 +106,7 @@ exchange, so that collaborators can build different components at the same time.
 \quadrow{Search driver}{Choose the runs; estimate the front of the equilibria}{knob domains, metric definitions, metric records $\to$ run files, search result}{Search method}
 \quadrow{Experiment register}{Record each experiment}{experiment entry $\to$ section \emph{Experiments}}{Pilot experiments}
 \quadrow{Report builder}{Turn the results of the study into the final report}{report file, experiment entries with their results $\to$ final report}{Search campaign and analysis}
+\quadrow{Results viewer}{Show the results of the study in a graphical interface}{metric records, experiment entries with their results $\to$ views}{Search campaign and analysis}
 \tabend
 
 \begin{figure}[ht]
@@ -137,15 +139,41 @@ exchange, so that collaborators can build different components at the same time.
   \draw[data] (md) -- (me);
   \draw[prov] (mx) -- node[lab, right] {code version} (re);
   \draw[prov] (sd.south east) -- node[lab, right, pos=0.4] {search\\result} (er.north west);
-  \draw[data] (er) -- node[lab, right] {experiment entries\\with their results} (rp);
+  \draw[data] (er) -- node[lab, left] {experiment entries\\with their results} (rp);
   \draw[data] (rf) |- (rp);
   \draw[data] (rp) -| (fr);
+  \node[comp] (rv) at (10.9,-1.2) {Results viewer};
+  \draw[data] (me.east) -| node[lab, right, pos=0.75] {metric\\records} (rv.north);
+  \draw[data] (er.south east) |- ++(2.2,-0.9) -| node[lab, right, pos=0.75] {experiment\\entries} (rv.south);
 \end{tikzpicture}
 \caption{The components of the study (rounded boxes), the files that people write or receive (square boxes)
 and the data objects that the components exchange (labels). Solid arrows carry data; dashed arrows carry the
 code version and the result that the register records.}
 \label{fig:architecture}
 \end{figure}
+
+\section{Roles}
+
+Each part of the study has one person in charge (user, 12 Dec 2026). The UML file
+\path{phase_1/architecture.puml}, with its rendering \path{phase_1/architecture.svg}, shows the components, the
+data objects between them and their owners.
+
+\tabstart{L{2.0cm}L{12.7cm}}{Person & In charge of}
+{\raggedright Lorenzo\par} & {\raggedright The whole pipeline: run builder, run executor, Euler, orchestration, storage, the code base and its merges. The structure of the inputs (run file, scenario, knob domains, metric definitions) and of the outputs (run record, metric record, search result). The search: its driver, method, budget and computation time, with the threshold of the time. The experiment register and the pilots. The results viewer. The tool of the metric extraction, in which each metric owner writes the metrics of their group.\par} \\
+{\raggedright Ilia\par} & {\raggedright The report: its audience, format and builder. The social metrics (\texttt{scoping.tex}, \emph{Welfare of people}). The levers of the municipality: tax, subsidy, incentives and service area; the streets of the service area are chosen together with Lorenzo.\par} \\
+{\raggedright Steph\par} & {\raggedright The realism of the study: the scaling of the demand and the added demand; the comparison with cities where robotaxis run, such as San Francisco and Munich. The service type: door-to-door or door-to-station. The robotaxi mode choice by social group, age and location, with what people predict about the robotaxi and the handling of requests that the fleet cannot serve. The metrics of congestion, emissions and public transport, with their data, the emissions of each vehicle type included.\par} \\
+{\raggedright Kimia\par} & {\raggedright The service of the robotaxi company: the vehicle types and their catalogue of capacities and costs; the business model, with the fare model and the operating cost; the depot strategy (one depot or the garages of citizens); rebalancing.\par} \\
+{\raggedright Saverio\par} & {\raggedright No role for now.\par} \\
+\tabend
+
+\begin{itemize}
+  \item \textbf{Last word on the pipeline}: when people disagree at an interface, Lorenzo decides how the pipeline
+  and the repository are implemented (user, 12 Dec 2026).
+  \item \textbf{Exchange of duties}: two people may exchange duties by agreement, with a request and an
+  acceptance (user, 12 Dec 2026).
+  \item \textbf{Money flows}: Kimia defines the fare and the operating cost $C$; Ilia defines the tax $T$, the
+  subsidy $S$ and the incentives $I$.
+\end{itemize}
 
 \section{Components}
 
@@ -170,9 +198,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   each simulation uses its own value, with no change of code.
   \item Tax and subsidy do not act on the simulation: they enter the money flows only (\texttt{scoping.tex},
   \emph{Money flows}).
-  \item The waiting time, the ride time and the risk of rejection that people predict for the robotaxi come from
-  the service delivered in earlier iterations of the same run, not from configured bounds (user, 10 and 11 Dec
-  2026).
+  \item The waiting time and the ride time that people predict for the robotaxi come from the service delivered
+  in earlier iterations of the same run, not from configured bounds (user, 10 to 12 Dec 2026).
   \item For each robotaxi trip, the price that the mode choice uses equals the fare charged minus the incentive
   paid; for each PT trip, it equals the PT fare minus the incentive paid. Fare and incentive follow the forms
   and values of the run file, so a form uses only trip attributes that the mode choice knows (user, 10 Dec
@@ -290,8 +317,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: the search result, the metric record and the experiment entry only. It can start
   now on mock data.
   \item \textbf{Build order}: 7.
-  \item \textbf{Jira}: epic \emph{Search campaign and analysis}, task \emph{Report builder}. The user decides the
-  recipients, the language and the content (task \emph{Report: audience and format}).
+  \item \textbf{Jira}: epic \emph{Search campaign and analysis}, task \emph{Report builder}. Ilia, in charge of
+  the report, decides the recipients, the language and the content (task \emph{Report: audience and format}).
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -303,6 +330,26 @@ test the interfaces only; how a component meets them is the choice of its owner.
   no change of code.
   \item The same report file and the same inputs give a report with the same content.
   \item The report holds aggregates only: no identifier and no home location of a person or a household.
+\end{itemize}
+
+\subsection{Results viewer}
+\begin{itemize}
+  \item \textbf{Responsibility}: show the results of the study in a graphical interface: the front of the
+  policies, and the outcomes and metrics of each policy (user, 12 Dec 2026).
+  \item \textbf{Inputs}: the entries of the experiments, with their search results; the metric records that the
+  search results list.
+  \item \textbf{Outputs}: views on screen; no file is required.
+  \item \textbf{Depends on}: the search result, the metric record and the experiment entry only. It can start
+  now on mock data.
+  \item \textbf{Build order}: 8.
+  \item \textbf{Jira}: epic \emph{Search campaign and analysis}, task \emph{Graphical interface for the results}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every value shown comes from the search results, the metric records or the experiment entries; the
+  viewer computes no metric.
+  \item A missing result (a failed run, a metric listed as missing) appears as missing.
+  \item The viewer shows aggregates only: no identifier and no home location of a person or a household.
 \end{itemize}
 
 \section{Data objects}
@@ -322,7 +369,7 @@ One YAML file per run: the only source of the parameters of the run.
 \typerow{strategy of the municipality}{the values of $\gamma$, $\psi$ and $Z$; the form of the incentives with its values $d$}{each value in its knob domain; a form that the code implements}
 \typerow{strategy of the operator}{the values of $N$, the start points and the vehicle type; the form of the fare with its values $f$}{each value in its knob domain and in $X_O(x_M)$; a form that the code implements}
 \typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has no robotaxi}
-\typerow{settings}{sample size $s$, number of iterations, random seed, computing resources, code version, outputs to keep, the robotaxi predictions of the first iteration}{the outputs to keep include those that the metric definitions need}
+\typerow{settings}{sample size $s$, number of iterations, random seed, computing resources, code version, outputs to keep, the robotaxi predictions of the first iteration and the limit on the predicted wait}{the outputs to keep include those that the metric definitions need}
 \tabend
 
 \subsection{Scenario}
@@ -467,9 +514,23 @@ with their own account; nothing in the repository depends on one person (user, 1
   \item \textbf{One scenario copy}: from the search campaign on, one copy of the scenario lives in the Project
   or Work storage of the group's share (subsection \emph{Storage}); each collaborator points to it in their
   personal settings (user, 10 Dec 2026). Until then, whoever runs a pilot keeps their own copy of the scenario
-  inputs in their Home, unpacked from the archives received on 9 Dec 2026.
-  \item \textbf{Scenario data}: every collaborator may hold a copy of the scenario data (user, 10 Dec 2026). The
-  archives came with no licence or terms of use (checked 10 Dec 2026).
+  inputs in their Home, cloned from the shared model store, or unpacked from the archives received on 9 Dec
+  2026 until the store exists.
+  \item \textbf{Scenario data}: the scenario data and the calibrated model are confidential under a data
+  agreement with the Centre for Sustainable Future Mobility (CSFM) of ETH Zurich, signed on 2 Dec 2026. A
+  collaborator may hold a copy (user, 10 Dec 2026) once CSFM has authorised them in writing; the current
+  collaborators are authorised (user, 12 Dec 2026). The copies are protected by appropriate technical and
+  organisational measures, and deleted or returned at the end of the project. The archives hold no licence
+  file; the terms are in the agreement.
+  \item \textbf{Shared model store} (user, 12 Dec 2026): one private project on ETH's GitLab holds the model
+  inputs, the calibrated and cost parameters, the configs, the supplier's documentation and the private notes;
+  only authorised people are members. Each version of the model has a git tag, and each run record stores the
+  tag. The runs read a clone of the tagged version in the group's storage on Euler. The stored baseline run and
+  the supplied jars are not shared: the baseline pilot regenerates the run, and the jars build from public code
+  (Jira task \emph{Private model repository on ETH GitLab}).
+  \item \textbf{Values of the calibrated model}: no value of the calibrated model goes into git; the documents
+  give the rules, and the values are kept in the git-ignored folder \path{data/private_notes/} (user, 12 Dec
+  2026).
 \end{itemize}
 
 \subsection{Euler facts}
@@ -601,37 +662,40 @@ every strategy run start from it. The facts below were read on 11 Dec 2026.
 The robotaxi's utility weights and the operator's cost $C$ follow the rules below (user, 11 Dec 2026). The
 reading records \path{phase_1/literature/read_E_robotaxi_choice.md} and
 \path{phase_1/literature/read_F_robotaxi_costs.md} give the sources, the location of each fact and the
-arithmetic. The values are those of the reference; an experiment may vary them.
+arithmetic. The values are those of the reference; an experiment may vary them. Steph chooses and certifies the
+weights, by group, and Kimia the operating cost (section \emph{Roles}); until then, the rules below hold.
 
 \subsection{Utility weights}
 
 The source is the stated-preference survey of Hörl, Becker and Axhausen (2021, Table 1): 343 people in the canton
 of Zurich, 24 choices each, between car, PT, bicycle, walk and a robotaxi with one passenger. The ratios between
 its weights carry over to our model; its absolute values do not. For example, its value of PT time at 3\,km is
-3.4\,CHF per hour, against 12.3 in our model. Our PT weights are therefore the anchor.
+3.4\,CHF per hour, against a much higher value in our model. Our PT weights are therefore the anchor.
 
 \tabstart{L{2.9cm}L{7.4cm}L{4.4cm}}{Term & Rule & Value}
 \typerow{Constant}{equal to PT's, as the survey finds ($-0.061$ against PT, standard error 0.747)}{0; the pilots test $-1.5$ to $+1.4$}
-\typerow{In-vehicle time}{between our PT and car-passenger weights, at the survey's position between bus and car: 0.43 of the way; the car-passenger weight of a 10-minute ride}{$-0.075$ per minute}
-\typerow{Waiting time}{7.75 times our PT waiting weight: the survey's ratio of robotaxi waiting to PT transfer waiting}{$-0.075$ per minute}
-\typerow{Access and egress time}{our PT term, made linear at 5 minutes; the authors' code also uses the PT value}{$-0.085$ per minute}
-\typerow{Price}{the price term of all modes, as in the survey}{$-0.1082 \cdot (d / 15\,\mathrm{km})^{-0.5026}$ per CHF}
+\typerow{In-vehicle time}{between our PT and car-passenger weights, at the survey's position between bus and car: 0.43 of the way; the car-passenger weight of a 10-minute ride}{in the private note}
+\typerow{Waiting time}{7.75 times our PT waiting weight: the survey's ratio of robotaxi waiting to PT transfer waiting}{in the private note}
+\typerow{Access and egress time}{our PT term, made linear at 5 minutes; the authors' code also uses the PT value}{in the private note}
+\typerow{Price}{the price term of all modes, as in the survey}{in the private note}
 \tabend
 
+The values of the rules, and the weights of our model that they use, are kept outside git (\path{data/private_notes/}), because the calibrated model is confidential.
+
 \begin{itemize}
-  \item \textbf{Our weights used} (\path{calibrated_dmc_parameters.yml}): PT in-vehicle $-0.0499$ per minute, PT
-  waiting $-0.0097$ per minute, car passenger $-0.108$ per minute at 10 minutes (the marginal of
-  $-2.0244 \cdot (t/10)^{0.5342}$), PT access and egress $-1.582 \cdot (t/10)^{0.3411}$.
+  \item \textbf{Our weights used} (\path{calibrated_dmc_parameters.yml}): the PT in-vehicle weight, the PT
+  waiting weight, the car-passenger weight per minute at 10 minutes (the marginal of its power-law time term), and the
+  PT access and egress term, a power law in $t/10$ with $t$ in minutes.
   \item \textbf{Constant}: the range is the survey's 95\,\% interval. It carries over because the survey's price
-  weight equals ours at 15\,km: $-0.110$ and $-0.108$ per CHF, at the survey's reference income. The pilot
+  weight and ours are close at 15\,km, at the survey's reference income (values in the private note). The pilot
   \emph{One knob at a time} varies the constant over this range.
   \item \textbf{In-vehicle time}: the interpolation between car passenger and PT is the user's rule. The survey has
-  no car passenger (p.~24). With the car driver as the upper end, the weight would be $-0.073$ per minute.
+  no car passenger (p.~24). With the car driver as the upper end, the weight would be higher in absolute value (value in the private note).
   \item \textbf{Waiting time}: our PT predictor counts the waits at transfers, not the first wait at the stop, so it
   matches the survey's PT transfer waiting.
   \item \textbf{No interpolation for the other terms}: our car-passenger utility has no waiting, access or price
-  term. Its constant ($-2.74$) corrects for needing a driver, and terms for earlier car-passenger trips ($+2.72$
-  and $+1.65$) offset it.
+  term. Its constant, a large negative value, corrects for needing a driver, and two positive terms for earlier
+  car-passenger trips offset it.
   \item \textbf{Run file}: the values set four mode-choice parameters. They are the constant
   \path{drt.alpha_u} and the weights \path{drt.betaTravelTime_u_min}, \path{drt.betaWaitingTime_u_min} and
   \path{drt.betaAccessEgressTime_u_min}. The price uses the cost parameters of all modes.
@@ -646,8 +710,8 @@ Becker, Becker and Axhausen 2017, Section 2.4 and Appendix B.4):
 \begin{equation*}
 C = \sum_k \left( c_{\mathrm{veh},k} \, N_k + c_{\mathrm{km},k} \, \mathrm{vkm}_k \right) + c_{\mathrm{ride}} \cdot \mathrm{rides},
 \end{equation*}
-with $N_k$ the vehicles of type $k$, $\mathrm{vkm}_k$ their vehicle-km, empty ones included, and $\mathrm{rides}$
-the passenger rides served. The values are rebuilt from Bösch et al.\ (Tables 1--2, Appendices B.2 and B.4) for
+with $N_k$ the vehicles of type $k$ in the run, $\mathrm{vkm}_k$ their vehicle-km, empty ones included, and
+$\mathrm{rides}$ the passenger rides served. The values are rebuilt from Bösch et al.\ (Tables 1--2, Appendices B.2 and B.4) for
 an automated, electric fleet vehicle, in Swiss prices of 2016--17. The value added tax (VAT) is removed from the
 vehicle price, maintenance, tires and energy, and kept on parking, toll and insurance, as Bösch's Table 3
 implies. Depreciation and interest are spread over a life of 300{,}000\,km.
@@ -764,18 +828,23 @@ chooses the implementation and records it here.
   and the utility has no term for rejections. Car times come from routes on the link travel times measured in
   the simulation (\path{core/components/travel_time}). PT times come from the timetable, which rail, tram and
   similar modes follow exactly in the simulation; buses run in road traffic.
-  \item \textbf{Reads}: the waiting times, the ride times and the rejected requests of earlier iterations of the
-  same run; the predictions of the first iteration, from the run folder.
-  \item \textbf{Changes}: the waiting time, the ride time and the risk of rejection in the choice of the robotaxi.
+  \item \textbf{Default for requests that the fleet cannot serve in time} (user, 12 Dec 2026): every request is
+  served, as in Hörl, Becker and Axhausen (2021, p.~9), so no request is rejected. A trip whose predicted wait
+  exceeds a limit is not offered the robotaxi (15 minutes in Hörl et al., p.~10). Steph may change this default.
+  \item \textbf{Reads}: the waiting times and the ride times of earlier iterations of the same run; the
+  predictions of the first iteration and the limit on the predicted wait, from the run folder.
+  \item \textbf{Changes}: the waiting time and the ride time in the choice of the robotaxi, and whether the
+  robotaxi is offered.
   \item \textbf{Writes}: nothing new is required.
   \item \textbf{Jira}: task \emph{Waiting- and ride-time prediction for the robotaxi}.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
   \item The first iteration uses the predictions of the run folder. Each later iteration uses predictions
-  computed from the waits, the ride times and the rejections recorded in earlier iterations of the same run.
-  \item All else equal, longer recorded waits or more rejections never make the robotaxi more attractive.
+  computed from the waits and the ride times recorded in earlier iterations of the same run.
+  \item All else equal, longer recorded waits never make the robotaxi more attractive.
   \item All else equal, longer recorded ride times never make the robotaxi more attractive.
+  \item No request is rejected, and no trip whose predicted wait exceeds the limit is offered the robotaxi.
 \end{itemize}
 
 \subsection{Service area}
@@ -817,13 +886,15 @@ chooses the implementation and records it here.
 
 \subsection{Fleet generation}
 \begin{itemize}
-  \item \textbf{Serves}: the number of vehicles $N$, the start points (a placement rule with parameters) and the
-  vehicle type (capacity, cost and emissions, from a catalogue), knobs of the operator.
+  \item \textbf{Serves}: the number of vehicles $N$, the start points (a placement rule with parameters, for
+  example one depot or the garages of citizens) and the vehicle type (capacity, cost and emissions, from a
+  catalogue), knobs of the operator. $N$ counts the real fleet; a run with sample size $s$ simulates $s \cdot N$
+  vehicles (user, 12 Dec 2026).
   \item \textbf{Today}: \texttt{CreateDrtVehicles} draws the start links at random among the links open to cars,
   with a seed and with replacement; all vehicles get one capacity and one service window. The supplied fleet
   has 100 vehicles with 4 seats, in service from 0 to 30 h.
   \item \textbf{Reads}: $N$, the placement rule and its parameters, the vehicle type and its catalogue entry, the
-  service area $Z$ and the random seed of the run.
+  service area $Z$, the sample size $s$ and the random seed of the run.
   \item \textbf{Changes}: the fleet file of the run folder.
   \item \textbf{Writes}: the fleet file, with the vehicle type of each vehicle, which the costs $C$ and the
   emissions read.
@@ -831,10 +902,66 @@ chooses the implementation and records it here.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
-  \item The fleet has exactly $N$ vehicles, each with the capacity of its type. With $N = 0$, no person can
-  choose the robotaxi, as in a reference run.
+  \item The fleet of a run with sample size $s$ has $s \cdot N$ vehicles, rounded to the nearest integer, each with
+  the capacity of its type. With $N = 0$, no person can choose the robotaxi, as in a reference run.
   \item The same run file gives the same fleet.
   \item Every start point follows the placement rule.
+\end{itemize}
+
+\subsection{Service type}
+\begin{itemize}
+  \item \textbf{Serves}: the service that the robotaxi company offers: door-to-door or door-to-station (user, 12 Dec
+  2026). Whether it becomes a knob of the operator or a setting fixed by each experiment is open; Lorenzo decides
+  it, as owner of the structure of the inputs.
+  \item \textbf{Today}: the supplied example runs door-to-door (scheme \texttt{door2door}). The robotaxi tools
+  also offer a stop-based scheme, \texttt{stopbased}, and eqasim can run the robotaxi as a feeder to PT stations
+  (\path{core/simulation/modes/feeder_drt}; \path{docs/on_demand_mobility.md}).
+  \item \textbf{Reads}: the service type and, for door-to-station, the stations, from the run folder.
+  \item \textbf{Changes}: where people board and leave the robotaxi, and their walks to and from it.
+  \item \textbf{Writes}: nothing new is required: the rides file holds the origin and destination links.
+  \item \textbf{Jira}: task \emph{Service type: door-to-door or door-to-station}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item With the door-to-door type, the run gives the same outputs as today.
+  \item With the door-to-station type, every ride starts or ends at a station.
+\end{itemize}
+
+\subsection{Robotaxi mode choice by group}
+\begin{itemize}
+  \item \textbf{Serves}: the robotaxi utility weights, a knob of the people, by social group, age and location
+  (user, 12 Dec 2026).
+  \item \textbf{Today}: the robotaxi utility has one set of weights for all persons and no personal term
+  (section \emph{Existing components used by the study}); the reference weights are in section \emph{Robotaxi
+  behaviour and costs}.
+  \item \textbf{Reads}: the weights of each group and the rule that assigns a person to a group, from the run
+  folder.
+  \item \textbf{Changes}: the robotaxi utility of each person.
+  \item \textbf{Writes}: nothing new is required.
+  \item \textbf{Jira}: task \emph{Robotaxi mode choice by group}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item With the same weights for every group, the run gives the same outputs as with one set of weights.
+  \item The robotaxi utility of each person uses the weights of the person's group.
+\end{itemize}
+
+\subsection{Rebalancing}
+\begin{itemize}
+  \item \textbf{Serves}: the service model of the robotaxi company: how idle vehicles move and where they wait
+  (user, 12 Dec 2026). Whether it becomes a knob of the operator is open; Lorenzo decides it, as owner of the
+  structure of the inputs.
+  \item \textbf{Today}: the robotaxi setup rebalances every 1800 s on a 500 m grid (section \emph{Existing
+  components used by the study}). In the supplied example, idle vehicles do not return to depots
+  (\path{idleVehiclesReturnToDepots} false).
+  \item \textbf{Reads}: the rebalancing strategy with its parameters, and the depots, from the run folder.
+  \item \textbf{Changes}: the empty moves of the fleet.
+  \item \textbf{Writes}: nothing new is required: the vehicle movements hold the empty moves.
+  \item \textbf{Jira}: task \emph{Rebalancing and depots}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item With today's settings in the run folder, the run gives the same outputs as today.
 \end{itemize}
 
 \subsection{Metric extraction tool}

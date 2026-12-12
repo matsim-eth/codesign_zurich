@@ -1,0 +1,119 @@
+@startuml architecture
+!pragma layout smetana
+left to right direction
+title Phase 1: components, interfaces and owners
+
+hide stereotype
+skinparam nodesep 45
+skinparam ranksep 70
+skinparam shadowing false
+skinparam LegendBackgroundColor #FFFFFF
+skinparam defaultFontSize 12
+skinparam ArrowColor #555555
+skinparam ArrowThickness 1
+skinparam ComponentBorderColor #777777
+skinparam InterfaceBorderColor #777777
+skinparam PackageBorderColor #999999
+skinparam NoteBackgroundColor #FFFFFF
+skinparam NoteBorderColor #999999
+skinparam component {
+  BackgroundColor<<Lorenzo>> #DCE6F2
+  BackgroundColor<<Ilia>> #FCE4D6
+  BackgroundColor<<Steph>> #E2EFDA
+  BackgroundColor<<Kimia>> #EDE1F5
+  BackgroundColor<<Neutral>> #F2F2F2
+}
+skinparam interface {
+  BackgroundColor<<Lorenzo>> #DCE6F2
+  BackgroundColor<<Ilia>> #FCE4D6
+  BackgroundColor<<Neutral>> #F2F2F2
+}
+skinparam rectangle {
+  BackgroundColor<<Neutral>> #F2F2F2
+}
+
+component "Search driver" as sd <<Lorenzo>>
+component "Run builder" as rb <<Lorenzo>>
+component "Run executor (Euler)" as re <<Lorenzo>>
+component "Experiment register" as er <<Lorenzo>>
+component "Results viewer" as rv <<Lorenzo>>
+component "Report builder" as rp <<Ilia>>
+
+component "Model extensions" as mx <<Neutral>> {
+  component "Fare model" as fm <<Kimia>>
+  component "Fleet generation" as fg <<Kimia>>
+  component "Rebalancing" as rbl <<Kimia>>
+  component "Waiting- and ride-time prediction" as wr <<Steph>>
+  component "Service type" as st <<Steph>>
+  component "Robotaxi mode choice by group" as mc <<Steph>>
+  component "Service area (with Lorenzo)" as sa <<Ilia>>
+  component "Incentives to people" as inc <<Ilia>>
+}
+
+component "Metric extraction" as me <<Neutral>> {
+  component "Metric extraction tool" as met <<Lorenzo>>
+  component "Money flows" as mf <<Neutral>>
+  component "Emissions" as em <<Steph>>
+  component "Social metrics" as so <<Ilia>>
+  component "Congestion and public-transport metrics" as cg <<Steph>>
+}
+
+interface "knob domains" as i_kd <<Lorenzo>>
+interface "scenario" as i_sc <<Lorenzo>>
+interface "run file" as i_rf <<Lorenzo>>
+interface "run folder" as i_fo <<Lorenzo>>
+interface "outputs of the run" as i_out <<Lorenzo>>
+interface "run record" as i_rr <<Lorenzo>>
+interface "metric definitions" as i_md <<Lorenzo>>
+interface "metric record" as i_mr <<Lorenzo>>
+interface "search result" as i_sr <<Lorenzo>>
+interface "experiment entry" as i_ee <<Lorenzo>>
+interface "report file" as i_rpf <<Ilia>>
+interface "final report" as i_fr <<Ilia>>
+
+i_kd --> sd
+i_kd --> rb
+i_sc --> rb
+sd --> i_rf
+i_rf --> rb
+rb --> i_fo
+i_fo --> re
+mx ..> re : code version
+re --> i_out
+re --> i_rr
+i_out --> met
+i_rr --> met
+i_md --> met
+met --> i_mr
+i_mr --> sd
+sd --> i_sr
+i_sr --> er
+er --> i_ee
+i_ee --> rp
+i_rpf --> rp
+rp --> i_fr
+i_mr --> rv
+i_ee --> rv
+
+note left of i_sc
+  Realism (Steph): demand scaling, added demand,
+  comparison with San Francisco and Munich
+end note
+
+note right of mf
+  Kimia: fare and operating cost C;
+  Ilia: tax T, subsidy S, incentives I;
+  tool: Lorenzo
+end note
+
+legend right
+  | <back:#DCE6F2>  Lorenzo  </back> | Run builder, Run executor, Search driver, Experiment register, Results viewer, Metric extraction tool; structure of every data object except the report file and the final report |
+  | <back:#FCE4D6>  Ilia  </back> | Report builder, report file, final report, Social metrics, Service area (shared with Lorenzo), Incentives to people |
+  | <back:#E2EFDA>  Steph  </back> | Waiting- and ride-time prediction, Service type, Robotaxi mode choice by group, Emissions, Congestion and public-transport metrics |
+  | <back:#EDE1F5>  Kimia  </back> | Fare model, Fleet generation (vehicle types, start points and depots), Rebalancing |
+  | <back:#F2F2F2>  Neutral  </back> | Model extensions and Metric extraction: containers with no single owner; Money flows: shared (see its note) |
+  | Saverio | No role for now |
+  | Pipeline | Lorenzo has the last word on the pipeline at interfaces; duties can be exchanged by agreement |
+  | Arrows | Solid: data. Dashed: code version |
+end legend
+@enduml

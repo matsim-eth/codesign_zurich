@@ -292,43 +292,45 @@ Metadata and catalogue records only (checked 11 Dec 2026); nothing below is a fi
 **Our forms at `6e20d2348`.**
 - `DrtUtilityEstimator`: u = drt.alpha_u + drt.betaTravelTime_u_min·t_ivt + drt.betaWaitingTime_u_min·t_wait +
   betaCost_u_MU·(d/15 km)^λ_CD·c + drt.betaAccessEgressTime_u_min·t_ae. Times in minutes, linear; the cost term uses
-  the generic betaCost_u_MU −0.1082 and λ_CD −0.5026 at 15 km (`calibrated_dmc_parameters.yml`). No ξ_TD, no income,
+  the generic betaCost_u_MU and λ_CD at 15 km (values in the private note; `calibrated_dmc_parameters.yml`). No ξ_TD, no income,
   no work or age term.
 - `DefaultDrtPredictor`: t_ivt = the route's maximum travel time, t_wait = the maximum wait of the route constraints
   ("worst case", code comment); t_ae = walk legs; c from the DRT cost model (`ZeroCostModel` today).
 - It has the five base terms of eqasim's former `AvUtilityEstimator`, which commit `b6bd8eddf` replaced by a DRT
   estimator (entry 2). The source adds ξ_TD, ξ_CI, work and age (eq. 9).
-- Our PT: in-vehicle −0.4986·(t/10)^1.0, so −0.0499 per min; waiting −0.0974·t/10, so −0.0097 per min; access/egress
-  −1.582·(t/10)^0.3411; cost as above, with lambdaCostIncome −0.0, so no income effect. Our car: −1.2092·(t/10)^0.8536.
+- Our PT: in-vehicle linear in t/10; waiting linear in t/10; access/egress a power law in t/10; cost as above, with
+  lambdaCostIncome −0.0, so no income effect. Our car: a power law in t/10 (values in the private note).
 
 **Two facts decide the mapping** (my arithmetic).
 - Ratios of time weights within one model are free of the logit scale and of the cost coefficient. They carry from
   the source to our model as ratios.
-- Absolute values of time do not carry cleanly. Our PT in-vehicle VTTS is 27.7·(d/15)^0.5026 CHF/h: 12.3 CHF/h at
-  3 km, 3.6 times the source's bus value there (3.42 CHF/h). Our PT waiting is 0.195 of our PT in-vehicle weight; in
-  the source, PT transfer waiting equals bus in-vehicle time (both −0.012).
+- Absolute values of time do not carry cleanly. Our PT in-vehicle VTTS at 3 km is several times the source's bus
+  value there (3.42 CHF/h). Our PT waiting weight is a small fraction of our PT in-vehicle weight; in
+  the source, PT transfer waiting equals bus in-vehicle time (both −0.012). Values: private note.
 
 **Candidates per term** (utility per minute; d = Euclidean distance; source values from Table 1).
 
-| Term | Rule | Arithmetic | Value |
-|---|---|---|---|
-| In-vehicle | R1: source AMoD/bus ratio × our PT | 1.25 × −0.0499 (code values: 1.21×) | −0.062 (−0.060) |
-| In-vehicle | R2: source AMoD/car ratio × our car marginal | 0.79 × −0.103 (t = 10 min) or × −0.114 (5 min) | −0.082 to −0.090 |
-| In-vehicle | R3: source VTTS in our cost units | −(4.27/60)·0.1082·(3/15)^−0.5026 at 3 km | −0.017 (5 km −0.016; 10 km −0.014) |
-| Waiting | W1: source AMoD waiting/in-vehicle × R1 | 8.3 (3 km) or 6.2 (39 km) × −0.062 | −0.52 to −0.39 |
-| Waiting | W2: source AMoD waiting/PT transfer × our PT waiting | 7.75 × −0.0097 | −0.076 |
-| Waiting | W3: source VWTS in our cost units | −(35.6/60)·0.1082·(3/15)^−0.5026 at 3 km | −0.144 (5 km −0.125; 10 km −0.103) |
-| Access/egress | A1: our PT term, linearised | marginal at 5 min; average over 0–5 min | −0.085; −0.25 |
-| Cost | C1: our generic cost term, unchanged | the source also uses one cost coefficient for all modes (eq. 9) | −0.1082·(d/15)^−0.5026 per CHF |
-| Constant | K1: our PT constant + source difference | 0 + (−0.061 − 0) | −0.06 (not identified) |
+| Term | Rule | Arithmetic |
+|---|---|---|
+| In-vehicle | R1: source AMoD/bus ratio × our PT | 1.25 × our PT in-vehicle weight (code values: 1.21×) |
+| In-vehicle | R2: source AMoD/car ratio × our car marginal | 0.79 × our car-passenger marginal (t = 10 min or 5 min) |
+| In-vehicle | R3: source VTTS in our cost units | −(4.27/60) × our price term at 3 km (also 5 km and 10 km) |
+| Waiting | W1: source AMoD waiting/in-vehicle × R1 | 8.3 (3 km) or 6.2 (39 km) × R1 |
+| Waiting | W2: source AMoD waiting/PT transfer × our PT waiting | 7.75 × our PT waiting weight |
+| Waiting | W3: source VWTS in our cost units | −(35.6/60) × our price term at 3 km (also 5 km and 10 km) |
+| Access/egress | A1: our PT term, linearised | marginal at 5 min; average over 0–5 min |
+| Cost | C1: our generic cost term, unchanged | the source also uses one cost coefficient for all modes (eq. 9) |
+| Constant | K1: our PT constant + source difference | 0 + (−0.061 − 0) = −0.06 (not identified) |
+
+The values of these candidates, per minute and per CHF, are kept in the private note (`data/private_notes/`).
 
 - R1 keeps the source's ranking (robotaxi time 1.25 × bus) and our model's money scale. The robotaxi's implied VTTS is
-  then 15.4 CHF/h at 3 km. R3 keeps the source's VTTS level instead: the robotaxi's time becomes 3.6 times cheaper,
+  then given in the private note. R3 keeps the source's VTTS level instead: the robotaxi's time becomes several times cheaper,
   relative to PT, than in the source.
 - R1 needs a choice of PT segment: our PT has one in-vehicle weight. The bus/tram ratio (1.25) fits city trips; with
   the train the ratio is 2.14, with the feeder 0.33.
 - R2 depends on a reference time, because our car term is concave.
-- W1 and W2 differ by a factor of 5 to 7: the two models value PT waiting very differently. W3 lies between them.
+- W1 and W2 differ by a large factor: the two models value PT waiting very differently. W3 lies between them.
 - The source's waiting weight is −0.093 with s.e. 0.100: its 95 % interval, −0.29 to +0.10, includes zero.
 - Waiting means different things. In the survey it was a shown attribute (p. 6); in the source's simulation it was
   the mean observed wait per zone and 15-min bin (p. 10). Our predictor feeds the maximum wait, so any carried weight
@@ -348,28 +350,16 @@ Metadata and catalogue records only (checked 11 Dec 2026); nothing below is a fi
 ## Inputs for the fallback (my reading)
 
 **Our calibrated weights** (`data/zurich_scenario/calibrated_dmc_parameters.yml`, file of 2 Dec 2026) with the forms of
-`SwissCarPassengerDetailedUtilityEstimator` and `SwissPtDetailedUtilityEstimator` at `6e20d2348`. Only terms the
-estimators use are listed; T = t/10 with t in minutes (timeScale_min 10).
-
-| Component | Car passenger (`cp.*`) | PT (`pt.*`) |
-|---|---|---|
-| Constant | −2.7428 | 0 |
-| In-vehicle time | −2.0244·T^0.5342: −0.149/min at 5 min, −0.108 at 10, −0.078 at 20 (marginal) | −0.4986·T: −0.0499/min |
-| Waiting | – | −0.0974·T: −0.0097/min |
-| Access/egress | – | −1.582·T^0.3411: −0.085/min at 5 min (marginal) |
-| Line switches | – | −0.1029·g(n, d); g with peak 7 km, amplitude 1.5488, shape 5.1684 |
-| Cost | **no cost term** | −0.1082·(d/15)^−0.5026·c (income exponent 0) |
-| Distance | −0.266·max(1 − d/5, 0); −0.03/km above 25 km | – |
-| Trip history | previous trip by cp +2.7186; any earlier cp trip in the tour +1.6539 | – |
-| Purpose, origin | destination home −1.0789, work −0.8292, education −1.4347, shop 0.0701, leisure 0.2338; origin home +0.37, work −0.2505 | – |
-| Person | age and income curves; sex 0.2022; licence 0.0155; car-ownership ratio −0.5463; has car 0.2983 | – |
-| Place | densities −2.3503·D; urban 0.0759; urban core −0.1655; region 0.2144 / −0.0039; canton Zurich −0.1804 | densities 1.1256·D; PT quality origin −0.4883·q^0.4172, destination −0.1125·q^0.3164 |
+`SwissCarPassengerDetailedUtilityEstimator` and `SwissPtDetailedUtilityEstimator` at `6e20d2348`. T = t/10 with t in
+minutes (timeScale_min 10). The table of the terms the estimators use, with the car-passenger and PT values (constant,
+in-vehicle time, waiting, access/egress, line switches, cost, distance, trip history, purpose and origin, person,
+place), is kept in the private note (`data/private_notes/`), because the calibrated model is confidential.
 
 - D is the weighted density index of the destination (`Utils.getDensitiesAtDestination`); q the PT quality class, 0
   for A to 4 for none.
-- Our cp in-vehicle weight is 2.2 times our PT one at 10 min and 3.0 times at 5 min (marginal; my arithmetic).
+- Our cp in-vehicle weight is a multiple of our PT one, at 10 min and at 5 min (marginal; my arithmetic; ratios in the private note).
 - cp has no cost term, so our model gives no cp value of time. With the generic cost coefficient, the cp marginal at
-  10 min would be worth 26.7 CHF/h at 3 km, against 12.3 CHF/h for PT (my arithmetic; an assumption, not a model value).
+  10 min would be worth more than PT at 3 km (values in the private note; my arithmetic; an assumption, not a model value).
 - The cp constant and the trip-history terms describe riding with a household driver. A robotaxi has no such
   constraint (my reading).
 
@@ -387,20 +377,20 @@ estimators use are listed; T = t/10 with t in minutes (timeScale_min 10).
 **Candidate rules** (not ranked; w is the weight on cp, 1 − w on PT; values per minute).
 - **F1, component by analogy.** In-vehicle time from cp (the rider sits in a car and does not drive); waiting and
   access/egress from PT (the rider waits for a service); cost from the generic term (C1); constant from PT (K1).
-  Basis: the robotaxi's attributes; the source's constant near PT's. Weak point: cp time is 2.2–3.0 times PT time,
+  Basis: the robotaxi's attributes; the source's constant near PT's. Weak point: cp time is a multiple of PT time (ratios in the private note),
   while the source puts the robotaxi at 1.25 times bus.
 - **F2, convex combination per component**, with the cp time weight linearised at a reference time t_ref:
-  β = w·m_cp(t_ref) + (1 − w)·(−0.0499); α = w·(−2.7428). Choices of w:
+  β = w·m_cp(t_ref) + (1 − w)·β_pt; α = w·α_cp, with β_pt our PT in-vehicle weight and α_cp our cp constant. Choices of w:
   - w = 0.43, the source's position of the AMoD between bus and car driver; the car driver stands in for the car
-    passenger. In-vehicle −0.075 (t_ref 10 min) or −0.093 (5 min); constant −1.18;
-  - w = 0.5, no evidence, symmetric: −0.079 or −0.100; constant −1.37;
-  - w such that the time weight equals R1 (1.25 × PT): w = 0.21 at t_ref 10 min, 0.125 at 5 min.
+  passenger. In-vehicle and constant values: private note;
+  - w = 0.5, no evidence, symmetric (values in the private note);
+  - w such that the time weight equals R1 (1.25 × PT): w in the private note, for t_ref 10 min and for 5 min.
 - **F3, utility-level combination.** u_DRT = w·u_cp + (1 − w)·u_pt, evaluated with the robotaxi's times. Basis: none
   in the sources; a convention. Weak points: cp has no cost and has trip-history terms; it needs a new estimator.
 - **F4, source ratios anchored to PT** (not an interpolation): R1, W1 or W2, C1, K1 of the mapping section. Basis:
   entry 1, Table 1.
 - **F5, value-of-time bracket.** Set the robotaxi's VTTS between our PT value and a cp value built with the generic cost
-  coefficient (12.3 to 26.7 CHF/h at 3 km). Basis: the source's ranking. Weak point: cp was not estimated with a cost.
+  coefficient (values in the private note). Basis: the source's ranking. Weak point: cp was not estimated with a cost.
 - For the constant, every rule above gives a number without evidence behind it. The constant could instead be set
   by a calibration target, such as a robotaxi share (my reading).
 
@@ -422,14 +412,13 @@ estimators use are listed; T = t/10 with t in minutes (timeScale_min 10).
 - **No car passenger.** The survey did not include it; its trips stay fixed in the simulation (App. A.2, p. 24). No
   read source places a robotaxi relative to a car passenger.
 - **Mapping.** Our `DrtUtilityEstimator` has the base terms of the authors' AV estimator (entry 2). Ratios carry; absolute
-  values of time do not, because our PT value is 3.6 × the source's bus value at 3 km. Candidates per minute:
-  in-vehicle −0.062 (1.25 × our PT), −0.082 to −0.090 (from car), −0.017 (source VTTS); waiting −0.39 to −0.52, −0.076
-  or −0.144 (*Mapping to our model*).
+  values of time do not, because our PT value is several times the source's bus value at 3 km. The candidates per
+  minute (in-vehicle: 1.25 × our PT, from car, source VTTS; waiting: three rules) are in the private note (*Mapping to our model*).
 - **Not carriable.** The constant: not identified, and never calibrated in the source's simulation (p. 23). Also the
   work and age terms, the distance factor on time and the income factor. The source's taxi is single-passenger, with
   pooled taxis excluded (p. 6). The source fed the mean predicted wait (p. 10); our predictor feeds the maximum wait.
-- **Fallback inputs.** Our cp in-vehicle marginal is 2.2–3.0 × our PT one at 10–5 min; cp has no cost term; the cp
-  constant is −2.7428, with trip-history terms of +2.72 and +1.65 (`calibrated_dmc_parameters.yml`; estimators at
+- **Fallback inputs.** Our cp in-vehicle marginal is a multiple of our PT one at 10–5 min; cp has no cost term; the cp
+  constant is a large negative value, with two positive trip-history terms (`calibrated_dmc_parameters.yml`; estimators at
   `6e20d2348`). Five candidate rules with their basis are in *Inputs for the fallback*.
 - **Next reading.** Becker's 2020 thesis (the "fb model", first priority) and SVI report 1650 (the survey) are PDFs:
   see *Needs a download*.
