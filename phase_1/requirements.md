@@ -49,7 +49,7 @@ to your GitLab profile, under SSH Keys. Then:
 
 ```text
 git lfs install
-git clone --branch model-v1 git@gitlab.nccr-automation.ch:zurich-robotaxi/model.git
+git clone --branch model-v2 git@gitlab.nccr-automation.ch:zurich-robotaxi/model.git
 ```
 
 Check: `scenario/zurich_population.xml.gz` takes about 224 MB. A file of about 130 bytes is a Git LFS pointer: the
@@ -73,7 +73,7 @@ keep it only on Euler. Never store a personal private key on Euler.
 module load stack/2025-06 gcc/12.2.0
 module load git-lfs/3.5.1
 git lfs install
-git clone --branch model-v1 https://<token user name>:<token>@gitlab.nccr-automation.ch/zurich-robotaxi/model.git $HOME/model
+git clone --branch model-v2 https://<token user name>:<token>@gitlab.nccr-automation.ch/zurich-robotaxi/model.git $HOME/model
 ```
 
 Check: `$HOME/model/scenario/zurich_population.xml.gz` takes about 224 MB. If it takes about 130 bytes, Git LFS did

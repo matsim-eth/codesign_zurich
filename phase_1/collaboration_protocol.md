@@ -102,10 +102,12 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
   https://gitlab.nccr-automation.ch, whose members are the authorised people only (`phase_1/spec.tex`, section
   *Using Euler*, rule *Shared model store*; Jira task *Private model repository on GitLab*).
 - Large files go into the store with Git LFS: the server refuses any push larger than 100 MiB.
-- Every change of the model, the alternative mode choices included, goes through a merge request that Lorenzo
-  approves, and gets a new tag (`model-v2`, ...). Each run record names the tag of the model it read.
+- To change the model, a person works on their own work computer, with their own GitLab account: a branch, the
+  change in a new folder of `variants/` (never in `scenario/`, which stays as supplied), then a merge request into
+  `main`. Lorenzo merges it and tags the new version (`model-v3`, ...). The store's README gives the steps.
+- Each run record names the tag of the model it read, and each run file names the variant it uses.
 - On Euler, each person clones a tagged version with a read-only deploy token of their own, with an expiry
-  date, which Lorenzo creates.
+  date, which Lorenzo creates. A deploy token can only read: changes never start on Euler.
 - An authorised person may keep a working copy of the model on their own work computer.
 - Run outputs contain the synthetic population: only authorised people hold them, and they are deleted at the
   end of the project.

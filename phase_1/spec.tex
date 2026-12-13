@@ -516,7 +516,7 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   \item \textbf{Own scenario copy} (Lorenzo, 13 Dec 2026): each person who runs keeps their own copy of the
   scenario inputs in their storage on Euler, cloned from a tagged version of the shared model store, and points
   to it in their personal settings. The tag in each run record keeps the runs of different people comparable.
-  The first version, \texttt{model-v1}, is the model as supplied (13 Dec 2026).
+  The versions \texttt{model-v1} and \texttt{model-v2} hold the model as supplied (13 Dec 2026).
   \item \textbf{Scenario data}: the scenario data and the calibrated model are confidential under a data
   agreement with the Centre for Sustainable Future Mobility (CSFM) of ETH Zurich, signed on 2 Dec 2026. A
   collaborator may hold a copy (Lorenzo, 10 Dec 2026) once CSFM has authorised them in writing; the current
@@ -525,10 +525,11 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   file; the terms are in the agreement.
   \item \textbf{Shared model store} (Lorenzo, 12 and 13 Dec 2026): one private project, in the study's group on
   NCCR Automation's GitLab (\url{https://gitlab.nccr-automation.ch}), holds the model inputs, the calibrated and
-  cost parameters, the configs, the supplier's documentation, the values of the alternative mode choices and the
-  private notes; only authorised people are members. Large files use Git LFS, because the server refuses any
-  push larger than 100\,MiB (its page \emph{Instance Configuration}, read 13 Dec 2026). Each version of the
-  model has a git tag, and each run record stores the tag. Each person's runs read their own clone of a tagged
+  cost parameters, the configs, the supplier's documentation, the variants of the inputs (one folder each, the
+  alternative mode choices included) and the private notes; only authorised people are members. Large files use
+  Git LFS, because the server refuses any push larger than 100\,MiB (its page \emph{Instance Configuration}, read
+  13 Dec 2026). A change enters by merge request (\path{phase_1/collaboration_protocol.md}, section 5). Each
+  version of the model has a git tag, and each run record stores the tag. Each person's runs read their own clone of a tagged
   version (rule \emph{Own scenario copy}), made on Euler with a read-only deploy token of their own, with an
   expiry date. The stored baseline run and the supplied jars are not shared: the baseline pilot regenerates the
   run, and the jars build from public code (Jira task \emph{Private model repository on GitLab}).
@@ -1028,6 +1029,7 @@ chooses the implementation and records it here.
 One row per experiment, with the fields of the experiment entry (section \emph{Data objects}).
 
 \tabstart{L{2.0cm}L{2.9cm}L{3.2cm}L{1.9cm}L{2.1cm}L{1.5cm}}{Experiment & Purpose & Parameter values & Runs & Result & Status}
+{\raggedright Pilot: robotaxi example with the full population\par} & {\raggedright Check that the robotaxi works at full scale (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplier's robotaxi example, unchanged: 100 vehicles, 2 iterations; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13 Dec 2026: 28 min on 48 cores, peak memory 22 GiB\par} & {\raggedright Passes. Iteration 1: 3,361 rides; 3,039 requests rejected (47\,\%); wait 12.0 min on average, 27.7 min at the 95th percentile; 0.80 passenger km per vehicle km\par} & {\raggedright done\par} \\
 \tabend
 
 \subsection{Acceptance of the pilots}
