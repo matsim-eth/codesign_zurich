@@ -9,7 +9,7 @@ Notation as in `phase_1/scoping.tex`, *Target*: municipality x_M, operator x_O, 
 constraints G, ε-best responses BR_ε, worst answers W_ε, fronts of worst outcomes O_ε, feasible policies Q_ε, front
 of policies P_ε.
 
-## Decisions taken (user, 11 Dec 2026)
+## Decisions taken (Lorenzo, 11 Dec 2026)
 
 - **Best response:** the ε-rule with the pessimistic tie rule. The target is the Pareto front of policies: each
   policy is judged by its front of worst outcomes O_ε(x_M), and policies are compared in the worst-case set order

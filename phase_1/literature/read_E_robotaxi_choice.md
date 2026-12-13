@@ -4,7 +4,7 @@ read; mapping, fallback inputs, answer and downloads written.
 - Checked by the main session (11 Dec 2026): Table 1 (p. 7, rendered), the survey (p. 6), the car-passenger sentence
   (p. 24) and "not significantly different" (p. 8) in the PDF; the code values of the three estimates (`bd90109f8`,
   `0a4f09171`); our weights in `calibrated_dmc_parameters.yml`; the arithmetic of the candidates. No error found.
-- Decision (user, 11 Dec 2026): the position rule (constant as PT, tested over the survey's 95 % interval;
+- Decision (Lorenzo, 11 Dec 2026): the position rule (constant as PT, tested over the survey's 95 % interval;
   in-vehicle time interpolated between our PT and car-passenger weights at 0.43; waiting 7.75 × our PT waiting;
   access and egress from PT; the generic price term). Recorded in `phase_1/spec.tex`, section *Robotaxi behaviour and
   costs*. The downloads below were not taken; they remain leads for a later refinement.
@@ -16,7 +16,7 @@ read; mapping, fallback inputs, answer and downloads written.
 - Question: which choice weights (alternative-specific constant, in-vehicle time, waiting, access and egress, cost) do
   Swiss sources give for an automated taxi? Can they be carried into our mode-choice forms?
 - Decision it informs: the robotaxi weights of the run file (`drt.*` in the mode-parameter file read by
-  `DrtUtilityEstimator`); user's instruction of 11 Dec 2026: Swiss sources first; if they are not sufficient, a
+  `DrtUtilityEstimator`); Lorenzo's instruction of 11 Dec 2026: Swiss sources first; if they are not sufficient, a
   defensible interpolation between the car-passenger and the public-transport weights.
 - Rules of this record: each fact has its location in the source; each work has its evidence basis
   ("read in full", "read in part (sections ...)", "not read"); quotes are under 15 words.

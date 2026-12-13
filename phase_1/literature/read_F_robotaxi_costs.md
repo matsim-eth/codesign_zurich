@@ -5,7 +5,7 @@ written.
   B.4 and D (p. 47, rendered) and the price formula (p. 11); the rebuild per vehicle type, which reproduces App. D
   (0.482 against 0.48 CHF/vkm for the midsize) and the table in *Mapping*. The exact match 0.098 = 35,000 × 1.2 × 0.7 /
   300,000 holds. Not checked: the values read from Figs. 5–6 and the 8–9 % gap of Hörl's plotted fares.
-- Decision (user, 11 Dec 2026): C rebuilt from Bösch et al. per vehicle type (cost per vehicle-day, per vehicle-km and
+- Decision (Lorenzo, 11 Dec 2026): C rebuilt from Bösch et al. per vehicle type (cost per vehicle-day, per vehicle-km and
   per ride); revenue counted net of VAT; the tax T may hold a fixed fee or a fee per vehicle. Recorded in
   `phase_1/spec.tex`, section *Robotaxi behaviour and costs*, and in `phase_1/scoping.tex`, *Money flows*. The spec adds
   the interest (annuity at 1.5 % over 3 years, spread over 300,000 km: 0.001–0.006 CHF/vkm) to c_km, which the table in

@@ -9,13 +9,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The study on this branch is **phase 1**: a Bayesian search over the joint strategies of two
   decision-makers, the municipality (the city of Zurich) and a robotaxi operator. People react through
   the MATSim mode choice. One simulation run evaluates one joint strategy.
-- Decisions (user):
+- Decisions (Lorenzo):
   - the target is the Pareto front of policies under the pessimistic ε-rule (10 and 11 Dec 2026):
     `phase_1/scoping.tex` states the target;
   - the search is a nested Bayesian optimisation with one shared profit model, in BoTorch, with fallbacks if it
     takes too long (11 Dec 2026; `phase_1/spec.tex`, *Search driver*);
   - the runs execute on the ETH Euler cluster (9 Dec 2026).
-- People (user, 12 Dec 2026): Lorenzo (the pipeline, the structure of the inputs and outputs, the search, the
+- People (Lorenzo, 12 Dec 2026): Lorenzo (the pipeline, the structure of the inputs and outputs, the search, the
   results viewer; the last word on the pipeline at interfaces), Ilia (the report, the social metrics, the
   municipality's levers), Steph (realism, service type, robotaxi mode choice, congestion, emission and PT
   metrics), Kimia (the robotaxi company's service: vehicles, business model, depots, rebalancing), Saverio (no
@@ -51,27 +51,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Working rules
 
-- **Re-use libraries** for complex algorithms; write simple scripts directly (user, 10 Dec 2026).
+- **Re-use libraries** for complex algorithms; write simple scripts directly (Lorenzo, 10 Dec 2026).
 - **`phase_1/scoping.tex` is dry**: statements, formulas and tables only; no background, motivation or
-  literature (user, 10 Dec 2026).
+  literature (Lorenzo, 10 Dec 2026).
 - **Framework, not implementation.** `phase_1/scoping.tex` has no parameter value and no implementation
-  choice; the person in charge of a task records its implementation in `phase_1/spec.tex` (user, 10 Dec 2026).
-- **Setup stage: vision and interfaces only** (user, 10 Dec 2026; reworded 13 Dec 2026). No study code is
+  choice; the person in charge of a task records its implementation in `phase_1/spec.tex` (Lorenzo, 10 Dec 2026).
+- **Setup stage: vision and interfaces only** (Lorenzo, 10 Dec 2026; reworded 13 Dec 2026). No study code is
   written at this stage. Lorenzo may fix an implementation choice when an interface needs it, and records it in
   `phase_1/spec.tex`; the owner of that part may revise it later.
-- **One run file per run** (user, 10 Dec 2026): all parameters of a run are read from one YAML file.
-- **No personal or sensitive data in git** (user, 10 Dec 2026). Personal settings live in `.local.yaml`
+- **One run file per run** (Lorenzo, 10 Dec 2026): all parameters of a run are read from one YAML file.
+- **No personal or sensitive data in git** (Lorenzo, 10 Dec 2026). Personal settings live in `.local.yaml`
   files; credentials, keys, run folders, outputs and scenario data are never committed.
+- **Impartial and public** (Lorenzo, 13 Dec 2026). The repository is public and serves every collaborator. No
+  file and no commit message holds a detail of one person's setup (their Euler group, their machine, their
+  paths) or sensitive information; such details go to Jira or the private notes.
 - **The calibrated model is confidential** (data agreement with CSFM, ETH Zurich). No value of it goes into
-  git: the documents give the rules, the values stay in the git-ignored `data/private_notes/` (user, 12 Dec 2026).
+  git: the documents give the rules, the values stay in the git-ignored `data/private_notes/` (Lorenzo, 12 Dec 2026).
   Totals and results computed from the model, such as counts of persons or gaps of mode shares from their
-  targets, are not values of it (user, 13 Dec 2026).
-- **Metric definitions are inputs** (user, 10 Dec 2026): never hard-code a definition.
-- **`phase_1/spec.tex` is updated while working** (user, 10 Dec 2026): it records the changes and the experiments.
-- **LaTeX with its PDF** (user, 10 Dec 2026). After editing `scoping.tex` or `spec.tex`, rebuild in
+  targets, are not values of it (Lorenzo, 13 Dec 2026).
+- **Metric definitions are inputs** (Lorenzo, 10 Dec 2026): never hard-code a definition.
+- **`phase_1/spec.tex` is updated while working** (Lorenzo, 10 Dec 2026): it records the changes and the experiments.
+- **LaTeX with its PDF** (Lorenzo, 10 Dec 2026). After editing `scoping.tex` or `spec.tex`, rebuild in
   `phase_1/` with `latexmk -pdf <name>.tex`. Accept the build only with zero errors, zero undefined
   references and zero overfull boxes in the log, and commit the `.tex` and the `.pdf` together.
-- **PlantUML with its SVG** (user, 12 Dec 2026). After editing a `.puml` file, render it with
+- **PlantUML with its SVG** (Lorenzo, 12 Dec 2026). After editing a `.puml` file, render it with
   `java -jar plantuml.jar -tsvg <name>.puml` and commit the `.puml` and the `.svg` together. With
   `!pragma layout smetana` in the file, PlantUML needs no Graphviz.
 - The full text of each rule: `phase_1/project_history.md`, section *Working rules*.
@@ -88,15 +91,15 @@ What to edit when you work:
 
 ## Workflow
 
-Decided by the user on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The team's full protocol is
+Decided by Lorenzo on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The team's full protocol is
 `phase_1/collaboration_protocol.md` (adopted 13 Dec 2026).
 
 - **Tasks** live in Jira: project `ZRT` ("Zurich robotaxi") on https://ethz-team-osn2vcp9.atlassian.net.
-- **Labels** (user, 13 Dec 2026): each task has one theme label and one decision label, which says who decides:
+- **Labels** (Lorenzo, 13 Dec 2026): each task has one theme label and one decision label, which says who decides:
   `decide-lorenzo`, `decide-owner` or `decide-experiment`. The protocol lists the themes.
 - **One branch per task**, created from `cmdp_codesign` and named with the Jira key (for example
   `ZRT-21-fare-model`). Commit messages and pull-request titles carry the key.
-- **When the branch rule starts** (user, 13 Dec 2026): from the end of the setup stage, when the collaborators
+- **When the branch rule starts** (Lorenzo, 13 Dec 2026): from the end of the setup stage, when the collaborators
   start, every change goes through a branch and a pull request, Lorenzo's own edits included. Until then, Lorenzo
   commits directly on `cmdp_codesign`.
 - **Pull requests** merge a task branch into `cmdp_codesign`; another collaborator reviews each one.
@@ -115,6 +118,8 @@ mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar
 
 - Run: `java -Djava.awt.headless=true -Xmx16g -jar switzerland.jar --config-path <config.xml>
   --config:controller.outputDirectory <new folder>`.
+- The jar for the runs is built on Euler (Lorenzo, 13 Dec 2026), with the Java and Maven modules of
+  `phase_1/spec.tex`, *Euler facts*.
 - Known test failures: at `6e20d2348`, 9 tests of `core` and 1 of `switzerland` fail in upstream code (Jira task
   *Upstream test failures at 6e20d2348*). Compare a test run with that list before blaming your change.
 - Details (the Rust router, the overrides, the working directory): `phase_1/project_history.md`, section

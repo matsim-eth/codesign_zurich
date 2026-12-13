@@ -69,8 +69,9 @@ merged.
   as the base of a new pull request. Choose `matsim-eth/codesign_zurich` and `cmdp_codesign` instead.
 - Run the tests on your machine before asking for a review: the continuous integration runs only on `develop`.
 - Keep branches short. Bring `cmdp_codesign` into your branch often.
-- Never commit: the folder `data/`, run folders, outputs, `*.local.yaml`, credentials, keys, or any value of the
-  calibrated model.
+- Never commit: the folder `data/`, run folders, outputs, `*.local.yaml`, credentials, keys, any value of the
+  calibrated model, or a detail of one person's setup (their Euler group, their machine, their paths). This holds
+  for commit messages too.
 - Commit each `.tex` file with its PDF, and each `.puml` file with its SVG.
 
 ## 4. Fixing or changing an interface
@@ -118,8 +119,11 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
 - Never store a personal private key on Euler. Cloning the public repository needs no key. For anything more, use
   a deploy key or an access token restricted to the repository, with the fewest rights and an expiry date.
 - Personal settings (user name, share, paths) go into files ending in `.local.yaml`, which git ignores.
-- The pilots run on the public share. From the search campaign on, the runs use the group's share, with Project
-  or Work storage (Jira task *Group share with group storage*).
+- Collaborators may belong to different shareholder groups. Each person runs on a share they belong to: the
+  public share, or their own group's share. The pilots run on the public share; the search campaign runs on the
+  share of the person who launches it (Jira task *Group share with group storage*).
+- Each person keeps their own copy of the scenario on Euler, cloned from a tagged version of the model store.
+  The run record keeps the tag, so the runs of different people stay comparable.
 - Before starting, each person checks that they can log in and run the baseline (Jira task *Requirements before
   starting*).
 
