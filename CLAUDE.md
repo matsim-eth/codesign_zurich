@@ -40,6 +40,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/spec.tex` and its PDF | The vision, the components and the interfaces of the study; how to use Euler; the code base and the data available for the metrics; the implementation choices; the changelog; the experiment register | an interface or a component changes; an implementation choice is made; the code changes; an experiment is planned or run |
 | `phase_1/architecture.puml` and its SVG | The UML component diagram: the parts of the study, the data objects between them and their owners | a component, an interface or an owner changes |
 | `phase_1/collaboration_protocol.md` | How the team works together: the marks of a Jira task, branches and pull requests, fixing or changing an interface, the confidential model, Euler and the runs | the way of working changes; Lorenzo approves |
+| `phase_1/requirements.md` | What each collaborator sets up and checks before the first task: accounts, software, the model, the two checks on Euler | a step, a command or a tool changes |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |

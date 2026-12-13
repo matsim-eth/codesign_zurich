@@ -132,8 +132,8 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
   share of the person who launches it (Jira task *Group share with group storage*).
 - Each person keeps their own copy of the scenario on Euler, cloned from a tagged version of the model store.
   The run record keeps the tag, so the runs of different people stay comparable.
-- Before starting, each person checks that they can log in and run the baseline (Jira task *Requirements before
-  starting*).
+- Before starting, each person works through `phase_1/requirements.md`: the accounts, the software, the model,
+  and two checks on Euler (the login and a short run of the baseline).
 
 ### Running an experiment
 
