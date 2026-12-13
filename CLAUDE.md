@@ -39,6 +39,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/scoping.tex` and its PDF | The framework: the templates of the target, the knobs and the metrics | a template is agreed |
 | `phase_1/spec.tex` and its PDF | The vision, the components and the interfaces of the study; how to use Euler; the code base and the data available for the metrics; the implementation choices; the changelog; the experiment register | an interface or a component changes; an implementation choice is made; the code changes; an experiment is planned or run |
 | `phase_1/architecture.puml` and its SVG | The UML component diagram: the parts of the study, the data objects between them and their owners | a component, an interface or an owner changes |
+| `phase_1/collaboration_protocol.md` | How the team works together: the marks of a Jira task, branches and pull requests, fixing or changing an interface, the confidential model, Euler and the runs | the way of working changes; Lorenzo approves |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
@@ -84,12 +85,17 @@ What to edit when you work:
 
 ## Workflow
 
-Decided by the user on 10 Dec 2026. The to-do list is the Jira project `ZRT`.
+Decided by the user on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The team's full protocol is
+`phase_1/collaboration_protocol.md` (adopted 13 Dec 2026).
 
 - **Tasks** live in Jira: project `ZRT` ("Zurich robotaxi") on https://ethz-team-osn2vcp9.atlassian.net.
-- **Labels** say who decides a task: `user`, `owner`, `experiment`.
+- **Labels** (user, 13 Dec 2026): each task has one theme label and one decision label, which says who decides:
+  `decide-lorenzo`, `decide-owner` or `decide-experiment`. The protocol lists the themes.
 - **One branch per task**, created from `cmdp_codesign` and named with the Jira key (for example
   `ZRT-21-fare-model`). Commit messages and pull-request titles carry the key.
+- **When the branch rule starts** (user, 13 Dec 2026): from the end of the setup stage, when the collaborators
+  start, every change goes through a branch and a pull request, Lorenzo's own edits included. Until then, Lorenzo
+  commits directly on `cmdp_codesign`.
 - **Pull requests** merge a task branch into `cmdp_codesign`; another collaborator reviews each one.
 - CI tests run only on pushes and pull requests to `develop`: run the tests locally before a review.
 - Details: `phase_1/project_history.md`, section *Workflow*.

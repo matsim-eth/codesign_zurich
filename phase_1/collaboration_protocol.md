@@ -1,0 +1,141 @@
+# Collaboration protocol of phase 1
+
+Status: adopted on 13 Dec 2026. It applies from the end of the setup stage, when the collaborators start working.
+
+This protocol says how we coordinate in Jira, how we work in git, how we fix or change an interface, how we handle the
+confidential model, and how we use Euler. The study itself is described in `phase_1/scoping.tex` (the framework)
+and `phase_1/spec.tex` (the components and their interfaces).
+
+## 1. Roles
+
+- Who owns which part: `phase_1/spec.tex`, section *Roles*, and the UML diagram `phase_1/architecture.svg`.
+- The owner of a part does its work, decides its implementation and records the choice in `phase_1/spec.tex`.
+- When people disagree at an interface, Lorenzo decides how the pipeline and the repository are implemented.
+- Two people may exchange a duty by agreement: one asks in a comment of the Jira issue, the other accepts there.
+  Then the assignee of the issue changes. If the duty is listed in the spec's table *Roles*, a pull request also
+  updates that table and the owners in the diagram.
+
+## 2. Jira: one issue for each piece of work
+
+Site: https://ethz-team-osn2vcp9.atlassian.net, project `ZRT` ("Zurich robotaxi").
+
+Every task carries four marks; the epics group the tasks and carry none:
+
+| Mark | Field | Meaning |
+|---|---|---|
+| Owner | Assignee | The one person who does the work and answers for it |
+| Part of the study | Parent epic | One of the eight epics: scoping file, coordination, spec file, code changes, Euler pipeline, search method, pilot experiments, search campaign and analysis |
+| Theme | One theme label | `pipeline`, `search`, `experiments`, `municipality`, `operator`, `people`, `metrics`, `results`, `coordination` |
+| Who decides | One decision label | `decide-lorenzo`: Lorenzo decides; `decide-owner`: the assignee decides and records it in the spec; `decide-experiment`: decided when an experiment is designed |
+
+The themes:
+
+| Theme | Covers |
+|---|---|
+| `pipeline` | run builder, run executor, orchestration of the runs, Euler, storage, the code base and its merges |
+| `search` | the search method, the search driver and the budget of runs |
+| `experiments` | the pilots, the parameter values of each experiment, the experiment register |
+| `municipality` | tax, subsidy, incentives, service area |
+| `operator` | fleet, vehicle types, fare, operating cost, depots, rebalancing, service type |
+| `people` | mode choice, predictions of the robotaxi service, demand, realism |
+| `metrics` | every metric group and the money flows |
+| `results` | the report and the results viewer |
+| `coordination` | Jira, this protocol, the requirements, the invitations |
+
+- Anyone may open an issue. To ask another person for work, open an issue assigned to them and link it so that it
+  *blocks* your own issue. Write `@name` in a comment to notify someone.
+- Each issue says when it is done: by the acceptance criteria in the spec, for a code change, or by a line
+  "Done when: ...".
+- States: *To Do*; *In Progress* from the moment the owner starts the work (for work in git, when the branch is
+  created); *Done* when the pull request is merged, or when the decision is recorded.
+- Discuss an issue in its comments. A decision is written in the issue as "Decided (name, date): ...", also when
+  it was taken elsewhere (in a meeting, by e-mail), and recorded where the issue says (the spec, the scoping file
+  or the experiment register).
+- No value of the calibrated model goes into Jira: Jira is a cloud service outside ETH (section 5).
+
+## 3. Git and GitHub: always on a branch
+
+Repository: https://github.com/matsim-eth/codesign_zurich, branch `cmdp_codesign`. The repository is public, and
+so is every branch pushed to it, at once: a value pushed on a branch is published even if the branch is never
+merged.
+
+- Nobody commits on `cmdp_codesign` itself, Lorenzo included. For each issue, start a branch from it, named with
+  the issue key: `git switch -c ZRT-<number>-<short-name> cmdp_codesign`.
+- Commit messages and pull-request titles follow Conventional Commits and carry the key, for example
+  `feat(drt): predict ride times from earlier iterations (ZRT-22)`.
+- A pull request merges the branch into `cmdp_codesign`. Another person reviews it, and the owner of every
+  interface it touches approves it.
+- The repository is a fork of `eqasim-org/eqasim-java`, so GitHub proposes that repository and its branch `main`
+  as the base of a new pull request. Choose `matsim-eth/codesign_zurich` and `cmdp_codesign` instead.
+- Run the tests on your machine before asking for a review: the continuous integration runs only on `develop`.
+- Keep branches short. Bring `cmdp_codesign` into your branch often.
+- Never commit: the folder `data/`, run folders, outputs, `*.local.yaml`, credentials, keys, or any value of the
+  calibrated model.
+- Commit each `.tex` file with its PDF, and each `.puml` file with its SVG.
+
+## 4. Fixing or changing an interface
+
+The interfaces are the data objects and the interfaces of the code changes in `phase_1/spec.tex`, also drawn in
+`phase_1/architecture.svg`. The owner of an interface is the owner of the component that writes the data object,
+or of the code change.
+
+- **A fix**: the code does not do what the spec says. Open an issue for the owner of that code, linked so that it
+  blocks your own issue. No acceptance round is needed.
+- **A change**: the interface itself must change. Then:
+  1. Open a Jira issue titled "Interface change: <name>", with the theme label of the interface, assigned to its
+     owner.
+  2. Write in it what changes, why, and which components use the interface (from the spec or the diagram).
+     Mention their owners with `@name`.
+  3. Each owner of a component that uses the interface answers in the issue: accept, or object with the reason.
+     No answer within five working days counts as acceptance.
+  4. If nobody objects, one pull request changes the spec, the diagram and any code together. If someone
+     objects, Lorenzo decides.
+  5. Never change an interface in the code alone.
+
+## 5. The confidential model
+
+The scenario data and the calibrated model are confidential under a data agreement with the Centre for
+Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has authorised may hold them.
+
+- The shared store of the model is a private project on ETH's GitLab, whose members are the authorised people
+  only (`phase_1/spec.tex`, section *Using Euler*, rule *Shared model store*). The way of working with it is
+  agreed when it exists (Jira task *Private model repository on ETH GitLab*).
+- Nothing of the model goes into GitHub or Jira: no file and no value.
+- The documents of this repository give rules, never values of the model.
+- At the end of the project, every copy is deleted or returned to CSFM.
+
+## 6. Euler and the runs
+
+### Access
+
+- Each person uses their own Euler account, which is strictly personal. ETH members log in with
+  `ssh <ETH user name>@euler.ethz.ch`, from the ETH network or through the ETH VPN; the first login creates the
+  account.
+- A collaborator outside ETH first needs an ETH guest account: their ETH sponsor asks the department's IT support
+  group to create it, with the VPN enabled.
+- Never store a personal private key on Euler. Cloning the public repository needs no key. For anything more, use
+  a deploy key or an access token restricted to the repository, with the fewest rights and an expiry date.
+- Personal settings (user name, share, paths) go into files ending in `.local.yaml`, which git ignores.
+- The pilots run on the public share. From the search campaign on, the runs use the group's share, with Project
+  or Work storage (Jira task *Group share with group storage*).
+- Before starting, each person checks that they can log in and run the baseline (Jira task *Requirements before
+  starting*).
+
+### Running an experiment
+
+1. Its row in the experiment register (`phase_1/spec.tex`, section *Experiments*) lists its parameter values
+   before its first run.
+2. Each run has one run file, the only source of its parameters: nothing is set by hand. In the search campaign,
+   the search driver writes the run files.
+3. The run builder turns each run file into a run folder. The run executor runs it on Euler, with the personal
+   settings of the person who starts it, and writes the run record with the code version.
+4. The orchestration of the runs (Jira task *Orchestration of the runs*) submits all runs of an experiment as
+   Slurm jobs. Until it exists, the owner of a pilot submits each run from its run file.
+5. The metric extraction writes the metric record of each run. The owner of the experiment records its output
+   folder and its result in the register.
+
+Details: `phase_1/spec.tex`, section *Using Euler*.
+
+## 7. Changes to this protocol
+
+Anyone may propose a change by pull request; Lorenzo approves it.
