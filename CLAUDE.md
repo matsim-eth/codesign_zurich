@@ -56,13 +56,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   literature (user, 10 Dec 2026).
 - **Framework, not implementation.** `phase_1/scoping.tex` has no parameter value and no implementation
   choice; the person in charge of a task records its implementation in `phase_1/spec.tex` (user, 10 Dec 2026).
-- **Setup stage: vision and interfaces only** (user, 10 Dec 2026). No code is written and no implementation
-  is chosen at this stage.
+- **Setup stage: vision and interfaces only** (user, 10 Dec 2026; reworded 13 Dec 2026). No study code is
+  written at this stage. Lorenzo may fix an implementation choice when an interface needs it, and records it in
+  `phase_1/spec.tex`; the owner of that part may revise it later.
 - **One run file per run** (user, 10 Dec 2026): all parameters of a run are read from one YAML file.
 - **No personal or sensitive data in git** (user, 10 Dec 2026). Personal settings live in `.local.yaml`
   files; credentials, keys, run folders, outputs and scenario data are never committed.
 - **The calibrated model is confidential** (data agreement with CSFM, ETH Zurich). No value of it goes into
   git: the documents give the rules, the values stay in the git-ignored `data/private_notes/` (user, 12 Dec 2026).
+  Totals and results computed from the model, such as counts of persons or gaps of mode shares from their
+  targets, are not values of it (user, 13 Dec 2026).
 - **Metric definitions are inputs** (user, 10 Dec 2026): never hard-code a definition.
 - **`phase_1/spec.tex` is updated while working** (user, 10 Dec 2026): it records the changes and the experiments.
 - **LaTeX with its PDF** (user, 10 Dec 2026). After editing `scoping.tex` or `spec.tex`, rebuild in

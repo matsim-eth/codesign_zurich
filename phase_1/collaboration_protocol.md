@@ -101,6 +101,8 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
   only (`phase_1/spec.tex`, section *Using Euler*, rule *Shared model store*). The way of working with it is
   agreed when it exists (Jira task *Private model repository on ETH GitLab*).
 - Nothing of the model goes into GitHub or Jira: no file and no value.
+- Totals and results computed from the model, such as a count of persons or the gap of a mode share from its
+  target, are not values of the model.
 - The documents of this repository give rules, never values of the model.
 - At the end of the project, every copy is deleted or returned to CSFM.
 

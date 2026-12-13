@@ -410,6 +410,7 @@ One per experiment.
 \typerow{status}{completed, failed or cancelled}{one of the three}
 \typerow{start and end time}{when the run started and ended}{---}
 \typerow{code version}{the commit and the jar used}{as in the run settings}
+\typerow{model version}{the git tag of the shared model store that the run read}{a tag of the shared model store (section \emph{Using Euler})}
 \typerow{outputs}{where the kept outputs are stored}{relative to the root folder of the personal settings}
 \typerow{message}{the reason of a failure}{present when the status is failed}
 \tabend
@@ -980,7 +981,8 @@ chooses the implementation and records it here.
   definitions; the fares charged and the incentives paid for each trip; the robotaxi vehicle movements, the rides
   served and the vehicle types.
   \item \textbf{Writes}: the money flows of the metric record.
-  \item \textbf{Jira}: task \emph{Money flows}.
+  \item \textbf{Jira}: tasks \emph{Money flows of the operator} ($R$, $C$, $\Pi$; Kimia) and \emph{Money flows of
+  the municipality} ($T$, $S$, $I$, $B$; Ilia).
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
