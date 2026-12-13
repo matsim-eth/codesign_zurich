@@ -66,7 +66,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   file and no commit message holds a detail of one person's setup (their Euler group, their machine, their
   paths) or sensitive information; such details go to Jira or the private notes.
 - **The calibrated model is confidential** (data agreement with CSFM, ETH Zurich). No value of it goes into
-  git: the documents give the rules, the values stay in the git-ignored `data/private_notes/` (Lorenzo, 12 Dec 2026).
+  git: the documents give the rules, the values stay in the private notes of the model store on GitLab (Lorenzo,
+  12 and 13 Dec 2026; `phase_1/collaboration_protocol.md`, section 5).
   Totals and results computed from the model, such as counts of persons or gaps of mode shares from their
   targets, are not values of it (Lorenzo, 13 Dec 2026).
 - **Metric definitions are inputs** (Lorenzo, 10 Dec 2026): never hard-code a definition.

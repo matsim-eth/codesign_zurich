@@ -516,22 +516,25 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   \item \textbf{Own scenario copy} (Lorenzo, 13 Dec 2026): each person who runs keeps their own copy of the
   scenario inputs in their storage on Euler, cloned from a tagged version of the shared model store, and points
   to it in their personal settings. The tag in each run record keeps the runs of different people comparable.
-  Until the store exists, the copy is unpacked from the archives received on 9 Dec 2026.
+  The first version, \texttt{model-v1}, is the model as supplied (13 Dec 2026).
   \item \textbf{Scenario data}: the scenario data and the calibrated model are confidential under a data
   agreement with the Centre for Sustainable Future Mobility (CSFM) of ETH Zurich, signed on 2 Dec 2026. A
   collaborator may hold a copy (Lorenzo, 10 Dec 2026) once CSFM has authorised them in writing; the current
   collaborators are authorised (Lorenzo, 12 Dec 2026). The copies are protected by appropriate technical and
   organisational measures, and deleted or returned at the end of the project. The archives hold no licence
   file; the terms are in the agreement.
-  \item \textbf{Shared model store} (Lorenzo, 12 Dec 2026): one private project on ETH's GitLab holds the model
-  inputs, the calibrated and cost parameters, the configs, the supplier's documentation and the private notes;
-  only authorised people are members. Each version of the model has a git tag, and each run record stores the
-  tag. Each person's runs read their own clone of a tagged version (rule \emph{Own scenario copy}). The stored baseline run and
-  the supplied jars are not shared: the baseline pilot regenerates the run, and the jars build from public code
-  (Jira task \emph{Private model repository on ETH GitLab}).
+  \item \textbf{Shared model store} (Lorenzo, 12 and 13 Dec 2026): one private project, in the study's group on
+  NCCR Automation's GitLab (\url{https://gitlab.nccr-automation.ch}), holds the model inputs, the calibrated and
+  cost parameters, the configs, the supplier's documentation, the values of the alternative mode choices and the
+  private notes; only authorised people are members. Large files use Git LFS, because the server refuses any
+  push larger than 100\,MiB (its page \emph{Instance Configuration}, read 13 Dec 2026). Each version of the
+  model has a git tag, and each run record stores the tag. Each person's runs read their own clone of a tagged
+  version (rule \emph{Own scenario copy}), made on Euler with a read-only deploy token of their own, with an
+  expiry date. The stored baseline run and the supplied jars are not shared: the baseline pilot regenerates the
+  run, and the jars build from public code (Jira task \emph{Private model repository on GitLab}).
   \item \textbf{Values of the calibrated model}: no value of the calibrated model goes into git; the documents
-  give the rules, and the values are kept in the git-ignored folder \path{data/private_notes/} (Lorenzo, 12 Dec
-  2026).
+  give the rules, and the values are kept in the private notes of the shared model store (Lorenzo, 12 and 13
+  Dec 2026).
   \item \textbf{Build on Euler} (Lorenzo, 13 Dec 2026): the jar for the runs is built on Euler, with the Java and
   Maven modules of subsection \emph{Euler facts}.
 \end{itemize}
@@ -682,7 +685,7 @@ its weights carry over to our model; its absolute values do not. For example, it
 \typerow{Price}{the price term of all modes, as in the survey}{in the private note}
 \tabend
 
-The values of the rules, and the weights of our model that they use, are kept outside git (\path{data/private_notes/}), because the calibrated model is confidential.
+The values of the rules, and the weights of our model that they use, are kept outside git, in the private notes of the shared model store, because the calibrated model is confidential.
 
 \begin{itemize}
   \item \textbf{Our weights used} (\path{calibrated_dmc_parameters.yml}): the PT in-vehicle weight, the PT

@@ -98,9 +98,17 @@ or of the code change.
 The scenario data and the calibrated model are confidential under a data agreement with the Centre for
 Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has authorised may hold them.
 
-- The shared store of the model is a private project on ETH's GitLab, whose members are the authorised people
-  only (`phase_1/spec.tex`, section *Using Euler*, rule *Shared model store*). The way of working with it is
-  agreed when it exists (Jira task *Private model repository on ETH GitLab*).
+- The shared store of the model is a private project in the study's group on NCCR Automation's GitLab,
+  https://gitlab.nccr-automation.ch, whose members are the authorised people only (`phase_1/spec.tex`, section
+  *Using Euler*, rule *Shared model store*; Jira task *Private model repository on GitLab*).
+- Large files go into the store with Git LFS: the server refuses any push larger than 100 MiB.
+- Every change of the model, the alternative mode choices included, goes through a merge request that Lorenzo
+  approves, and gets a new tag (`model-v2`, ...). Each run record names the tag of the model it read.
+- On Euler, each person clones a tagged version with a read-only deploy token of their own, with an expiry
+  date, which Lorenzo creates.
+- An authorised person may keep a working copy of the model on their own work computer.
+- Run outputs contain the synthetic population: only authorised people hold them, and they are deleted at the
+  end of the project.
 - Nothing of the model goes into GitHub or Jira: no file and no value.
 - Totals and results computed from the model, such as a count of persons or the gap of a mode share from its
   target, are not values of the model.
