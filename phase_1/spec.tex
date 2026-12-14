@@ -499,16 +499,18 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   they belong to: the public share, or their own group's share (Lorenzo, 13 Dec 2026). The pilots run on the
   public share (Lorenzo, 10 Dec 2026). The search campaign runs on the share of the person who launches it, with
   storage that lasts for its outputs (Jira task \emph{Group share with group storage}).
-  \item \textbf{Personal settings}: each collaborator keeps their settings in a file whose name ends in
-  \path{.local.yaml}: the Euler user name, the share, the root folder of their runs, the location of the
-  scenario copy. Git ignores these files. A template with the same keys and no values is committed
-  with the run executor.
+  \item \textbf{Personal settings}: each collaborator keeps their settings in \path{phase_1/settings.local.yaml}.
+  It is a copy of the committed template \path{phase_1/settings.template.yaml}, which has the same keys and no
+  values (Lorenzo, 14 Dec 2026). The keys are the Euler user name, the socket of the SSH agent, the share, the
+  root folder of the runs, the location of the scenario copy and the location of the clone of the results store.
+  Git ignores every file whose name ends in \path{.local.yaml}.
   \item \textbf{Never in git}: credentials and keys (SSH keys, tokens such as \texttt{GITHUB\_TOKEN}),
   personal settings, cluster logs, run folders and outputs, scenario data. The \path{.gitignore} of the
   repository excludes them.
-  \item \textbf{No personal key on Euler}: to reach the repository from Euler, a collaborator uses a deploy
-  key or an access token restricted to this repository, with the minimum privileges and an expiry date
-  (ETH's rule, subsection \emph{Euler facts}).
+  \item \textbf{No personal key on Euler}: cloning this public repository needs no key. To reach a private
+  repository from Euler, a collaborator uses a deploy key or an access token restricted to it, with the minimum
+  privileges and an expiry date (ETH's rule, subsection \emph{Euler facts}): for the model store, a read-only
+  deploy token of their own (\path{phase_1/requirements.md}, section 4).
   \item \textbf{Outside the repository}: run folders and outputs live under the root folder of the personal
   settings, outside the repository.
   \item \textbf{Relative locations}: run records, metric records and the experiment register store locations

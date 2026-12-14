@@ -43,11 +43,13 @@ The themes:
 | `coordination` | Jira, this protocol, the requirements, the invitations |
 
 - Anyone may open an issue. To ask another person for work, open an issue assigned to them and link it so that it
-  *blocks* your own issue. Write `@name` in a comment to notify someone.
+  *blocks* your own issue: in your own issue, under *Linked work items*, click *Add linked work item*, choose
+  *is blocked by*, and pick the new issue. Write `@name` in a comment to notify someone.
 - Each issue says when it is done: by the acceptance criteria in the spec, for a code change, or by a line
   "Done when: ...".
 - States: *To Do*; *In Progress* from the moment the owner starts the work (for work in git, when the branch is
-  created); *Done* when the pull request is merged, or when the decision is recorded.
+  created); *Done* when the pull request is merged, or when the decision is recorded. The status button of the
+  issue, which shows its current state, changes it.
 - Discuss an issue in its comments. A decision is written in the issue as "Decided (name, date): ...", also when
   it was taken elsewhere (in a meeting, by e-mail), and recorded where the issue says (the spec, the scoping file
   or the experiment register).
@@ -59,20 +61,50 @@ Repository: https://github.com/matsim-eth/codesign_zurich, branch `cmdp_codesign
 so is every branch pushed to it, at once: a value pushed on a branch is published even if the branch is never
 merged.
 
-- Nobody commits on `cmdp_codesign` itself, Lorenzo included. For each issue, start a branch from it, named with
-  the issue key: `git switch -c ZRT-<number>-<short-name> cmdp_codesign`.
+- Nobody commits on `cmdp_codesign` itself, Lorenzo included. For each issue, start a branch from its latest
+  version, named with the issue key:
+
+  ```text
+  git switch cmdp_codesign
+  git pull
+  git switch -c ZRT-<number>-<short-name>
+  ```
+
 - Commit messages and pull-request titles follow Conventional Commits and carry the key, for example
   `feat(drt): predict ride times from earlier iterations (ZRT-22)`.
-- A pull request merges the branch into `cmdp_codesign`. Another person reviews it, and the owner of every
-  interface it touches approves it.
-- The repository is a fork of `eqasim-org/eqasim-java`, so GitHub proposes that repository and its branch `main`
-  as the base of a new pull request. Choose `matsim-eth/codesign_zurich` and `cmdp_codesign` instead.
+- A pull request merges the branch into `cmdp_codesign`. Push the branch with
+  `git push -u origin ZRT-<number>-<short-name>`, then open the pull request at
+  `https://github.com/matsim-eth/codesign_zurich/compare/cmdp_codesign...ZRT-<number>-<short-name>?expand=1`.
+  Another person reviews it, and the owner of every interface it touches approves it: ask them under *Reviewers*
+  in the pull request, and each answers with a review of the type *Approve*. Then Lorenzo merges it.
+- The repository is a fork of `eqasim-org/eqasim-java`, so GitHub's own button proposes that repository and its
+  branch `main` as the base of a new pull request. The address above sets `matsim-eth/codesign_zurich` and
+  `cmdp_codesign` instead.
 - Run the tests on your machine before asking for a review: the continuous integration runs only on `develop`.
-- Keep branches short. Bring `cmdp_codesign` into your branch often.
+  The command below runs the tests of `core` and `switzerland`, and does not stop at a failed test. Maven lists the
+  failed tests at the end, under *Results*. Compare them with the known failures in upstream code (Jira task
+  *Upstream test failures at 6e20d2348*).
+
+  ```text
+  mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true
+  ```
+
+- Keep branches short. Bring `cmdp_codesign` into your branch often: `git fetch origin`, then
+  `git merge origin/cmdp_codesign`.
 - Never commit: the folder `data/`, run folders, outputs, `*.local.yaml`, credentials, keys, any value of the
   calibrated model, or a detail of one person's setup (their Euler group, their machine, their paths). This holds
   for commit messages too.
-- Commit each `.tex` file with its PDF, and each `.puml` file with its SVG.
+- Commit each `.tex` file with its PDF, and each `.puml` file with its SVG. Build the PDF in `phase_1`, where
+  `<name>` is `spec` or `scoping`. Accept it only if the last command prints nothing: then the build has no error,
+  no undefined reference, and no line or table that is too wide or too tall.
+
+  ```text
+  cd phase_1
+  latexmk -pdf <name>.tex
+  grep -E "^! |undefined|Overfull|Float too large" <name>.log
+  ```
+
+  Render the diagram in `phase_1` with `java -jar <path of the PlantUML jar> -tsvg architecture.puml`.
 
 ## 4. Fixing or changing an interface
 
@@ -134,11 +166,14 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
 - A collaborator outside ETH first needs an ETH guest account: their ETH sponsor asks the department's IT support
   group to create it, with the VPN enabled.
 - Never store a personal private key on Euler. Cloning the public repository needs no key. For anything more, use
-  a deploy key or an access token restricted to the repository, with the fewest rights and an expiry date.
-- Personal settings (user name, share, paths) go into files ending in `.local.yaml`, which git ignores.
+  a deploy key or an access token restricted to the repository, with the fewest rights and an expiry date: for the
+  model store, the read-only deploy token of `phase_1/requirements.md`, section 4.
+- Personal settings (user name, agent socket, share, paths) go into `phase_1/settings.local.yaml`, your copy of
+  the template `phase_1/settings.template.yaml`. Git ignores every file whose name ends in `.local.yaml`.
 - Collaborators may belong to different shareholder groups. Each person runs on a share they belong to: the
-  public share, or their own group's share. The pilots run on the public share; the search campaign runs on the
-  share of the person who launches it (Jira task *Group share with group storage*).
+  public share, or their own group's share. `my_share_info` lists your shares, and a job script names its share in
+  the line `#SBATCH --account=<share>`. The pilots run on the public share; the search campaign runs on the share
+  of the person who launches it (Jira task *Group share with group storage*).
 - Each person keeps their own copy of the scenario on Euler, cloned from a tagged version of the model store.
   The run record keeps the tag, so the runs of different people stay comparable.
 - Before starting, each person works through `phase_1/requirements.md`: the accounts, the software, the model,

@@ -1,0 +1,11 @@
+# Personal settings of one collaborator (phase_1/spec.tex, section "Using Euler", rule "Personal settings").
+# Copy this file to phase_1/settings.local.yaml and write your values there, never here.
+# Git ignores every file whose name ends in .local.yaml, so your copy is never committed.
+# Write a location on Euler as Euler sees it, for example /cluster/home/<ETH user name>/model/scenario.
+
+euler_user:          # your ETH user name
+ssh_auth_sock:       # the socket of your SSH agent, for example ~/.ssh/euler-agent.sock
+euler_share:         # the share that your jobs use, for example public
+runs_root:           # on Euler: the root folder of your runs
+scenario_dir:        # on Euler: the folder scenario of your clone of the model store
+results_store_dir:   # on your work computer: your clone of the results store

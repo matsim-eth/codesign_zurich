@@ -41,6 +41,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/architecture.puml` and its SVG | The UML component diagram: the parts of the study, the data objects between them and their owners | a component, an interface or an owner changes |
 | `phase_1/collaboration_protocol.md` | How the team works together: the marks of a Jira task, branches and pull requests, fixing or changing an interface, the confidential model, Euler and the runs | the way of working changes; Lorenzo approves |
 | `phase_1/requirements.md` | What each collaborator sets up and checks before the first task: accounts, software, the model, the two checks on Euler | a step, a command or a tool changes |
+| `phase_1/settings.template.yaml` | The keys of the personal settings, without values; each person's copy, `phase_1/settings.local.yaml`, is git-ignored | a personal setting is added or removed |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
@@ -59,8 +60,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Framework, not implementation.** `phase_1/scoping.tex` has no parameter value and no implementation
   choice; the person in charge of a task records its implementation in `phase_1/spec.tex` (Lorenzo, 10 Dec 2026).
 - **One run file per run** (Lorenzo, 10 Dec 2026): all parameters of a run are read from one YAML file.
-- **No personal or sensitive data in git** (Lorenzo, 10 Dec 2026). Personal settings live in `.local.yaml`
-  files; credentials, keys, run folders, outputs and scenario data are never committed.
+- **No personal or sensitive data in git** (Lorenzo, 10 Dec 2026). Personal settings live in
+  `phase_1/settings.local.yaml`, a copy of `phase_1/settings.template.yaml` (Lorenzo, 14 Dec 2026); credentials,
+  keys, run folders, outputs and scenario data are never committed.
 - **Impartial and public** (Lorenzo, 13 Dec 2026). The repository is public and serves every collaborator. No
   file and no commit message holds a detail of one person's setup (their Euler group, their machine, their
   paths) or sensitive information; such details go to Jira or the private notes.
@@ -73,7 +75,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **`phase_1/spec.tex` is updated while working** (Lorenzo, 10 Dec 2026): it records the changes and the experiments.
 - **LaTeX with its PDF** (Lorenzo, 10 Dec 2026). After editing `scoping.tex` or `spec.tex`, rebuild in
   `phase_1/` with `latexmk -pdf <name>.tex`. Accept the build only with zero errors, zero undefined
-  references and zero overfull boxes in the log, and commit the `.tex` and the `.pdf` together.
+  references and zero overfull boxes in the log (`grep -E "^! |undefined|Overfull|Float too large" <name>.log`
+  prints nothing), and commit the `.tex` and the `.pdf` together.
 - **PlantUML with its SVG** (Lorenzo, 12 Dec 2026). After editing a `.puml` file, render it with
   `java -jar plantuml.jar -tsvg <name>.puml` and commit the `.puml` and the `.svg` together. With
   `!pragma layout smetana` in the file, PlantUML needs no Graphviz.
@@ -101,7 +104,8 @@ Decided by Lorenzo on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The
   `ZRT-21-fare-model`). Commit messages and pull-request titles carry the key.
 - **Branch rule for everyone** (Lorenzo, 13 and 14 Dec 2026): since 14 Dec 2026, the end of the setup stage, every
   change goes through a branch and a pull request, Lorenzo's own edits included.
-- **Pull requests** merge a task branch into `cmdp_codesign`; another collaborator reviews each one.
+- **Pull requests** merge a task branch into `cmdp_codesign`; another collaborator reviews each one, and Lorenzo
+  merges it (Lorenzo, 14 Dec 2026).
 - CI tests run only on pushes and pull requests to `develop`: run the tests locally before a review.
 - Details: `phase_1/project_history.md`, section *Workflow*.
 
@@ -111,6 +115,7 @@ JDK 25 and Maven are required; MATSim is version 2026.0.
 
 ```text
 mvn test -B -Dmatsim.preferLocalDtds=true                                  # all tests, as in CI
+mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true   # before a review
 mvn -pl switzerland -am test -Dtest=TestSwissDrtSetup -Dsurefire.failIfNoSpecifiedTests=false -Dmatsim.preferLocalDtds=true
 mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar: switzerland/target/switzerland.jar
 ```
@@ -121,8 +126,9 @@ mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar
   `phase_1/spec.tex`, *Euler facts*.
 - Euler from Claude Code: only through the person's SSH agent, as
   `SSH_AUTH_SOCK=<socket> ssh -o BatchMode=yes <ETH user name>@euler.ethz.ch '<command>'`, with
-  `bash -l -c "<command>"` for commands that need `module load`. The person gives the socket and the user name,
-  and types every password and passphrase (`phase_1/requirements.md`, section 4, *Access for a coding agent*).
+  `bash -l -c "<command>"` for commands that need `module load`. The socket and the user name are in the person's
+  `phase_1/settings.local.yaml` (keys `ssh_auth_sock` and `euler_user`). The person types every password,
+  passphrase and token (`phase_1/requirements.md`, section 4, *Access for a coding agent*).
 - Known test failures: at `6e20d2348`, 9 tests of `core` and 1 of `switzerland` fail in upstream code (Jira task
   *Upstream test failures at 6e20d2348*). Compare a test run with that list before blaming your change.
 - Details (the Rust router, the overrides, the working directory): `phase_1/project_history.md`, section
