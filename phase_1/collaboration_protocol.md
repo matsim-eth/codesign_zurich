@@ -113,7 +113,8 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
   end of the project.
 - The results of the report's experiments (the metric records, the search results and the tables of the report)
   go to a second private project of the group, `zurich-robotaxi/results`, with the same members; the report
-  builder reads them there (`phase_1/spec.tex`, rule *Results store*). The raw run outputs stay on Euler.
+  builder reads them there (`phase_1/spec.tex`, rule *Results store*). The raw run outputs stay on Euler. Results
+  enter from a work computer, by a merge request that Lorenzo merges; the store's README gives the layout.
 - Nothing of the model goes into GitHub or Jira: no file and no value.
 - Totals and results computed from the model, such as a count of persons or the gap of a mode share from its
   target, are not values of the model.

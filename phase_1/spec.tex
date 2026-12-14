@@ -538,7 +538,10 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   metric records, the search results and the tables of the report. Large files use Git LFS. The report builder
   reads its clone, whose location is in the personal settings. The raw outputs of the runs, which hold the
   synthetic population, stay on Euler (Jira task \emph{Storage of the raw outputs}); the outputs of the
-  implementation work stay on Scratch.
+  implementation work stay on Scratch. Results enter from a work computer (Lorenzo, 14 Dec 2026): the person who
+  ran an experiment of the report copies its records from Euler into their clone of the store, pushes a branch and
+  opens a merge request into \texttt{main}, which Lorenzo merges. A deploy token can only read, so Euler needs no
+  clone of the store. The store's README gives the layout (Jira task \emph{Results store on GitLab}).
   \item \textbf{Values of the calibrated model}: no value of the calibrated model goes into git; the documents
   give the rules, and the values are kept in the private notes of the shared model store (Lorenzo, 12 and 13
   Dec 2026).
