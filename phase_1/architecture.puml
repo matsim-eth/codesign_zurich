@@ -19,7 +19,7 @@ skinparam NoteBorderColor #999999
 skinparam component {
   BackgroundColor<<Lorenzo>> #DCE6F2
   BackgroundColor<<Ilia>> #FCE4D6
-  BackgroundColor<<Steph>> #E2EFDA
+  BackgroundColor<<Stef>> #E2EFDA
   BackgroundColor<<Kimia>> #EDE1F5
   BackgroundColor<<Neutral>> #F2F2F2
 }
@@ -43,9 +43,9 @@ component "Model extensions" as mx <<Neutral>> {
   component "Fare model" as fm <<Kimia>>
   component "Fleet generation" as fg <<Kimia>>
   component "Rebalancing" as rbl <<Kimia>>
-  component "Waiting- and ride-time prediction" as wr <<Steph>>
-  component "Service type" as st <<Steph>>
-  component "Robotaxi mode choice by group" as mc <<Steph>>
+  component "Waiting- and ride-time prediction" as wr <<Stef>>
+  component "Service type" as st <<Stef>>
+  component "Robotaxi mode choice by group" as mc <<Stef>>
   component "Service area (with Lorenzo)" as sa <<Ilia>>
   component "Incentives to people" as inc <<Ilia>>
 }
@@ -53,9 +53,9 @@ component "Model extensions" as mx <<Neutral>> {
 component "Metric extraction" as me <<Neutral>> {
   component "Metric extraction tool" as met <<Lorenzo>>
   component "Money flows" as mf <<Neutral>>
-  component "Emissions" as em <<Steph>>
+  component "Emissions" as em <<Stef>>
   component "Social metrics" as so <<Ilia>>
-  component "Congestion and public-transport metrics" as cg <<Steph>>
+  component "Congestion and public-transport metrics" as cg <<Stef>>
 }
 
 interface "knob domains" as i_kd <<Lorenzo>>
@@ -96,7 +96,7 @@ i_mr --> rv
 i_ee --> rv
 
 note left of i_sc
-  Realism (Steph): demand scaling, added demand,
+  Realism (Stef): demand scaling, added demand,
   comparison with San Francisco and Munich
 end note
 
@@ -109,7 +109,7 @@ end note
 legend right
   | <back:#DCE6F2>  Lorenzo  </back> | Run builder, Run executor, Search driver, Experiment register, Results viewer, Metric extraction tool; structure of every data object except the report file and the final report |
   | <back:#FCE4D6>  Ilia  </back> | Report builder, report file, final report, Social metrics, Service area (shared with Lorenzo), Incentives to people |
-  | <back:#E2EFDA>  Steph  </back> | Waiting- and ride-time prediction, Service type, Robotaxi mode choice by group, Emissions, Congestion and public-transport metrics |
+  | <back:#E2EFDA>  Stef  </back> | Waiting- and ride-time prediction, Service type, Robotaxi mode choice by group, Emissions, Congestion and public-transport metrics |
   | <back:#EDE1F5>  Kimia  </back> | Fare model, Fleet generation (vehicle types, start points and depots), Rebalancing |
   | <back:#F2F2F2>  Neutral  </back> | Model extensions and Metric extraction: containers with no single owner; Money flows: shared (see its note) |
   | Saverio | No role for now |

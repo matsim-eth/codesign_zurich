@@ -161,7 +161,7 @@ data objects between them and their owners.
 \tabstart{L{2.0cm}L{12.7cm}}{Person & In charge of}
 {\raggedright Lorenzo\par} & {\raggedright The whole pipeline: run builder, run executor, Euler, orchestration, storage, the code base and its merges. The structure of the inputs (run file, scenario, knob domains, metric definitions) and of the outputs (run record, metric record, search result). The search: its driver, method, budget and computation time, with the threshold of the time. The experiment register and the pilots. The results viewer. The tool of the metric extraction, in which each metric owner writes the metrics of their group.\par} \\
 {\raggedright Ilia\par} & {\raggedright The report: its audience, format and builder. The social metrics (\texttt{scoping.tex}, \emph{Welfare of people}). The levers of the municipality: tax, subsidy, incentives and service area; the streets of the service area are chosen together with Lorenzo.\par} \\
-{\raggedright Steph\par} & {\raggedright The realism of the study: the scaling of the demand and the added demand; the comparison with cities where robotaxis run, such as San Francisco and Munich. The service type: door-to-door or door-to-station. The robotaxi mode choice by social group, age and location, with what people predict about the robotaxi and the handling of requests that the fleet cannot serve. The metrics of congestion, emissions and public transport, with their data, the emissions of each vehicle type included.\par} \\
+{\raggedright Stef\par} & {\raggedright The realism of the study: the scaling of the demand and the added demand; the comparison with cities where robotaxis run, such as San Francisco and Munich. The service type: door-to-door or door-to-station. The robotaxi mode choice by social group, age and location, with what people predict about the robotaxi and the handling of requests that the fleet cannot serve. The metrics of congestion, emissions and public transport, with their data, the emissions of each vehicle type included.\par} \\
 {\raggedright Kimia\par} & {\raggedright The service of the robotaxi company: the vehicle types and their catalogue of capacities and costs; the business model, with the fare model and the operating cost; the depot strategy (one depot or the garages of citizens); rebalancing.\par} \\
 {\raggedright Saverio\par} & {\raggedright No role for now.\par} \\
 \tabend
@@ -668,7 +668,7 @@ every strategy run start from it. The facts below were read on 11 Dec 2026.
 The robotaxi's utility weights and the operator's cost $C$ follow the rules below (Lorenzo, 11 Dec 2026). The
 reading records \path{phase_1/literature/read_E_robotaxi_choice.md} and
 \path{phase_1/literature/read_F_robotaxi_costs.md} give the sources, the location of each fact and the
-arithmetic. The values are those of the reference; an experiment may vary them. Steph chooses and certifies the
+arithmetic. The values are those of the reference; an experiment may vary them. Stef chooses and certifies the
 weights, by group, and Kimia the operating cost (section \emph{Roles}); until then, the rules below hold.
 
 \subsection{Utility weights}
@@ -836,7 +836,7 @@ chooses the implementation and records it here.
   similar modes follow exactly in the simulation; buses run in road traffic.
   \item \textbf{Default for requests that the fleet cannot serve in time} (Lorenzo, 12 Dec 2026): every request is
   served, as in Hörl, Becker and Axhausen (2021, p.~9), so no request is rejected. A trip whose predicted wait
-  exceeds a limit is not offered the robotaxi (15 minutes in Hörl et al., p.~10). Steph may change this default.
+  exceeds a limit is not offered the robotaxi (15 minutes in Hörl et al., p.~10). Stef may change this default.
   \item \textbf{Reads}: the waiting times and the ride times of earlier iterations of the same run; the
   predictions of the first iteration and the limit on the predicted wait, from the run folder.
   \item \textbf{Changes}: the waiting time and the ride time in the choice of the robotaxi, and whether the

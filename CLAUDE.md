@@ -17,7 +17,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - the runs execute on the ETH Euler cluster (9 Dec 2026).
 - People (Lorenzo, 12 Dec 2026): Lorenzo (the pipeline, the structure of the inputs and outputs, the search, the
   results viewer; the last word on the pipeline at interfaces), Ilia (the report, the social metrics, the
-  municipality's levers), Steph (realism, service type, robotaxi mode choice, congestion, emission and PT
+  municipality's levers), Stef (realism, service type, robotaxi mode choice, congestion, emission and PT
   metrics), Kimia (the robotaxi company's service: vehicles, business model, depots, rebalancing), Saverio (no
   role for now). Two people may exchange duties by agreement, with a request and an acceptance.
   `phase_1/spec.tex`, *Roles*, and `phase_1/architecture.puml` give the details.
