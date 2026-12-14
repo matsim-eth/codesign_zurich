@@ -23,8 +23,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   `phase_1/spec.tex`, *Roles*, and `phase_1/architecture.puml` give the details.
 - Paths in this file: `ch_cmdp/` stands for `switzerland/src/main/java/org/eqasim/switzerland/ch_cmdp/`,
   and `core/...` for `core/src/main/java/org/eqasim/core/...`.
-- Current state: the setup stage. `phase_1/spec.tex` defines the vision, the components and the interfaces.
-  No study code is written yet.
+- Current state (Lorenzo, 14 Dec 2026): the setup stage is over, and the owners work on their tasks, each on a
+  task branch. `phase_1/spec.tex` defines the vision, the components and the interfaces.
 - Code base: `cmdp_codesign` holds the upstream commit `6e20d2348`, merged on 12 Dec 2026 (merge commit
   `07a29dec0`). The main class `ch_cmdp/RunSimulation` only calls `ch_cmdp/runtime/SimulationRunner`, which sets
   up and starts a run, robotaxi included (`phase_1/spec.tex`, *Code base*). The architecture notes in
@@ -44,6 +44,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
+| GitLab group `zurich-robotaxi` (private) | `model`: the confidential model (`phase_1/collaboration_protocol.md`, section 5); `results`: the results of the report's experiments, which the report builder reads | the model changes; an experiment of the report ends |
 | `phase_1/Features needed from digital twin.pdf` | The first overview of the metrics and the knobs | never: it is the source of `scoping.tex` |
 | `CLAUDE.md` | This guide | the organisation, the workflow or the commands change |
 | `docs/` | One page per component of the model | the component changes |
@@ -57,9 +58,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   literature (Lorenzo, 10 Dec 2026).
 - **Framework, not implementation.** `phase_1/scoping.tex` has no parameter value and no implementation
   choice; the person in charge of a task records its implementation in `phase_1/spec.tex` (Lorenzo, 10 Dec 2026).
-- **Setup stage: vision and interfaces only** (Lorenzo, 10 Dec 2026; reworded 13 Dec 2026). No study code is
-  written at this stage. Lorenzo may fix an implementation choice when an interface needs it, and records it in
-  `phase_1/spec.tex`; the owner of that part may revise it later.
 - **One run file per run** (Lorenzo, 10 Dec 2026): all parameters of a run are read from one YAML file.
 - **No personal or sensitive data in git** (Lorenzo, 10 Dec 2026). Personal settings live in `.local.yaml`
   files; credentials, keys, run folders, outputs and scenario data are never committed.
@@ -88,7 +86,7 @@ What to edit when you work:
 | change code | its tests; the `docs/` page of the component; a row of *Changes* in `phase_1/spec.tex` |
 | make an implementation choice | the component's section in `phase_1/spec.tex` |
 | agree a template of the target, a knob or a metric | `phase_1/scoping.tex` |
-| design, run or finish an experiment | a row of *Experiments* in `phase_1/spec.tex`: its parameter values before the run; its output folder and result after |
+| design, run or finish an experiment | a row of *Experiments* in `phase_1/spec.tex`: its parameter values before the run; its result after; for an experiment of the report, its results in the results store (`phase_1/spec.tex`, rule *Results store*) |
 | start, finish or change a task | the task in Jira |
 
 ## Workflow
@@ -101,9 +99,8 @@ Decided by Lorenzo on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The
   `decide-lorenzo`, `decide-owner` or `decide-experiment`. The protocol lists the themes.
 - **One branch per task**, created from `cmdp_codesign` and named with the Jira key (for example
   `ZRT-21-fare-model`). Commit messages and pull-request titles carry the key.
-- **When the branch rule starts** (Lorenzo, 13 Dec 2026): from the end of the setup stage, when the collaborators
-  start, every change goes through a branch and a pull request, Lorenzo's own edits included. Until then, Lorenzo
-  commits directly on `cmdp_codesign`.
+- **Branch rule for everyone** (Lorenzo, 13 and 14 Dec 2026): since 14 Dec 2026, the end of the setup stage, every
+  change goes through a branch and a pull request, Lorenzo's own edits included.
 - **Pull requests** merge a task branch into `cmdp_codesign`; another collaborator reviews each one.
 - CI tests run only on pushes and pull requests to `develop`: run the tests locally before a review.
 - Details: `phase_1/project_history.md`, section *Workflow*.

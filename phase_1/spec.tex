@@ -533,6 +533,12 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   version (rule \emph{Own scenario copy}), made on Euler with a read-only deploy token of their own, with an
   expiry date. The stored baseline run and the supplied jars are not shared: the baseline pilot regenerates the
   run, and the jars build from public code (Jira task \emph{Private model repository on GitLab}).
+  \item \textbf{Results store} (Lorenzo, 14 Dec 2026): a second private project of the study's group,
+  \texttt{zurich-robotaxi/results}, with the same members, holds the results of the experiments of the report: the
+  metric records, the search results and the tables of the report. Large files use Git LFS. The report builder
+  reads its clone, whose location is in the personal settings. The raw outputs of the runs, which hold the
+  synthetic population, stay on Euler (Jira task \emph{Storage of the raw outputs}); the outputs of the
+  implementation work stay on Scratch.
   \item \textbf{Values of the calibrated model}: no value of the calibrated model goes into git; the documents
   give the rules, and the values are kept in the private notes of the shared model store (Lorenzo, 12 and 13
   Dec 2026).

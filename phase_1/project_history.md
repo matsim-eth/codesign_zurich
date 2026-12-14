@@ -198,3 +198,16 @@ mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar
 - Pull-request titles follow Conventional Commits (CI workflow `conventional-commits.yml`).
 - release-please sets the version strings (lines marked `x-release-please-version`); do not edit them by hand.
 - CI runs the tests on pushes and pull requests to `develop`.
+
+## Rules that ended
+
+Removed from `CLAUDE.md` when the setup stage ended (Lorenzo, 14 Dec 2026), with their text as it was:
+
+- Current state: the setup stage. `phase_1/spec.tex` defines the vision, the components and the interfaces.
+  No study code is written yet.
+- **Setup stage: vision and interfaces only** (Lorenzo, 10 Dec 2026; reworded 13 Dec 2026). No study code is
+  written at this stage. Lorenzo may fix an implementation choice when an interface needs it, and records it in
+  `phase_1/spec.tex`; the owner of that part may revise it later.
+- **When the branch rule starts** (Lorenzo, 13 Dec 2026): from the end of the setup stage, when the collaborators
+  start, every change goes through a branch and a pull request, Lorenzo's own edits included. Until then, Lorenzo
+  commits directly on `cmdp_codesign`.

@@ -1,6 +1,6 @@
 # Collaboration protocol of phase 1
 
-Status: adopted on 13 Dec 2026. It applies from the end of the setup stage, when the collaborators start working.
+Status: adopted on 13 Dec 2026; in force since 14 Dec 2026, the end of the setup stage.
 
 This protocol says how we coordinate in Jira, how we work in git, how we fix or change an interface, how we handle the
 confidential model, and how we use Euler. The study itself is described in `phase_1/scoping.tex` (the framework)
@@ -111,6 +111,9 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
 - An authorised person may keep a working copy of the model on their own work computer.
 - Run outputs contain the synthetic population: only authorised people hold them, and they are deleted at the
   end of the project.
+- The results of the report's experiments (the metric records, the search results and the tables of the report)
+  go to a second private project of the group, `zurich-robotaxi/results`, with the same members; the report
+  builder reads them there (`phase_1/spec.tex`, rule *Results store*). The raw run outputs stay on Euler.
 - Nothing of the model goes into GitHub or Jira: no file and no value.
 - Totals and results computed from the model, such as a count of persons or the gap of a mode share from its
   target, are not values of the model.
