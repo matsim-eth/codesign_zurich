@@ -122,6 +122,10 @@ mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar
   --config:controller.outputDirectory <new folder>`.
 - The jar for the runs is built on Euler (Lorenzo, 13 Dec 2026), with the Java and Maven modules of
   `phase_1/spec.tex`, *Euler facts*.
+- Euler from Claude Code: only through the person's SSH agent, as
+  `SSH_AUTH_SOCK=<socket> ssh -o BatchMode=yes <ETH user name>@euler.ethz.ch '<command>'`, with
+  `bash -l -c "<command>"` for commands that need `module load`. The person gives the socket and the user name,
+  and types every password and passphrase (`phase_1/requirements.md`, section 4, *Access for a coding agent*).
 - Known test failures: at `6e20d2348`, 9 tests of `core` and 1 of `switzerland` fail in upstream code (Jira task
   *Upstream test failures at 6e20d2348*). Compare a test run with that list before blaming your change.
 - Details (the Rust router, the overrides, the working directory): `phase_1/project_history.md`, section

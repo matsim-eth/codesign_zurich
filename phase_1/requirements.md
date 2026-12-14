@@ -66,6 +66,47 @@ ssh <ETH user name>@euler.ethz.ch
 Check 1, the connection: on Euler, `my_share_info` lists the shares you may use, and `lquota` lists your storage.
 The pilots run on the public share (protocol, section 6).
 
+### Access for a coding agent
+
+A coding agent, such as Claude Code, cannot type a password. It reaches Euler through an SSH agent: a program on
+your computer that holds your unlocked key in memory. You type the password and the passphrase yourself; the
+coding agent never sees them, nor your private key. On Windows, run these commands in Git Bash, not in
+PowerShell: PowerShell has no `ssh-copy-id`, and its `ssh-agent` is a Windows service that is often disabled.
+
+Once: if you have no SSH key yet, create one with a passphrase; then authorise it on Euler (it asks for your ETH
+password):
+
+```text
+ssh-keygen -t ed25519
+ssh-copy-id -i ~/.ssh/id_ed25519.pub <ETH user name>@euler.ethz.ch
+```
+
+At the start of each working session: start an SSH agent on a fixed socket, and load your key (it asks for the
+passphrase):
+
+```text
+ssh-agent -a ~/.ssh/euler-agent.sock
+SSH_AUTH_SOCK=~/.ssh/euler-agent.sock ssh-add ~/.ssh/id_ed25519
+```
+
+The coding agent then runs each command on Euler in this form:
+
+```text
+SSH_AUTH_SOCK=~/.ssh/euler-agent.sock ssh -o BatchMode=yes <ETH user name>@euler.ethz.ch '<command>'
+```
+
+Check: with `hostname` as the command, it prints the name of a login node and asks for nothing.
+
+- Tell your coding agent your ETH user name and the socket path. Keep them in your personal settings
+  (`.local.yaml`), never in a committed file.
+- A command that needs `module load` runs in a login shell: `'bash -l -c "<command>"'` in place of `'<command>'`.
+- Keep the socket path short: a long path is refused.
+- After you log out of your computer, the socket file stays, and a new agent cannot reuse it: rename or remove the
+  old file, then start the agent again.
+- Stop the agent at the end: `SSH_AUTH_SOCK=~/.ssh/euler-agent.sock ssh-agent -k`.
+
+### The model and the jar on Euler
+
 Clone the model into your Euler home. Lorenzo gives you a read-only deploy token of your own, with an expiry date;
 keep it only on Euler. Never store a personal private key on Euler.
 

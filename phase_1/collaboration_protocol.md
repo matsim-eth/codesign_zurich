@@ -124,6 +124,9 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
 - Each person uses their own Euler account, which is strictly personal. ETH members log in with
   `ssh <ETH user name>@euler.ethz.ch`, from the ETH network or through the ETH VPN; the first login creates the
   account.
+- A coding agent, such as Claude Code, reaches Euler only through its person's SSH agent, with a key that the
+  person unlocks. It never sees a password, a passphrase or a private key (`phase_1/requirements.md`, section 4,
+  *Access for a coding agent*).
 - A collaborator outside ETH first needs an ETH guest account: their ETH sponsor asks the department's IT support
   group to create it, with the VPN enabled.
 - Never store a personal private key on Euler. Cloning the public repository needs no key. For anything more, use
