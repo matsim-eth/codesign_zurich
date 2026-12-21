@@ -15,7 +15,7 @@ from zrt.data import (
     from_yaml_text, to_yaml_text,
 )
 from zrt.executor import ExecutorError, RunExecutor, map_state, parse_sacct, render_job_script
-from zrt.hosts import CommandResult
+from zrt.hosts import CommandResult, HostError
 
 RUNS_ROOT = "/home/u/zrt_runs"
 SCENARIO_DIR = "/home/u/model/scenario"
@@ -33,9 +33,22 @@ class SlurmFakeHost:
         self.jobs: dict[str, list[str]] = {}
         self.times: dict[str, str] = {}
         self.next_id = 1001
+        self.head = "abc1234deadbeef"  # the jar's repository
+        self.tag = "model-test"  # the model clone
+        self.sacct_errors: list[Exception] = []  # raised by the next sacct calls, one each
+        self.job_errors: dict[str, list[Exception]] = {}  # the same, only for the sacct calls of one job
 
     def run(self, command, *, login_shell=False, check=True, timeout=None):
         self.commands.append((command, login_shell))
+        if "rev-parse HEAD" in command:
+            return CommandResult(0, self.head + "\n", "")
+        if "describe --tags --exact-match" in command:
+            return CommandResult(0, self.tag + "\n", "")
+        if command.startswith("sacct") and self.sacct_errors:
+            raise self.sacct_errors.pop(0)
+        m_err = re.match(r"sacct -j (\d+)", command)
+        if m_err and self.job_errors.get(m_err.group(1)):
+            raise self.job_errors[m_err.group(1)].pop(0)
         if command.startswith("sbatch --parsable "):
             script = command.split(" ", 2)[2].strip("'")
             run_id = posixpath.basename(posixpath.dirname(script))
@@ -68,6 +81,9 @@ class SlurmFakeHost:
         pass
 
     def put(self, local, remote):
+        raise NotImplementedError
+
+    def get(self, remote, local):
         raise NotImplementedError
 
     def expand(self, path):
@@ -132,7 +148,7 @@ def test_script_line_by_line():
         "set -euo pipefail",
         "module load stack/2024-06 gcc/12.2.0",
         "module load openjdk/25.0.2_10",
-        'OUT="$SCRATCH/zrt_runs/e1/e1-r0001/output"',
+        'OUT="$SCRATCH/zrt_runs/e1/e1-r0001/output-$SLURM_JOB_ID"',
         f'mkdir -p "$OUT" "{root}/work" "{root}/outputs"',
         f'cd "{root}/work"',
         "java -Djava.awt.headless=true -Xmx100g -jar $HOME/codesign_zurich/switzerland/target/switzerland.jar \\",
@@ -142,8 +158,10 @@ def test_script_line_by_line():
         "  --config:global.randomSeed 1 \\",
         "  --config:eqasim:networkCalibration.calibrate agent,subpopulations \\",
         "  --config:some.text 'it'\"'\"'s a value'",
-        f'for f in "$OUT"/modestats.csv; do [ -e "$f" ] && cp -a "$f" "{root}/outputs/"; done || true',
-        f'for f in "$OUT"/ITERS/it.2/*.csv; do [ -e "$f" ] && cp -a "$f" "{root}/outputs/"; done || true',
+        f'cd "$OUT" && for f in modestats.csv; do [ -e "$f" ] && cp -a --parents "$f" "{root}/outputs/"; '
+        "done || true",
+        f'cd "$OUT" && for f in ITERS/it.2/*.csv; do [ -e "$f" ] && cp -a --parents "$f" "{root}/outputs/"; '
+        "done || true",
     ]
 
 
@@ -260,6 +278,7 @@ def test_submit_writes_script_and_returns_handle():
     assert host.files[folder.job_script] == render_job_script(folder, run, OVERRIDES, make_settings(), SCENARIO_DIR)
     command, login = host.commands[-1]
     assert command == f"sbatch --parsable {folder.job_script}" and login is True
+    assert any("git -C /home/u/codesign_zurich rev-parse HEAD" in c for c, _ in host.commands)
 
 
 def test_submit_failure_raises():
@@ -377,6 +396,147 @@ def test_failure_record_when_run_file_is_missing():
     ex, _ = make_executor(host)
     record = ex.failure_record(folder_of(make_run()), "no run file")
     assert record.status == "failed" and record.code_version == "unknown"
+
+
+def _bash():
+    import shutil
+    exe = shutil.which("bash") or "C:/Program Files/Git/bin/bash.exe"
+    return exe
+
+
+def test_rendered_copy_loop_keeps_nested_folders(tmp_path):
+    """Run the rendered loops with bash: ITERS/it.2/x.csv lands in outputs/ITERS/it.2/x.csv."""
+    import subprocess
+    root = (tmp_path / "run").as_posix()
+    out = tmp_path / "out"
+    (out / "ITERS" / "it.2").mkdir(parents=True)
+    (out / "ITERS" / "it.3").mkdir(parents=True)
+    (out / "modestats.csv").write_text("m")
+    (out / "ITERS" / "it.2" / "x.csv").write_text("2")
+    (out / "ITERS" / "it.3" / "x.csv").write_text("3")
+    (tmp_path / "run" / "outputs").mkdir(parents=True)
+    run = make_run(outputs_to_keep=["modestats.csv", "ITERS/it.*/x.csv", "absent/*.csv"])
+    folder = RunFolder(root=root, experiment="e1", run_id="e1-r0001")
+    text = render_job_script(folder, run, [], make_settings(), SCENARIO_DIR)
+    loops = [ln for ln in text.splitlines() if "cp -a --parents" in ln]
+    assert len(loops) == 3
+    script = "set -euo pipefail\nOUT='" + out.as_posix() + "'\n" + "\n".join(loops) + "\necho done\n"
+    done = subprocess.run([_bash(), "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0 and done.stdout.strip() == "done", done.stderr
+    kept = tmp_path / "run" / "outputs"
+    assert (kept / "modestats.csv").read_text() == "m"
+    assert (kept / "ITERS" / "it.2" / "x.csv").read_text() == "2"
+    assert (kept / "ITERS" / "it.3" / "x.csv").read_text() == "3"
+
+
+def test_output_folder_is_new_for_each_job():
+    run = make_run()
+    text = render_job_script(folder_of(run), run, [], make_settings(), SCENARIO_DIR)
+    assert 'OUT="$SCRATCH/zrt_runs/e1/e1-r0001/output-$SLURM_JOB_ID"' in text
+
+
+@pytest.mark.parametrize("jar", ["$HOME/a b/x.jar", "$HOME/../x.jar", "x.jar;rm", "$(id)", "a\nb.jar"])
+def test_script_rejects_bad_jar_path(jar):
+    run = make_run()
+    with pytest.raises(ValueError, match="jar_path"):
+        render_job_script(folder_of(run), run, [], make_settings(jar_path=jar), SCENARIO_DIR)
+
+
+def test_script_rejects_line_breaks_and_unsafe_paths():
+    run = make_run()
+    with pytest.raises(ValueError, match="line break"):
+        render_job_script(folder_of(run), run, [Override("a.b", "x\ny", "t")], make_settings(), SCENARIO_DIR)
+    with pytest.raises(ValueError, match="line break"):
+        render_job_script(folder_of(run), run, [Override("a.b", "x\ry", "t")], make_settings(), SCENARIO_DIR)
+    with pytest.raises(ValueError):
+        render_job_script(folder_of(run), run, [], make_settings(), SCENARIO_DIR + "\nx")
+    bad = RunFolder(root=f"{RUNS_ROOT}/e 1/r\n#SBATCH --x", experiment="e1", run_id="r")
+    with pytest.raises(ValueError, match="run folder"):
+        render_job_script(bad, run, [], make_settings(), SCENARIO_DIR)
+    run.scenario.config = "../x.xml"
+    with pytest.raises(ValueError, match="scenario.config"):
+        render_job_script(folder_of(run), run, [], make_settings(), SCENARIO_DIR)
+    with pytest.raises(ValueError, match="outputs_to_keep"):
+        r2 = make_run(outputs_to_keep=["a.csv\n"])
+        render_job_script(folder_of(r2), r2, [], make_settings(), SCENARIO_DIR)
+
+
+# ---------------------------------------------------------------- jar and model checks
+
+def test_submit_refuses_a_jar_at_another_commit():
+    host = SlurmFakeHost()
+    host.head = "9999999aaaa"
+    folder = prepare(host, make_run())
+    ex, _ = make_executor(host)
+    with pytest.raises(ExecutorError, match="9999999aaaa.*abc1234"):
+        ex.submit(folder)
+    assert not any(c.startswith("sbatch") for c, _ in host.commands)
+
+
+def test_submit_accepts_a_shorter_head_that_prefixes_the_version():
+    host = SlurmFakeHost()
+    host.head = "abc1234"
+    folder = prepare(host, make_run(code_version="abc1234def"))
+    ex, _ = make_executor(host)
+    assert ex.submit(folder).job_id == "1001"
+
+
+def test_submit_refuses_a_model_clone_at_another_tag():
+    host = SlurmFakeHost()
+    host.tag = "model-other"
+    folder = prepare(host, make_run())
+    ex, _ = make_executor(host)
+    with pytest.raises(ExecutorError, match="model-other.*model-test"):
+        ex.submit(folder)
+    assert not any(c.startswith("sbatch") for c, _ in host.commands)
+
+
+# ---------------------------------------------------------------- messages and polling
+
+def test_message_has_no_home_or_scratch_folder():
+    host = SlurmFakeHost(states={"e1-r0001": ["FAILED"]})
+    folder = prepare(host, make_run())
+    host.files[f"{folder.root}/slurm-1001.err"] = (
+        "Exception in /home/u/codesign_zurich/x.java\nwrote /scratch/u/zrt_runs/e1/out\n")
+    ex, _ = make_executor(host)
+    record = ex.run(folder)
+    assert "/home/u" not in record.message and "/scratch/u" not in record.message
+    assert "$HOME/codesign_zurich/x.java" in record.message and "$SCRATCH/zrt_runs/e1/out" in record.message
+    failed = ex.failure_record(folder, "no file /home/u/a")
+    assert failed.message == "no file $HOME/a"
+
+
+def test_polling_errors_are_retried_then_the_run_completes():
+    host = SlurmFakeHost(states={"e1-r0001": ["RUNNING", "COMPLETED"]})
+    folder = prepare(host, make_run())
+    ex, sleeps = make_executor(host)
+    handle = ex.submit(folder)
+    host.sacct_errors = [HostError("ssh failed")] * 3
+    record = ex.wait(handle)
+    assert record.status == "completed"
+    assert len(sleeps) >= 4
+
+
+def test_ten_polling_errors_in_a_row_fail_the_run_and_try_to_cancel():
+    host = SlurmFakeHost()
+    folder = prepare(host, make_run())
+    ex, sleeps = make_executor(host)
+    handle = ex.submit(folder)
+    host.sacct_errors = [HostError("ssh failed")] * 10
+    record = ex.wait(handle)
+    assert record.status == "failed" and "ssh failed" in record.message
+    assert len(sleeps) == 9
+    assert any(c == "scancel 1001" for c, _ in host.commands)
+
+
+def test_unknown_slurm_state_counts_as_running():
+    host = SlurmFakeHost(states={"e1-r0001": ["REVOKED", "REVOKED", "COMPLETED"]})
+    folder = prepare(host, make_run())
+    ex, sleeps = make_executor(host)
+    handle = ex.submit(folder)
+    assert ex.state(handle) == "running"
+    record = ex.wait(handle)
+    assert record.status == "completed"
 
 
 def test_no_personal_data_in_the_script():

@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 from typing import Callable
 
 from zrt.data import PersonalSettings
 from zrt.hosts import CommandResult, HostError
+
+
+DEFAULT_HEAD = "abcdef1234567890abcdef1234567890abcdef12"  # starts with the code_version of the tests
 
 
 class FakeHost:
@@ -31,6 +35,11 @@ class FakeHost:
             if pattern.search(command):
                 result = fn(command)
                 break
+        else:
+            if "rev-parse HEAD" in command:  # the jar's repository is at the code version of the tests
+                result = CommandResult(0, DEFAULT_HEAD + "\n", "")
+            elif command.startswith("mv "):
+                self._move(*shlex.split(command)[1:3])
         if check and result.returncode != 0:
             raise HostError(f"command failed (exit {result.returncode}): {command}\n{result.stderr.strip()}")
         return result
@@ -58,6 +67,27 @@ class FakeHost:
                     self.files[f"{remote}/{f.relative_to(local).as_posix()}"] = f.read_text(encoding="utf-8")
         else:
             self.files[remote] = local.read_text(encoding="utf-8")
+
+    def _move(self, src: str, dst: str) -> None:
+        """What `mv src dst` does to the files and folders held in memory."""
+        src = src.rstrip("/")
+        for path in [p for p in self.files if p == src or p.startswith(src + "/")]:
+            self.files[dst + path[len(src):]] = self.files.pop(path)
+        for d in [d for d in self.dirs if d == src or d.startswith(src + "/")]:
+            self.dirs.discard(d)
+            self.dirs.add(dst + d[len(src):])
+
+    def get(self, remote: str, local: Path) -> None:
+        local = Path(local)
+        prefix = remote.rstrip("/") + "/"
+        local.mkdir(parents=True, exist_ok=True)
+        if remote in self.files:
+            local.joinpath(Path(remote).name).write_text(self.files[remote], encoding="utf-8")
+        for path, text in self.files.items():
+            if path.startswith(prefix):
+                target = local / path[len(prefix):]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
 
     def expand(self, path: str) -> str:
         return path.replace("$HOME", "/home/u").replace("$SCRATCH", "/scratch/u")

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 import yaml
 
@@ -278,6 +280,60 @@ def test_existing_folder_and_overwrite(host):
     with pytest.raises(BuildError, match="exists already"):
         b.build(run_file())
     b.build(run_file(), overwrite=True)
+
+
+def test_overwrite_moves_the_old_folder_aside_and_keeps_it(host):
+    b = builder(host)
+    folder = b.build(run_file())
+    host.files[f"{folder.root}/run_record.yaml"] = "old record"
+    host.files[f"{folder.root}/outputs/old.csv"] = "old"
+    b.build(run_file(), overwrite=True)
+    moves = [c for c in host.commands if c.startswith("mv ")]
+    assert len(moves) == 1
+    prev = moves[0].split()[2]
+    assert re.fullmatch(re.escape(folder.root) + r"\.prev-\d{8}T\d{6}Z", prev)
+    assert host.files[f"{prev}/run_record.yaml"] == "old record"  # the old files are kept, not deleted
+    assert host.files[f"{prev}/outputs/old.csv"] == "old"
+    assert f"{folder.root}/run_record.yaml" not in host.files  # nothing old in the new folder
+    assert f"{folder.root}/outputs/old.csv" not in host.files
+    assert f"{folder.root}/run_file.yaml" in host.files and f"{folder.root}/job.sbatch" not in host.files
+
+
+def test_no_move_when_the_folder_is_new(host):
+    builder(host).build(run_file(), overwrite=True)
+    assert not any(c.startswith("mv ") for c in host.commands)
+
+
+def test_reference_run_checks_only_municipality_and_people_knobs(host):
+    ref = run_file(is_reference=True, reference_run=None, operator={"knobs": {}},
+                   municipality={"knobs": {"tax_rates": 0.1}})
+    builder(host).build(ref, domains())  # fleet_size is free in the domains but a reference has no robotaxi
+    bad = run_file(is_reference=True, reference_run=None, operator={"knobs": {}},
+                   municipality={"knobs": {"tax_rates": 5.0}})
+    with pytest.raises(BuildError, match="tax_rates"):
+        builder(host).build(bad, domains())
+
+
+@pytest.mark.parametrize("field, value", [("config", "../x.xml"), ("config", "a/../x.xml"), ("config", "a b.xml"),
+                                          ("config", "x.xml\n#"), ("variant", "../../x"), ("variant", "v 1"),
+                                          ("variant", "v\n1")])
+def test_scenario_config_and_variant_are_validated(host, field, value):
+    scenario = {"model_tag": "model-v2", "config": "toy_config.xml", field: value}
+    with pytest.raises(BuildError, match=f"scenario.{field}"):
+        builder(host).build(run_file(scenario=scenario))
+
+
+@pytest.mark.parametrize("runs_root", ["/home/u/my runs", "/home/u/r\n#SBATCH --x", "/home/u/'r'", "/home/u/../r"])
+def test_runs_root_is_validated(host, runs_root):
+    with pytest.raises(BuildError, match="runs_root"):
+        builder(host, runs_root=runs_root).build(run_file())
+
+
+def test_override_value_with_a_line_break_is_refused(host):
+    reg = ApplierRegistry([Setter("tax_rates", "toymodule.tax"), Setter("fleet_size", "toymodule.fleet")])
+    run = run_file(municipality={"knobs": {"tax_rates": "a\nb"}})
+    with pytest.raises(BuildError, match="line break"):
+        builder(host, reg).build(run)
 
 
 # -- variants ----------------------------------------------------------------------------------------

@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from zrt.data import PersonalSettings, RunFile
+from zrt.hosts import check_safe_path
 
 if TYPE_CHECKING:
     from zrt.builder.appliers import Override
@@ -16,21 +17,29 @@ JAVA_MODULES = ("stack/2024-06 gcc/12.2.0", "openjdk/25.0.2_10")  # spec, Euler 
 
 SlurmState = Literal["pending", "running", "completed", "failed", "cancelled"]
 
-_PATTERN = re.compile(r"^[A-Za-z0-9_.*?/-]+$")
-_KEY = re.compile(r"^[A-Za-z0-9_.:-]+$")
-_ACCOUNT = re.compile(r"^[A-Za-z0-9_.-]+$")
-_TIME = re.compile(r"^(\d+-)?\d{1,2}:\d{2}:\d{2}$")
+_PATTERN = re.compile(r"[A-Za-z0-9_.*?/-]+")
+_KEY = re.compile(r"[A-Za-z0-9_.:-]+")
+_ACCOUNT = re.compile(r"[A-Za-z0-9_.-]+")
+_TIME = re.compile(r"(\d+-)?\d{1,2}:\d{2}:\d{2}")
 
 _FAILED = {"FAILED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "PREEMPTED", "BOOT_FAIL", "DEADLINE"}
 _PENDING = {"PENDING", "REQUEUED", "CONFIGURING"}
 _RUNNING = {"RUNNING", "COMPLETING", "SUSPENDED"}
 
 
+_JAR = re.compile(r"[A-Za-z0-9_./~$-]+")
+
+
 def _q(text: str) -> str:
-    """Double-quote a path for bash; the paths hold no quote, backslash, backtick or dollar sign."""
-    if re.search(r'["\\`$]', text):
-        raise ValueError(f"path '{text}' holds a character that is not allowed in a job script")
+    """Double-quote a path for bash; the paths hold no quote, backslash, backtick, dollar sign or line break."""
+    if re.search(r'["\\`$\r\n]', text):
+        raise ValueError(f"path {text!r} holds a character that is not allowed in a job script")
     return f'"{text}"'
+
+
+def _no_break(text: str, what: str) -> None:
+    if "\n" in text or "\r" in text:
+        raise ValueError(f"{what} holds a line break, which is not allowed in a job script")
 
 
 def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override],
@@ -38,18 +47,30 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
     """The text of job.sbatch: Slurm header, modules, the java call with one override per line, the copy of outputs."""
     res = run.settings.resources
     account = res.share or settings.euler_share
-    if not _ACCOUNT.match(account):
+    if not _ACCOUNT.fullmatch(account):
         raise ValueError(f"Slurm account '{account}' has characters that are not allowed")
-    if not _TIME.match(res.time):
+    if not _TIME.fullmatch(res.time):
         raise ValueError(f"time '{res.time}' is not HH:MM:SS or D-HH:MM:SS")
     for pattern in run.settings.outputs_to_keep:
-        if not _PATTERN.match(pattern) or ".." in pattern.split("/"):
+        if not _PATTERN.fullmatch(pattern) or ".." in pattern.split("/"):
             raise ValueError(
                 f"outputs_to_keep pattern '{pattern}' is not allowed: use only A-Z a-z 0-9 _ . * ? / - "
                 f"and no '..'"
             )
     root = folder.root
-    out_var = f"$SCRATCH/zrt_runs/{folder.experiment}/{folder.run_id}/output"
+    check_safe_path(root, "run folder")  # the root enters the #SBATCH lines
+    jar = settings.jar_path
+    if not _JAR.fullmatch(jar) or ".." in jar.split("/"):
+        raise ValueError(f"jar_path {jar!r} is not allowed: use only A-Z a-z 0-9 _ . / ~ $ - and no '..'")
+    config = run.scenario.config
+    if ".." in config.split("/"):
+        raise ValueError(f"scenario.config {config!r} has a '..' component")
+    for text, what in [(scenario_dir, "scenario_dir"), (config, "scenario.config")]:
+        _no_break(text, what)
+    for o in overrides:
+        _no_break(str(o.value), f"value of override '{o.key}'")
+    # one new output folder per job: MATSim stops when its output folder is not empty
+    out_var = f"$SCRATCH/zrt_runs/{folder.experiment}/{folder.run_id}/output-$SLURM_JOB_ID"
     lines = [
         "#!/bin/bash",
         f"#SBATCH --job-name=zrt-{folder.run_id[:60]}",
@@ -67,19 +88,21 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
         f'OUT="{out_var}"',
         f'mkdir -p "$OUT" {_q(root + "/work")} {_q(root + "/outputs")}',
         f"cd {_q(root + '/work')}",
-        f"java -Djava.awt.headless=true -Xmx{res.java_heap_gb}g -jar {settings.jar_path} \\",
+        f"java -Djava.awt.headless=true -Xmx{res.java_heap_gb}g -jar {jar} \\",
         f"  --config-path {_q(scenario_dir + '/' + run.scenario.config)} \\",
         '  --config:controller.outputDirectory "$OUT" \\',
     ]
     for o in overrides:
-        if not _KEY.match(o.key):
+        if not _KEY.fullmatch(o.key):
             raise ValueError(f"override key '{o.key}' has characters that are not allowed")
         lines.append(f"  --config:{o.key} {shlex.quote(str(o.value))} \\")
     # the last java line has no continuation
     lines[-1] = lines[-1].removesuffix(" \\")
     for pattern in run.settings.outputs_to_keep:
+        # --parents keeps the folders below $OUT: ITERS/it.1/x.csv lands in outputs/ITERS/it.1/x.csv
         lines.append(
-            f'for f in "$OUT"/{pattern}; do [ -e "$f" ] && cp -a "$f" {_q(root + "/outputs/")}; done || true'
+            f'cd "$OUT" && for f in {pattern}; do [ -e "$f" ] && cp -a --parents "$f" '
+            f'{_q(root + "/outputs/")}; done || true'
         )
     return "\n".join(lines) + "\n"
 

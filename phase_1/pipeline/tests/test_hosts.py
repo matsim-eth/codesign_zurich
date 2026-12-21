@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -151,10 +152,88 @@ def test_ssh_expand(monkeypatch):
 
 
 def test_ssh_put(rec, tmp_path):
-    SshHost("u", hostname="h.example").put(tmp_path, "/r/dest dir")
+    SshHost("u", hostname="h.example").put(tmp_path, "/r/dest")
     args, _ = rec.calls[0]
     assert args == ["scp", "-r", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", str(tmp_path),
-                    "u@h.example:'/r/dest dir'"]
+                    "u@h.example:/r/dest"]  # no shell quoting: scp uses SFTP
+
+
+@pytest.mark.parametrize("remote", ["/r/dest dir", "/r/'x'", "/r/a;b", "/r/$HOME", "/r/../x", "/r/a\nb", ""])
+def test_ssh_put_and_get_refuse_unsafe_remote_paths(rec, tmp_path, remote):
+    h = SshHost("u")
+    with pytest.raises(ValueError, match="remote path"):
+        h.put(tmp_path, remote)
+    with pytest.raises(ValueError, match="remote path"):
+        h.get(remote, tmp_path / "x")
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize("user", ["-oProxyCommand=x", "", "A", "a b", "a@b", "a\nb", "a;b"])
+def test_ssh_user_is_validated(user):
+    with pytest.raises(ValueError, match="ssh user"):
+        SshHost(user)
+
+
+def test_ssh_user_accepts_normal_names():
+    assert SshHost("ab_c.d-1").user == "ab_c.d-1"
+
+
+def test_ssh_exists_raises_when_ssh_itself_fails(monkeypatch):
+    r = Recorder(returncode=255, stderr="Connection timed out")
+    monkeypatch.setattr(hosts.subprocess, "run", r)
+    with pytest.raises(HostError, match="Connection timed out"):
+        SshHost("u").exists("/p")
+    r.returncode = 1
+    assert SshHost("u").exists("/p") is False
+
+
+def test_ssh_get_with_a_windows_path_uses_cwd_and_a_relative_target(monkeypatch, tmp_path):
+    """scp reads 'C:' as a host name: run in the parent folder with a relative target, rename at the end."""
+    calls = []
+
+    def fake_run(args, **kw):
+        calls.append((args, kw))
+        target = Path(kw["cwd"]) / args[-1]  # scp creates the copy
+        (target / "sub").mkdir(parents=True)
+        (target / "sub" / "f.txt").write_text("data")
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    monkeypatch.setattr(hosts.subprocess, "run", fake_run)
+    local = tmp_path / "cache" / "run1"
+    SshHost("u", hostname="h.example").get("/r/e/run1/outputs", local)
+    args, kw = calls[0]
+    assert args[:6] == ["scp", "-r", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
+    assert args[6] == "u@h.example:/r/e/run1/outputs"
+    assert kw["cwd"] == str(local.parent)
+    assert args[7] == Path(args[7]).name and ":" not in args[7] and args[7].startswith("run1.part-")
+    assert (local / "sub" / "f.txt").read_text() == "data"
+    assert [p.name for p in local.parent.iterdir()] == ["run1"]  # the temporary name is gone
+
+
+def test_ssh_get_failure_leaves_no_complete_looking_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(hosts.subprocess, "run", Recorder(returncode=1, stderr="lost connection"))
+    local = tmp_path / "cache" / "run1"
+    with pytest.raises(HostError, match="lost connection"):
+        SshHost("u").get("/r/x", local)
+    assert not local.exists()
+
+
+def test_local_get_copies_through_a_temporary_name(tmp_path):
+    src = tmp_path / "src"
+    (src / "d").mkdir(parents=True)
+    (src / "d" / "a.txt").write_text("a")
+    LocalHost().get(src.as_posix(), tmp_path / "out" / "copy")
+    assert (tmp_path / "out" / "copy" / "d" / "a.txt").read_text() == "a"
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["copy"]
+    LocalHost().get((src / "d" / "a.txt").as_posix(), tmp_path / "out" / "one.txt")
+    assert (tmp_path / "out" / "one.txt").read_text() == "a"
+
+
+def test_fake_host_get(tmp_path):
+    fake = FakeHost()
+    fake.files["/r/e/o/ITERS/it.1/x.csv"] = "x"
+    fake.get("/r/e/o", tmp_path / "got")
+    assert (tmp_path / "got" / "ITERS" / "it.1" / "x.csv").read_text() == "x"
 
 
 def test_ssh_from_settings():

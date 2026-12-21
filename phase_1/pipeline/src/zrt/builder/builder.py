@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import posixpath
+import re
 import shlex
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -10,12 +11,14 @@ from datetime import datetime, timezone
 import yaml
 
 from ..data import KnobDomains, PersonalSettings, RunFile, to_yaml_text
-from ..hosts import Host
+from ..hosts import Host, check_safe_path
 from .appliers import (Applier, ApplierRegistry, BuildContext, Override, RunFolderDraft,  # noqa: F401
                        default_registry, load_overrides)
 from .matsim_config import MatsimConfig
 
 log = logging.getLogger(__name__)
+
+_REL_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./-]*")
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,8 @@ class RunBuilder:
     def _check_domains(self, run: RunFile, domains: KnobDomains) -> None:
         problems = []
         problems += domains.check_strategy("municipality", run.municipality)
-        problems += domains.check_strategy("operator", run.operator)
+        if not run.is_reference:  # a reference run has no robotaxi: the operator's knobs do not apply
+            problems += domains.check_strategy("operator", run.operator)
         problems += domains.check_people(run.scenario.people_knobs)
         problems += self.registry.run_checks(run)
         if problems:
@@ -128,8 +132,17 @@ class RunBuilder:
 
     def _write(self, run: RunFile, draft: RunFolderDraft, root: str, folder: RunFolder, model_version: str,
                context: BuildContext, overwrite: bool) -> None:
-        if self.host.exists(root) and not overwrite:
-            raise BuildError(f"run folder {root} exists already; use overwrite to replace its files")
+        if self.host.exists(root):
+            if not overwrite:
+                raise BuildError(f"run folder {root} exists already; use overwrite to replace its files")
+            # keep the old folder (nothing is deleted) so that old and new files never mix
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            prev, n = f"{root}.prev-{stamp}", 0
+            while self.host.exists(prev):
+                n += 1
+                prev = f"{root}.prev-{stamp}-{n}"
+            self.host.run(f"mv {shlex.quote(root)} {shlex.quote(prev)}")
+            log.info("moved the old run folder to %s", prev)
         self.host.mkdir(root)
         self.host.write_text(folder.run_file, to_yaml_text(run))
         self.host.write_text(folder.overrides_file,
@@ -157,6 +170,16 @@ class RunBuilder:
         runs_root = self.host.expand(self.settings.runs_root)  # type: ignore[arg-type]
         scenario_dir = self.host.expand(self.settings.scenario_dir).rstrip("/")  # type: ignore[arg-type]
         clone_dir = posixpath.dirname(scenario_dir)
+        try:
+            check_safe_path(runs_root, "runs_root")  # it enters the #SBATCH lines of the job script
+            check_safe_path(scenario_dir, "scenario_dir")
+        except ValueError as e:
+            raise BuildError(str(e)) from e
+        for what, value in (("scenario.config", run.scenario.config), ("scenario.variant", run.scenario.variant)):
+            if value is None:
+                continue
+            if not _REL_PATH.fullmatch(value) or ".." in value.split("/"):
+                raise BuildError(f"{what} {value!r} is not allowed: use only A-Z a-z 0-9 _ . / - and no '..'")
 
         if knob_domains is not None:
             self._check_domains(run, knob_domains)
@@ -173,6 +196,9 @@ class RunBuilder:
         self._builtin_settings(run, draft, context)
         self._variant(run, draft, context)
         self._knobs(run, draft, context)
+        for o in draft.overrides:
+            if "\n" in str(o.value) or "\r" in str(o.value):
+                raise BuildError(f"the value of override '{o.key}' (source {o.source}) holds a line break")
 
         folder = RunFolder(root=f"{runs_root.rstrip('/')}/{run.experiment}/{run.run_id}",
                            experiment=run.experiment, run_id=run.run_id)

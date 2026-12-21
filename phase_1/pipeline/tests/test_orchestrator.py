@@ -5,6 +5,7 @@ from test_executor import RUNS_ROOT, SlurmFakeHost, make_run, make_settings, pre
 
 from zrt.data import RunRecord, from_yaml_text
 from zrt.executor import Orchestrator, RunExecutor
+from zrt.hosts import HostError
 
 
 class CountingExecutor(RunExecutor):
@@ -94,6 +95,43 @@ def test_sequential_by_default_and_empty_input():
     records = orch.run_all(folders)
     assert ex.max_active == 1 and len(records) == 3
     assert orch.run_all([]) == []
+
+
+def test_polling_errors_are_retried_and_the_run_completes():
+    host, folders, ex, orch, ids = setup(states={"e1-r0001": ["RUNNING", "COMPLETED"]}, n=1)
+    submit = ex.submit
+
+    def submit_then_break(folder):
+        handle = submit(folder)
+        host.sacct_errors = [HostError("ssh: connection timed out")] * 4
+        return handle
+
+    ex.submit = submit_then_break
+    records = orch.run_all(folders)
+    assert records[0].status == "completed"
+    assert not any(c == "scancel 1001" for c, _ in host.commands)
+
+
+def test_ten_polling_errors_in_a_row_give_a_failed_record():
+    host, folders, ex, orch, ids = setup(n=2, max_parallel=2)
+    submit = ex.submit
+
+    def submit_then_break(folder):
+        handle = submit(folder)
+        if folder.run_id == "e1-r0001":
+            host.job_errors[handle.job_id] = [HostError("ssh: connection timed out")] * 10
+        return handle
+
+    ex.submit = submit_then_break
+    records = orch.run_all(folders)
+    assert records[0].status == "failed" and "connection timed out" in records[0].message
+    assert records[1].status == "completed"
+    assert any(c == "scancel 1001" for c, _ in host.commands)
+
+
+def test_unknown_slurm_state_is_not_a_failure():
+    host, folders, ex, orch, ids = setup(states={"e1-r0001": ["REVOKED", "REVOKED", "COMPLETED"]}, n=1)
+    assert orch.run_all(folders)[0].status == "completed"
 
 
 def test_sleeps_use_the_poll_interval():

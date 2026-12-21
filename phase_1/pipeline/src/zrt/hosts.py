@@ -17,7 +17,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _EXPANDABLE = re.compile(r"^[A-Za-z0-9_./~$-]+$")
-_GIT_BASH = "C:/Program Files/Git/bin/bash.exe"
+_SAFE_PATH = re.compile(r"[A-Za-z0-9_./~+@:=,-]+")
+_USER = re.compile(r"[a-z0-9_][a-z0-9_.-]*")
+_GIT_BASH ="C:/Program Files/Git/bin/bash.exe"
 
 
 @dataclass
@@ -46,7 +48,27 @@ class Host(Protocol):
 
     def put(self, local: Path, remote: str) -> None: ...
 
+    def get(self, remote: str, local: Path) -> None: ...
+
     def expand(self, path: str) -> str: ...
+
+
+def check_safe_path(path: str, what: str = "path") -> str:
+    """Return the path if it holds only safe characters (no space, quote, newline or '..' component)."""
+    if not _SAFE_PATH.fullmatch(path) or ".." in path.split("/"):
+        raise ValueError(f"{what} {path!r} has characters or a '..' component that are not allowed "
+                         f"(use only A-Z a-z 0-9 _ . / ~ + @ : = , -)")
+    return path
+
+
+def _unique_sibling(target: Path) -> Path:
+    """A name beside `target` that does not exist yet, for a copy that is renamed when complete."""
+    n = 0
+    while True:
+        part = target.with_name(f"{target.name}.part-{os.getpid()}-{n}")
+        if not part.exists():
+            return part
+        n += 1
 
 
 def _checked(command: str, result: CommandResult, check: bool) -> CommandResult:
@@ -64,7 +86,7 @@ def _decode(data: bytes | str | None) -> str:
 
 
 def _check_expandable(path: str) -> None:
-    if not _EXPANDABLE.match(path):
+    if not _EXPANDABLE.fullmatch(path):
         raise ValueError(f"path '{path}' has characters outside [A-Za-z0-9_./~$-] and cannot be expanded")
 
 
@@ -105,6 +127,17 @@ class LocalHost:
         else:
             shutil.copy2(local, dest)
 
+    def get(self, remote: str, local: Path) -> None:
+        """Copy a file or folder to `local`, through a sibling name, so that a partial copy never looks complete."""
+        src, local = Path(remote), Path(local)
+        local.parent.mkdir(parents=True, exist_ok=True)
+        part = _unique_sibling(local)
+        if src.is_dir():
+            shutil.copytree(src, part)
+        else:
+            shutil.copy2(src, part)
+        part.rename(local)
+
     def expand(self, path: str) -> str:
         _check_expandable(path)
         if "$" not in path and not path.startswith("~"):
@@ -117,6 +150,8 @@ class SshHost:
 
     def __init__(self, user: str, hostname: str = "euler.ethz.ch", ssh_auth_sock: str | None = None,
                  connect_timeout: int = 20) -> None:
+        if not _USER.fullmatch(user):
+            raise ValueError(f"ssh user '{user}' is not allowed (lower case letters, digits, _ . -; no leading -)")
         self.user = user
         self.hostname = hostname
         self.ssh_auth_sock = ssh_auth_sock
@@ -138,11 +173,12 @@ class SshHost:
         env["SSH_AUTH_SOCK"] = os.path.expanduser(self.ssh_auth_sock)
         return env
 
-    def _call(self, args: list[str], *, input: str | None = None, timeout: float | None = None) -> CommandResult:
+    def _call(self, args: list[str], *, input: str | None = None, timeout: float | None = None,
+              cwd: str | None = None) -> CommandResult:
         # Bytes in and out: text mode on Windows would turn every "\n" of the input into "\r\n".
         data = None if input is None else input.encode("utf-8")
         done = subprocess.run(args, input=data, capture_output=True, text=False, timeout=timeout,
-                              env=self._env())
+                              env=self._env(), cwd=cwd)
         return CommandResult(done.returncode, _decode(done.stdout), _decode(done.stderr))
 
     def _ssh_args(self, command: str) -> list[str]:
@@ -161,15 +197,36 @@ class SshHost:
         return self.run(f"cat {shlex.quote(path)}").stdout
 
     def exists(self, path: str) -> bool:
-        return self.run(f"test -e {shlex.quote(path)}", check=False).returncode == 0
+        """True or False by `test -e`; an ssh failure (exit 255) raises HostError and is not read as 'absent'."""
+        result = self.run(f"test -e {shlex.quote(path)}", check=False)
+        if result.returncode == 255:
+            raise HostError(f"ssh failed while testing {path}: {result.stderr.strip()}")
+        return result.returncode == 0
 
     def mkdir(self, path: str) -> None:
         self.run(f"mkdir -p {shlex.quote(path)}")
 
+    def _scp_base(self) -> list[str]:
+        return ["scp", "-r", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}"]
+
     def put(self, local: Path, remote: str) -> None:
-        args = ["scp", "-r", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}",
-                str(local), f"{self.target}:{shlex.quote(remote)}"]
+        # Modern scp speaks SFTP, which does not run the remote shell: no quoting, a safe path instead.
+        check_safe_path(remote, "remote path")
+        args = self._scp_base() + [str(local), f"{self.target}:{remote}"]
         _checked(" ".join(args), self._call(args), True)
+
+    def get(self, remote: str, local: Path) -> None:
+        """Copy a remote file or folder to `local`: into a sibling name first, renamed when the copy is complete.
+
+        scp runs in the local parent folder with a relative target, because on Windows scp reads 'C:' as a host.
+        """
+        check_safe_path(remote, "remote path")
+        local = Path(local)
+        local.parent.mkdir(parents=True, exist_ok=True)
+        part = _unique_sibling(local)
+        args = self._scp_base() + [f"{self.target}:{remote}", part.name]
+        _checked(" ".join(args), self._call(args, cwd=str(local.parent)), True)
+        part.rename(local)
 
     def expand(self, path: str) -> str:
         _check_expandable(path)
