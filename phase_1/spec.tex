@@ -152,6 +152,20 @@ code version and the result that the register records.}
 \label{fig:architecture}
 \end{figure}
 
+\begin{itemize}
+  \item \textbf{Language} (Lorenzo, 21 Dec 2026): the code outside the simulation is written in Python, 3.10 or
+  later: the run builder, the run executor, the metric extraction, the search driver and the flow that connects
+  them. A part moves to Rust only where a measurement shows a bottleneck (Jira task \emph{Bottlenecks of our
+  code}).
+  \item \textbf{Package}: \path{phase_1/pipeline}, the Python package \texttt{zrt}. Its README gives the set-up,
+  the commands, and how an owner adds a part.
+  \item \textbf{Parts of the owners} (Lorenzo, 21 Dec 2026): the core of the package holds no knob, no metric and
+  no money flow of an owner. Each owner provides objects through an interface, and the YAML files name them by
+  their import path: an \emph{applier} turns a knob value into config overrides and files; a \emph{quantity
+  provider} gives the elements of a metric; a \emph{money-flow provider} gives one flow; a \emph{report builder}
+  writes the report.
+\end{itemize}
+
 \section{Roles}
 
 Each part of the study has one person in charge (Lorenzo, 12 Dec 2026). The UML file
@@ -214,6 +228,13 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: Model extensions, which fix the inputs that each knob needs.
   \item \textbf{Build order}: 2.
   \item \textbf{Jira}: epic \emph{Euler pipeline}, task \emph{Run builder}.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.builder.RunBuilder}. It checks the run file
+  against the knob domains (for a reference run, only the knobs of the municipality and of the people) and the
+  model tag of the scenario copy. It then writes the run folder: the run file, the config overrides
+  (\path{overrides.yaml}, one \texttt{--config:<key> <value>} each), the files that the knobs need, and
+  \path{build_info.yaml}. The supplied config stays untouched: the run reads it with the overrides. The settings
+  become overrides directly (iterations, seed, threads, network calibration); each knob needs the applier of its
+  owner, or the build stops and names the knob.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -232,6 +253,14 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: Run builder.
   \item \textbf{Build order}: 3.
   \item \textbf{Jira}: epic \emph{Euler pipeline}, task \emph{Run executor}.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.executor.RunExecutor}. It writes the Slurm job
+  script of the run folder, with the Java modules of subsection \emph{Euler facts} and the overrides. Before
+  \texttt{sbatch}, it checks that the jar was built from the run's code version and that the scenario copy is at
+  the run's model tag. It follows the job with \texttt{sacct} and writes the run record. MATSim writes on
+  Scratch, in a new folder for each job; the job copies the outputs to keep into the run folder.
+  \texttt{zrt.executor.Orchestrator} runs many run folders with at most a given number of jobs at a time. Both
+  call \texttt{sbatch} and \texttt{sacct} directly: the task is too simple for a library. They run on a work
+  computer, through the person's SSH agent, or on Euler itself.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -253,6 +282,12 @@ test the interfaces only; how a component meets them is the choice of its owner.
   output.
   \item \textbf{Build order}: 4.
   \item \textbf{Jira}: epic \emph{Code changes}.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.metrics}. Its core applies the scheme of
+  \texttt{scoping.tex} (filter, time bins, parts, aggregators, comparison, sense, role) to the elements that a
+  quantity provider returns, asks the money-flow providers for $T$, $S$, $I$, $R$ and $C$, and writes the metric
+  record. Each metric owner writes their providers in their own module. The parts may weigh in the outer
+  aggregator by their number of elements or by a column; a time bin without elements is not a part. A reference
+  run with another sample size gives no comparison.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -282,6 +317,14 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: the run file and the metric record only. It can start now with a mock run.
   \item \textbf{Build order}: 5.
   \item \textbf{Jira}: epic \emph{Search method}, task \emph{Search driver}.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.search}. Each player is an object:
+  \texttt{Operator} and \texttt{Municipality} expose \texttt{improve(profile, direction)}, which returns a better
+  strategy along a direction of the player's own strategy space, or none, as the surrogate models estimate it.
+  The operator estimates $\mathrm{BR}_\varepsilon(x_M)$ from the shared Gaussian process of $\Pi$; the
+  municipality estimates $O_\varepsilon(x_M)$ and whether $x_M \in Q_\varepsilon$. \texttt{SearchDriver} chooses
+  the policies with qLogNEHVI on the componentwise maximum of $O_\varepsilon(x_M)$, under the constraints, and
+  the operator's responses with qLogNEI on $\Pi$ at fixed $x_M$. A search resumes from the evaluations already
+  recorded. It assumes $X_O(x_M) = X_O$.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -299,6 +342,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: none.
   \item \textbf{Build order}: 6, from the first experiment.
   \item \textbf{Jira}: epic \emph{Pilot experiments}.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the flow (\texttt{zrt.flow}) writes
+  \path{experiment_entry.yaml} in the results folder of each experiment, with its status and its runs; this
+  section stays the register.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -319,6 +365,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Build order}: 7.
   \item \textbf{Jira}: epic \emph{Search campaign and analysis}, task \emph{Report builder}. Ilia, in charge of
   the report, decides the recipients, the language and the content (task \emph{Report: audience and format}).
+  \item \textbf{Interface} (Lorenzo, 21 Dec 2026): the flow calls \texttt{build(report\_file, results\_dir)} of an
+  object that implements \texttt{zrt.report.ReportBuilder}, named by its import path.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -356,7 +404,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
 
 The data objects are the interfaces between the components. Each table fixes the content of one object. The
 exact keys and the file format are chosen by the first owner who implements the object and recorded here; the
-run file is YAML.
+run file is YAML. The models of \texttt{zrt.data} fix the keys of every data object (Lorenzo, 21 Dec 2026);
+\path{phase_1/pipeline/examples/} gives examples.
 
 \subsection{Run file}
 
@@ -371,6 +420,15 @@ One YAML file per run: the only source of the parameters of the run.
 \typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has no robotaxi}
 \typerow{settings}{sample size $s$, number of iterations, random seed, computing resources, code version, outputs to keep, the robotaxi predictions of the first iteration and the limit on the predicted wait}{the outputs to keep include those that the metric definitions need}
 \tabend
+
+Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{experiment}, \texttt{scenario} (\texttt{model\_tag},
+\texttt{config}, \texttt{variant}, \texttt{people\_knobs}), \texttt{municipality} and \texttt{operator} (each with
+\texttt{knobs} and \texttt{forms}), \texttt{is\_reference}, \texttt{reference\_run}, and \texttt{settings}
+(\texttt{sample\_size}, \texttt{iterations}, \texttt{seed}, \texttt{resources}, \texttt{code\_version},
+\texttt{outputs\_to\_keep}, \texttt{network\_calibration}, \texttt{robotaxi\_predictions},
+\texttt{predicted\_wait\_limit\_s}). The knobs are \texttt{tax\_rates}, \texttt{subsidy\_rates},
+\texttt{incentives}, \texttt{service\_area}, \texttt{fleet\_size}, \texttt{start\_points}, \texttt{vehicle\_type},
+\texttt{fare}, \texttt{utility\_weights} and \texttt{added\_demand}.
 
 \subsection{Scenario}
 
@@ -402,6 +460,10 @@ One per experiment.
 \typerow{simulation inputs}{the simulation config with the knob values applied, and the files that the knobs need (for example the fleet and the service area)}{built from the run file and the scenario only}
 \typerow{whole folder}{everything one run needs}{no other input than the code version and the personal settings}
 \tabend
+
+Layout (Lorenzo, 21 Dec 2026): \path{run_file.yaml}, \path{overrides.yaml}, \path{files/}, \path{build_info.yaml},
+\path{job.sbatch}, the Slurm logs, \path{outputs/} (the kept outputs) and \path{run_record.yaml}, in
+\path{<root folder>/<experiment>/<run identifier>/}.
 
 \subsection{Run record}
 
@@ -502,7 +564,8 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   \item \textbf{Personal settings}: each collaborator keeps their settings in \path{phase_1/settings.local.yaml}.
   It is a copy of the committed template \path{phase_1/settings.template.yaml}, which has the same keys and no
   values (Lorenzo, 14 Dec 2026). The keys are the Euler user name, the socket of the SSH agent, the share, the
-  root folder of the runs, the location of the scenario copy and the location of the clone of the results store.
+  root folder of the runs, the location of the scenario copy, the location of the clone of the results store, the location of the jar
+  and a local folder for the copies of the outputs (Lorenzo, 21 Dec 2026).
   Git ignores every file whose name ends in \path{.local.yaml}.
   \item \textbf{Never in git}: credentials and keys (SSH keys, tokens such as \texttt{GITHUB\_TOKEN}),
   personal settings, cluster logs, run folders and outputs, scenario data. The \path{.gitignore} of the
@@ -1033,6 +1096,7 @@ chooses the implementation and records it here.
 
 \tabstart{L{2.4cm}L{6.0cm}L{4.0cm}L{2.0cm}}{Date & Change & Files & Commit}
 \quadrow{12 Dec 2026}{Merge of the upstream commit \texttt{6e20d2348} (section \emph{Code base}); the conflict in \texttt{RunSimulation} is resolved with the supplier's \texttt{SimulationRunner}}{92 files, among them \path{ch_cmdp/RunSimulation.java} and \path{ch_cmdp/runtime/SimulationRunner.java}}{\texttt{07a29dec0}}
+\quadrow{21 Dec 2026}{The Python package \texttt{zrt} (section \emph{Architecture}): the data objects, the hosts, the run builder, the run executor and the orchestration, the core of the metric extraction, the search driver, the experiment flow and the command line; 282 tests}{\path{phase_1/pipeline/}}{\texttt{31727fca6} to \texttt{531da92b0}}
 \tabend
 
 \section{Experiments}
