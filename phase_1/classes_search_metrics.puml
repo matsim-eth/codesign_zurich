@@ -71,31 +71,25 @@ package "zrt.search.players" as PP {
   }
 }
 
-package "zrt.search.space" as PS {
-  class StrategySpace {
-    +domains: list[KnobDomain]
-    +dim: int
-    +encode(strategy) : Tensor
-    +decode(x) : Strategy
-    +sample(n, seed) : Tensor
-  }
+class "StrategySpace\n<size:11>zrt.search.space</size>" as StrategySpace {
+  +domains: list[KnobDomain]
+  +dim: int
+  +encode(strategy) : Tensor
+  +decode(x) : Strategy
+  +sample(n, seed) : Tensor
 }
 
-package "zrt.search.models" as PM {
-  class "model functions" as MF << (M,#FFF3B0) >> {
-    +fit_gp(X, Y) : SingleTaskGP
-    +fit_model_list(X, Y) : ModelListGP
-  }
+class "model functions\n<size:11>zrt.search.models</size>" as MF << (M,#FFF3B0) >> {
+  +fit_gp(X, Y) : SingleTaskGP
+  +fit_model_list(X, Y) : ModelListGP
 }
 
-package "zrt.search.setorder" as PO {
-  class "set-order functions" as SO << (M,#FFF3B0) >> {
-    +strictly_less(a, b) : bool
-    +worst_indices(points) : list[int]
-    +set_leq(A, B) : bool
-    +set_lt(A, B) : bool
-    +front_indices(sets) : list[int]
-  }
+class "set-order functions\n<size:11>zrt.search.setorder</size>" as SO << (M,#FFF3B0) >> {
+  +strictly_less(a, b) : bool
+  +worst_indices(points) : list[int]
+  +set_leq(A, B) : bool
+  +set_lt(A, B) : bool
+  +front_indices(sets) : list[int]
 }
 
 ExperimentFlow ..> SearchDriver
@@ -108,7 +102,7 @@ Municipality -left-|> Player
 Operator -left-|> Player
 Municipality .right.> SO
 Municipality .right.> MF
-Operator .right.> MF
+Operator .down.> MF
 SearchDriver .right.> SO
 
 legend bottom left
@@ -132,15 +126,12 @@ title Phase 1, level 2 (view 5 of 5): classes of zrt.metrics and the owners' pro
 class ExperimentFlow << (X,#DDDDDD) >>
 class "MetricDefinitions, MetricDefinition,\nMetricRecord, MoneyFlows, RunFile" as XM << (X,#DDDDDD) >>
 
-package "zrt.metrics.extractor" as PE {
-  class MetricExtractor {
-    +definitions: MetricDefinitions
-    +extract(run, outputs, reference) : MetricRecord
-  }
+class "MetricExtractor\n<size:11>zrt.metrics.extractor</size>" as ME {
+  +definitions: MetricDefinitions
+  +extract(run, outputs, reference) : MetricRecord
 }
 
-package "zrt.metrics.providers" as PR {
-  class RunOutputs {
+  class "RunOutputs\n<size:11>zrt.metrics.providers</size>" as RunOutputs {
     +root: Path
     +run_id: str
     +sample_size: float
@@ -148,18 +139,17 @@ package "zrt.metrics.providers" as PR {
     +exists(name) : bool
     +missing(names) : list[str]
   }
-  interface QuantityProvider {
+  interface "QuantityProvider\n<size:11>zrt.metrics.providers</size>" as QuantityProvider {
     +needed_outputs: list[str]
     +elements(outputs, params) : DataFrame
   }
-  interface MoneyFlowProvider {
+  interface "MoneyFlowProvider\n<size:11>zrt.metrics.providers</size>" as MoneyFlowProvider {
     +needed_outputs: list[str]
     +amount(outputs, run, form, params) : float
   }
-  class "provider functions" as PF << (M,#FFF3B0) >> {
+  class "provider functions\n<size:11>zrt.metrics.providers</size>" as PF << (M,#FFF3B0) >> {
     +load_object(import_path) : object
   }
-}
 
 package "zrt.metrics.scheme and zrt.metrics.aggregators" as PA {
   class "scheme functions" as SF << (M,#FFF3B0) >> {
@@ -170,35 +160,31 @@ package "zrt.metrics.scheme and zrt.metrics.aggregators" as PA {
   }
 }
 
-package "zrt.metrics.examples" as PX {
-  class ModeShares {
-    +needed_outputs: list[str]
-    +elements(outputs, params) : DataFrame
-  }
+class "ModeShares\n<size:11>zrt.metrics.examples</size>" as MS {
+  +needed_outputs: list[str]
+  +elements(outputs, params) : DataFrame
 }
 
-package "Written by the owners" as PW {
-  class "Quantity providers\nIlia: social\nStef: congestion,\nemissions, PT" as OQ <<other>>
-  class "Money-flow providers\nKimia: revenue,\noperating cost\nIlia: tax, subsidy,\nincentives" as OM <<other>>
-}
+class "Quantity providers\nIlia: social\nStef: congestion,\nemissions, PT" as OQ <<other>>
+class "Money-flow providers\nKimia: revenue,\noperating cost\nIlia: tax, subsidy,\nincentives" as OM <<other>>
 
-ExperimentFlow --> MetricExtractor
-MetricExtractor .up.> XM
+ExperimentFlow --> ME
+ME .up.> XM
 XM -[hidden]right- ExperimentFlow
-MetricExtractor .right.> SF
-MetricExtractor --> RunOutputs
-MetricExtractor .left.> QuantityProvider
-MetricExtractor .right.> MoneyFlowProvider
-MetricExtractor ..> PF
+ME .right.> SF
+ME -left-> RunOutputs
+ME .down.> QuantityProvider
+ME .right.> MoneyFlowProvider
+ME ..> PF
 SF ..> AF
-QuantityProvider <|.. ModeShares
+QuantityProvider <|.. MS
 QuantityProvider <|.. OQ
 MoneyFlowProvider <|.. OM
-ModeShares -[hidden]right- OQ
+MS -[hidden]right- OQ
 OQ -[hidden]right- OM
-PF -[hidden]right- QuantityProvider
-QuantityProvider -[hidden]right- RunOutputs
-RunOutputs -[hidden]right- MoneyFlowProvider
+PF -[hidden]right- RunOutputs
+RunOutputs -[hidden]right- QuantityProvider
+QuantityProvider -[hidden]right- MoneyFlowProvider
 
 legend bottom left
 <back:#ADD1B2> C </back> a class
