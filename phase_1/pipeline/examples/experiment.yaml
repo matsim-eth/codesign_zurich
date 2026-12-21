@@ -1,0 +1,41 @@
+# Illustrative values: not a decision of the study.
+# A pilot: no search, one profile. It uses knob_domains.yaml and metric_definitions.yaml of this folder.
+experiment_id: example-pilot
+purpose: Example of an experiment file; one profile, run next to its reference run.
+scenario:
+  model_tag: model-v2
+  config: robotaxi_example/zurich_drt_config.xml
+reference_scenario:
+  model_tag: model-v2
+  config: zurich_config.xml
+knob_domains: knob_domains.yaml
+metric_definitions: metric_definitions.yaml
+run_settings:
+  sample_size: 0.01
+  iterations: 20
+  seed: 1
+  resources:
+    cpus: 48
+    mem_per_cpu_mb: 2560
+    java_heap_gb: 100
+    time: "04:00:00"
+  code_version: 96250dfae
+  outputs_to_keep:
+    - modestats.csv
+search: null
+profiles:
+  - municipality:
+      knobs:
+        tax_rates: [0.1, 0.2]
+        subsidy_rates: 0.05
+        incentives: [0.5, 0.5]
+      forms:
+        incentives: flat_per_trip
+    operator:
+      knobs:
+        fleet_size: 100
+        fare: [2.0, 1.0]
+      forms:
+        fare: base_plus_distance
+max_parallel: 1
+status: planned
