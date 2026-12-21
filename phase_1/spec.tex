@@ -1311,6 +1311,7 @@ chooses the implementation and records it here.
 \quadrow{12 Dec 2026}{Merge of the upstream commit \texttt{6e20d2348} (section \emph{Code base}); the conflict in \texttt{RunSimulation} is resolved with the supplier's \texttt{SimulationRunner}}{92 files, among them \path{ch_cmdp/RunSimulation.java} and \path{ch_cmdp/runtime/SimulationRunner.java}}{\texttt{07a29dec0}}
 \quadrow{21 Dec 2026}{The Python package \texttt{zrt} (section \emph{Architecture}): the data objects, the hosts, the run builder, the run executor and the orchestration, the core of the metric extraction, the search driver, the experiment flow and the command line; 282 tests}{\path{phase_1/pipeline/}}{\texttt{31727fca6} to \texttt{531da92b0}}
 \quadrow{21 Dec 2026}{The run records give the start and the end of a job in UTC; before the first run, the results folder of an experiment receives a copy of its three input files, and a resume stops if one of them has changed (sections \emph{Run executor} and \emph{Experiment register}); 290 tests}{\path{phase_1/pipeline/}}{\texttt{00f9a3aee}}
+\quadrow{21 Dec 2026}{\texttt{zrt settings} prints the share, never the jar path; when the flow runs as a job on the public share, its pre-flight check stops a run of more than 47 cores (section \emph{Run file}); the help of \texttt{-{}-overwrite} says that the old run folder is moved aside; the knob \texttt{utility\_weights} has no symbol, because $\omega$ names all the people's knobs; 293 tests}{\path{phase_1/pipeline/}}{\texttt{f92454928}}
 \tabend
 
 \section{Experiments}
