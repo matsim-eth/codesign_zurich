@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
 
 from zrt.data import PersonalSettings, RunFile
@@ -108,13 +108,15 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
 
 
 def _parse_time(text: str) -> datetime | None:
+    """A time of sacct as an aware datetime in UTC: a naive time is taken as UTC (sacct runs with TZ=UTC)."""
     text = text.strip()
     if not text or text.lower() in ("unknown", "none", "n/a"):
         return None
     try:
-        return datetime.fromisoformat(text)
+        t = datetime.fromisoformat(text)
     except ValueError:
         return None
+    return t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)
 
 
 def parse_sacct(text: str) -> tuple[str, datetime | None, datetime | None]:

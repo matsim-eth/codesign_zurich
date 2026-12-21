@@ -146,7 +146,10 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 - `zrt build`, `zrt run` and `zrt experiment` also take `--applier PACKAGE.MODULE:NAME`, once for each knob applier
   (section 4). `zrt experiment` also takes `--report-builder PACKAGE.MODULE:NAME`, `--report-file FILE` and
   `--results-dir FOLDER` (default: `<results_store_dir>/experiments/<experiment_id>`). Without a results folder, it
-  stops with a message.
+  stops with a message. When you run the same experiment again with an input file that changed, it stops with
+  the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
+  evaluations already stored are kept, and they were computed with the old inputs. The inputs are checked once, at
+  the start of the command.
 - `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
   build them without `--domains`.
 
@@ -169,7 +172,8 @@ The results folder holds:
 
 | File | Content |
 |---|---|
-| `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far |
+| `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far, the paths of the input copies |
+| `inputs/experiment.yaml`, `inputs/knob_domains.yaml`, `inputs/metric_definitions.yaml` | byte-for-byte copies of the experiment file, the knob domains and the metric definitions, made before the first run |
 | `evaluations.yaml` | every evaluation so far |
 | `search_result.yaml` | the result of a search |
 | `runs/<run id>/run_record.yaml` | the record of a run |

@@ -149,6 +149,7 @@ def make_flow(tmp_path: Path, host: FakeHost, experiment_extra: dict, *, metrics
     }
     data.update(experiment_extra)
     experiment = Experiment.model_validate(data)
+    dump_yaml(experiment, folder / "experiment.yaml")
     settings = fake_settings()
     registry = registry if registry is not None else ApplierRegistry([Setter(k) for k in KNOBS])
     executor = RunExecutor(settings, host, poll_seconds=0, sleep=lambda s: None)
@@ -256,7 +257,8 @@ def test_report_hook(tmp_path):
                      report_builder=Report(), report_file=tmp_path / "report.yaml")
     flow.run()
     assert calls == [(tmp_path / "report.yaml", flow.results_dir)]
-    flow2 = make_flow(tmp_path, host, {}, report_builder=Report())
+    flow2 = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]},
+                      report_builder=Report())
     with pytest.raises(ValueError, match="report_file"):
         flow2.run()
 
@@ -473,4 +475,91 @@ def test_experiment_entry_is_written_at_start_and_end(tmp_path):
     final = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
     assert final["status"] == "done" and final["runs"] == ["toy-r0000", "toy-ref"]
     assert final["purpose"] == "test" and final["run_settings"]["sample_size"] == 0.1
-    assert final["epsilon"] is None and final["files"]["knob_domains"] == "domains.yaml"
+    assert final["epsilon"] is None and final["files"]["knob_domains"] == "inputs/knob_domains.yaml"
+
+
+# -- inputs kept with the results ----------------------------------------------------------------------
+
+INPUT_NAMES = {"experiment": "experiment.yaml", "knob_domains": "domains.yaml", "metric_definitions": "metrics.yaml"}
+
+
+def test_inputs_are_copied_before_the_first_run(tmp_path):
+    host, submitted = make_host(tmp_path)
+    seen = {}
+    flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    real = flow.builder.build
+
+    def build(*a, **kw):
+        seen["copies"] = sorted(p.name for p in (flow.results_dir / "inputs").iterdir())
+        return real(*a, **kw)
+
+    flow.builder.build = build
+    flow.run()
+    assert seen["copies"] == ["experiment.yaml", "knob_domains.yaml", "metric_definitions.yaml"]
+    folder = tmp_path / "exp"
+    for key, name in INPUT_NAMES.items():
+        assert (flow.results_dir / "inputs" / f"{key}.yaml").read_bytes() == (folder / name).read_bytes()
+    entry = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
+    assert entry["files"] == {"experiment": "inputs/experiment.yaml", "knob_domains": "inputs/knob_domains.yaml",
+                              "metric_definitions": "inputs/metric_definitions.yaml"}
+
+
+def test_resume_with_unchanged_inputs_works(tmp_path):
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    make_flow(tmp_path, host, extra).run()
+    make_flow(tmp_path, host, extra).run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+
+
+def test_resume_with_a_changed_input_stops(tmp_path):
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    flow = make_flow(tmp_path, host, extra)
+    flow.run()
+    flow2 = make_flow(tmp_path, host, extra)
+    with open(tmp_path / "exp" / "domains.yaml", "a", encoding="utf-8") as f:
+        f.write("# changed\n")
+    with pytest.raises(ValueError, match="inputs changed since the experiment started.*domains.yaml"):
+        flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    stored = (flow.results_dir / "inputs" / "knob_domains.yaml").read_bytes()
+    assert b"# changed" not in stored                                     # the copy is kept as it was
+
+
+def test_input_edited_after_the_start_gives_no_error(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    flow.ensure_reference()
+    copy = flow.results_dir / "inputs" / "experiment.yaml"
+    before = copy.read_bytes()
+    with open(tmp_path / "exp" / "experiment.yaml", "a", encoding="utf-8") as f:
+        f.write("# edited during the experiment\n")
+    flow._write_entry("done")
+    assert copy.read_bytes() == before
+    assert yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))["files"]["experiment"] == (
+        "inputs/experiment.yaml")
+
+
+def test_overwrite_inputs_logs_a_warning(tmp_path, caplog):
+    host, _ = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    make_flow(tmp_path, host, extra).run()
+    flow = make_flow(tmp_path, host, extra, overwrite_inputs=True)
+    with open(tmp_path / "exp" / "domains.yaml", "a", encoding="utf-8") as f:
+        f.write("# changed\n")
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        flow.run()
+    assert any("domains.yaml" in r.message and "old inputs" in r.message for r in caplog.records)
+
+
+def test_overwrite_inputs_replaces_the_copies(tmp_path):
+    host, _ = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    make_flow(tmp_path, host, extra).run()
+    flow = make_flow(tmp_path, host, extra, overwrite_inputs=True)
+    with open(tmp_path / "exp" / "domains.yaml", "a", encoding="utf-8") as f:
+        f.write("# changed\n")
+    flow.run()
+    copy = flow.results_dir / "inputs" / "knob_domains.yaml"
+    assert copy.read_bytes() == (tmp_path / "exp" / "domains.yaml").read_bytes() and b"# changed" in copy.read_bytes()
