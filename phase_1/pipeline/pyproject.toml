@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zrt"
+version = "0.1.0"
+description = "Pipeline of the Zurich robotaxi study: run files, runs on Euler, metrics, search."
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2",
+    "pyyaml>=6",
+    "numpy",
+    "pandas",
+]
+
+[project.optional-dependencies]
+search = ["torch", "botorch"]
+dev = ["pytest"]
+
+[project.scripts]
+zrt = "zrt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

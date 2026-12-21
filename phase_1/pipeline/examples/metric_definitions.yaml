@@ -1,0 +1,13 @@
+# Illustrative values: not a decision of the study.
+experiment: example-pilot
+version: example-1
+metrics:
+  - name: mode_shares
+    provider: "zrt.metrics.examples:ModeShares"
+    inner_aggregator:
+      name: sum
+    outer_aggregator:
+      name: sum
+    sense: minimise
+    role: diagnostic
+    unit: share
