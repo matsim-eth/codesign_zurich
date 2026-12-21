@@ -668,9 +668,11 @@ Shareholders can buy any amount of Project or Work storage; cluster support give
   \item \textbf{Scenario copy}: each person's copy of the scenario inputs (0.4 GiB) fits in their Home; Scratch
   deletes files after two weeks, so it keeps no copy that must last.
   \item \textbf{Public share}: it allows at most 48 cores and 128 GiB of memory; the baseline run set 48
-  threads (MATSim global setting). The documentation does not say whether the limit holds per job or per
-  user. The pilots run on it, so the settings of each pilot must fit this limit (Jira task \emph{Settings of
-  one run}).
+  threads (MATSim global setting). The limit of 48 cores holds per user, for all the running jobs together: a
+  job that would exceed it waits, with the reason \texttt{QOSMaxCpuPerUserLimit} (observed 21 Dec 2026). So,
+  when the flow itself runs as a job of one core on this share, each run asks for at most 47 cores, and runs of 47
+  cores run one at a time. The pilots run on it, so the settings of each pilot must fit this limit (Jira task
+  \emph{Settings of one run}).
 \end{itemize}
 
 \section{Code base}
@@ -1115,6 +1117,7 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 {\raggedright Pilot: reproduce the baseline on Euler\par} & {\raggedright Check that our build and Euler give the supplier's results (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config with the two settings of the stored run: network calibration of \texttt{agent} and \texttt{subpopulations}, iterations 0 to 40; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13--14 Dec 2026: 2~h~04~min on 48 cores, peak memory 29 GiB\par} & {\raggedright Passes. At iteration 40, each share differs from the stored run by 0.000 points. The files of mode shares, scores and travel distances equal those of the stored run (checksums), in all 41 iterations\par} & {\raggedright done\par} \\
 {\raggedright Test: one run of the package \texttt{zrt}\par} & {\raggedright Check that the package builds a run folder, submits the job and writes the run record (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, 2 iterations, seed 1; code \texttt{96250dfae}\par} & {\raggedright One run on the public share, 21 Dec 2026: 12 min on 48 cores\par} & {\raggedright Passes at the second submission. The first job script had Windows line ends, which \texttt{sbatch} refuses; commit \texttt{7271eb23f} fixes it\par} & {\raggedright done\par} \\
 {\raggedright Test: the whole flow of the package \texttt{zrt}\par} & {\raggedright Check that the package runs an experiment from its file to the metric records (section \emph{Acceptance of the pilots})\par} & {\raggedright The robotaxi example of \texttt{model-v2}, with the supplied config as reference run; no knob; 2 iterations, seed 1; two metrics: the sum of the shares of all modes in \path{modestats.csv}, and the change of the car share from the reference run; code \texttt{96250dfae}\par} & {\raggedright Two runs on the public share, 21 Dec 2026, on 48 cores: 11 min for the reference run, 24 min for the robotaxi run\par} & {\raggedright Passes. The shares sum to 1.000; after 2 iterations, the car share changes by $-0.36$ points. Two defects found: the run records gave local times without a time zone, and the results did not keep the input files; commit \texttt{00f9a3aee} fixes both\par} & {\raggedright done\par} \\
+{\raggedright Test: the flow as a Slurm job on Euler\par} & {\raggedright Check that the flow runs as a job on Euler and submits the runs itself (section \emph{Acceptance of the pilots})\par} & {\raggedright As the test of the whole flow, with the flow in a job of one core on the public share: first with runs of 48 cores (\texttt{flowtest-2}), then of 47 (\texttt{flowtest-3}); package at commit \texttt{9bbfe44b9}\par} & {\raggedright 21 Dec 2026: \texttt{flowtest-2} cancelled before its first run; \texttt{flowtest-3}: two runs of 7 and 14 min on 47 cores, flow job 23 min\par} & {\raggedright \texttt{flowtest-2} fails: the public share allows 48 cores per user, so the flow job and a run of 48 cores block each other (subsection \emph{Euler facts}). \texttt{flowtest-3} passes: the shares sum to 1.000; the car share changes by $-0.36$ points; the run records give UTC; \texttt{scp} copies the results folder\par} & {\raggedright done\par} \\
 \tabend
 
 \subsection{Acceptance of the pilots}
@@ -1133,6 +1136,7 @@ the noise pilot measures.
 \typerow{One knob at a time}{each knob acts on the metrics}{for each knob, some metric moves in the expected direction by more than twice its spread}
 \typerow{Test: one run of the package}{the package submits a run and records it}{the run record says completed, and the run folder holds the outputs to keep}
 \typerow{Test: the whole flow of the package}{the package runs an experiment from its file to the metric records}{both runs complete; the metric record of the robotaxi run holds both metrics; the shares of all modes sum to 1, up to rounding}
+\typerow{Test: the flow as a Slurm job}{the flow runs as a job on Euler and submits the runs}{the flow job and both runs complete; the results folder holds the input copies, the run records and the metric record}
 \tabend
 
 Facts read on 11 Dec 2026: in its last 10 iterations, the stored run moved each share by at most 0.07 points.
