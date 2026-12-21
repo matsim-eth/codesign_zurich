@@ -1,0 +1,307 @@
+from __future__ import annotations
+
+import pytest
+import yaml
+
+from zrt.builder import (ApplierRegistry, BuildError, MatsimConfig, RunBuilder, RunFolder, default_registry,
+                         load_overrides)
+from zrt.data import KnobDomain, KnobDomains, RunFile, Strategy
+from zrt.hosts import CommandResult
+
+from fakes import FakeHost, fake_settings
+
+CONFIG = """<?xml version="1.0" ?>
+<!DOCTYPE config SYSTEM "http://www.matsim.org/files/dtd/config_v2.dtd">
+<config>
+  <module name="controller">
+    <param name="lastIteration" value="10" />
+    <param name="outputDirectory" value="out" />
+  </module>
+  <module name="global">
+    <param name="randomSeed" value="1" />
+    <param name="numberOfThreads" value="2" />
+  </module>
+  <module name="toymodule">
+    <param name="inputFile" value="data/network.xml.gz" />
+    <param name="flavour" value="plain" />
+    <parameterset type="toyset">
+      <param name="tableFile" value="tables/rates.csv" />
+    </parameterset>
+  </module>
+</config>
+"""
+
+SCEN = "/home/u/model/scenario"
+CLONE = "/home/u/model"
+
+
+def run_file(**over) -> RunFile:
+    data = {
+        "run_id": "r1", "experiment": "exp1",
+        "scenario": {"model_tag": "model-v2", "config": "toy_config.xml"},
+        "municipality": {"knobs": {"tax_rates": 0.1}},
+        "operator": {"knobs": {"fleet_size": 5}},
+        "reference_run": "exp1-ref",
+        "settings": {"sample_size": 0.01, "iterations": 20, "seed": 7, "code_version": "abcdef1",
+                     "resources": {"cpus": 8, "mem_per_cpu_mb": 2560, "java_heap_gb": 10}},
+    }
+    data.update(over)
+    return RunFile.model_validate(data)
+
+
+class Setter:
+    """A toy applier: sets a config key from the knob value."""
+
+    def __init__(self, name: str, key: str):
+        self.name, self.key = name, key
+
+    def apply(self, value, draft, context):
+        draft.set(self.key, value, self.name)
+        draft.add_file(f"{self.name}.txt", f"value={value}\n")
+
+
+class ToyApplier:
+    name = "toy"
+
+    def apply(self, value, draft, context):
+        pass
+
+
+def registry(*extra) -> ApplierRegistry:
+    return ApplierRegistry([Setter("tax_rates", "toymodule.tax"), Setter("fleet_size", "toymodule.fleet"), *extra])
+
+
+@pytest.fixture
+def host() -> FakeHost:
+    h = FakeHost()
+    h.files[f"{SCEN}/toy_config.xml"] = CONFIG
+    h.respond(r"describe --tags", CommandResult(0, "model-v2\n", ""))
+    return h
+
+
+def builder(host, reg=None, **settings) -> RunBuilder:
+    return RunBuilder(fake_settings(**settings), host, reg if reg is not None else registry())
+
+
+def overrides(host, folder) -> dict[str, tuple[str, str]]:
+    return {o.key: (o.value, o.source) for o in load_overrides(host.files[folder.overrides_file])}
+
+
+# -- MatsimConfig ------------------------------------------------------------------------------------
+
+def test_matsim_config():
+    c = MatsimConfig.from_text(CONFIG)
+    assert c.modules() == ["controller", "global", "toymodule"]
+    assert c.get("controller", "lastIteration") == "10"
+    assert c.get("controller", "nothing") is None and c.get("nomodule", "x") is None
+    assert c.get("toymodule", "tableFile") is None  # inside a parameterset
+    assert c.file_params() == [("toymodule", "inputFile", "data/network.xml.gz"),
+                               ("toymodule", "tableFile", "tables/rates.csv")]
+
+
+def test_matsim_config_errors():
+    with pytest.raises(ValueError, match="not valid XML"):
+        MatsimConfig.from_text("<config>")
+    with pytest.raises(ValueError, match="root element"):
+        MatsimConfig.from_text("<other/>")
+
+
+# -- registry ----------------------------------------------------------------------------------------
+
+def test_registry_basics():
+    reg = registry()
+    assert reg.names() == ["tax_rates", "fleet_size"]
+    assert reg.get("fleet_size").name == "fleet_size" and reg.get("zzz") is None
+    assert default_registry().names() == []
+    reg.add_check(lambda run: ["knob 'x' is not allowed"])
+    assert reg.run_checks(run_file()) == ["knob 'x' is not allowed"]
+
+
+def test_registry_load():
+    applier = ApplierRegistry.load("test_builder:ToyApplier")
+    assert isinstance(applier, ToyApplier) and applier.name == "toy"
+    with pytest.raises(ValueError, match="package.module:Name"):
+        ApplierRegistry.load("nocolon")
+
+
+# -- build: success ----------------------------------------------------------------------------------
+
+def test_build_success(host):
+    folder = builder(host).build(run_file())
+    assert folder == RunFolder("/home/u/zrt_runs/exp1/r1", "exp1", "r1")
+    assert folder.job_script.endswith("/r1/job.sbatch") and folder.outputs_dir.endswith("/r1/outputs")
+    assert folder.record_file.endswith("/run_record.yaml") and folder.relative_outputs() == "exp1/r1/outputs"
+    ov = overrides(host, folder)
+    assert ov["controller.lastIteration"] == ("19", "iterations")
+    assert ov["global.randomSeed"] == ("7", "seed")
+    assert ov["global.numberOfThreads"] == ("8", "resources.cpus")
+    assert ov["toymodule.tax"] == ("0.1", "tax_rates")
+    assert ov["toymodule.fleet"] == ("5", "fleet_size")
+    assert "eqasim:networkCalibration.calibrate" not in ov
+    assert RunFile.model_validate(yaml.safe_load(host.files[folder.run_file])) == run_file()
+    assert host.files[f"{folder.root}/files/tax_rates.txt"] == "value=0.1\n"
+    info = yaml.safe_load(host.files[folder.build_info_file])
+    assert info["model_version"] == "model-v2" and info["code_version"] == "abcdef1"
+    assert info["scenario_dir"] == SCEN and info["config"] == f"{SCEN}/toy_config.xml"
+    assert info["built_at"].endswith("+00:00")
+    assert any("git -C /home/u/model describe --tags --exact-match" in c for c in host.commands)
+
+
+def test_build_expands_settings(host):
+    host.files["/home/u/model/scenario/toy_config.xml"] = CONFIG
+    folder = builder(host, runs_root="$HOME/r", scenario_dir="$HOME/model/scenario").build(run_file())
+    assert folder.root == "/home/u/r/exp1/r1"
+
+
+def test_network_calibration(host):
+    run = run_file(settings={**run_file().settings.model_dump(), "network_calibration": ["a", "b"]})
+    folder = builder(host).build(run)
+    assert overrides(host, folder)["eqasim:networkCalibration.calibrate"] == ("a,b", "network_calibration")
+
+
+def test_load_overrides_roundtrip():
+    text = yaml.safe_dump([{"key": "a.b", "value": "1", "source": "s"}])
+    assert load_overrides(text) == load_overrides(text) and load_overrides(text)[0].value == "1"
+    assert load_overrides("") == []
+
+
+def test_order_of_knobs_and_replacement(host):
+    seen = []
+
+    class Rec:
+        def __init__(self, name):
+            self.name = name
+
+        def apply(self, value, draft, context):
+            seen.append(self.name)
+
+    reg = ApplierRegistry([Rec("utility_weights"), Rec("subsidy_rates"), Rec("tax_rates"), Rec("fleet_size"),
+                           Rec("fare")])
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml",
+                             "people_knobs": {"utility_weights": [1.0]}},
+                   municipality={"knobs": {"tax_rates": 0.1, "subsidy_rates": 0.2}},
+                   operator={"knobs": {"fleet_size": 5, "fare": [1.0]}, "forms": {"fare": "flat"}})
+    builder(host, reg).build(run)
+    assert seen == ["utility_weights", "subsidy_rates", "tax_rates", "fare", "fleet_size"]
+
+
+def test_draft_set_replaces_same_key():
+    from zrt.builder import RunFolderDraft
+    d = RunFolderDraft(run_file())
+    d.set("a.b", 1, "x")
+    d.set("a.b", 2, "y")
+    assert [(o.key, o.value, o.source) for o in d.overrides] == [("a.b", "2", "y")]
+
+
+# -- build: errors -----------------------------------------------------------------------------------
+
+def test_error_missing_settings(host):
+    with pytest.raises(BuildError, match="runs_root"):
+        builder(host, runs_root=None).build(run_file())
+    with pytest.raises(BuildError, match="scenario_dir"):
+        builder(host, scenario_dir=None).build(run_file())
+
+
+def domains(**over) -> KnobDomains:
+    return KnobDomains(experiment="exp1", knobs=[
+        KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=1.0),
+        KnobDomain(knob="fleet_size", type="integer", lower=0, upper=10),
+    ])
+
+
+def test_error_outside_domain_names_knob(host):
+    run = run_file(municipality={"knobs": {"tax_rates": 5.0}})
+    with pytest.raises(BuildError, match="tax_rates"):
+        builder(host).build(run, domains())
+    assert not any("describe" in c for c in host.commands)  # stopped before the git step
+
+
+def test_error_operator_domain_and_missing_free_knob(host):
+    with pytest.raises(BuildError, match="fleet_size"):
+        builder(host).build(run_file(operator={"knobs": {"fleet_size": 50}}), domains())
+    with pytest.raises(BuildError, match="fleet_size.*missing"):
+        builder(host).build(run_file(operator={"knobs": {}}), domains())
+
+
+def test_registry_check_runs_and_names_knob(host):
+    reg = registry()
+    reg.add_check(lambda run: ["knob 'fleet_size': zones outside the service area"])
+    with pytest.raises(BuildError, match="service area"):
+        builder(host, reg).build(run_file(), domains())
+
+
+def test_valid_domains_pass(host):
+    builder(host).build(run_file(), domains())
+
+
+def test_error_model_tag(host):
+    host.responses.clear()
+    host.respond(r"describe --tags", CommandResult(0, "model-v1\n", ""))
+    with pytest.raises(BuildError, match="model_tag 'model-v2'.*model-v1"):
+        builder(host).build(run_file())
+    host.responses.clear()
+    host.respond(r"describe --tags", CommandResult(128, "", "fatal: no tag"))
+    with pytest.raises(BuildError, match="model_tag"):
+        builder(host).build(run_file())
+
+
+def test_error_config_missing_or_bad(host):
+    run = run_file(scenario={"model_tag": "model-v2", "config": "absent.xml"})
+    with pytest.raises(BuildError, match="scenario.config 'absent.xml'"):
+        builder(host).build(run)
+    host.files[f"{SCEN}/bad.xml"] = "<config>"
+    run = run_file(scenario={"model_tag": "model-v2", "config": "bad.xml"})
+    with pytest.raises(BuildError, match="scenario.config 'bad.xml'"):
+        builder(host).build(run)
+
+
+def test_error_no_applier_for_knob(host):
+    with pytest.raises(BuildError, match="no applier for knob 'fleet_size'"):
+        builder(host, ApplierRegistry([Setter("tax_rates", "toymodule.tax")])).build(run_file())
+
+
+def test_robotaxi_settings_need_appliers(host):
+    base = run_file().settings.model_dump()
+    run = run_file(settings={**base, "robotaxi_predictions": {"wait": 300.0}})
+    with pytest.raises(BuildError, match="setting 'robotaxi_predictions'"):
+        builder(host).build(run)
+    run = run_file(settings={**base, "predicted_wait_limit_s": 600.0})
+    with pytest.raises(BuildError, match="setting 'predicted_wait_limit_s'"):
+        builder(host).build(run)
+    folder = builder(host, registry(Setter("predicted_wait_limit_s", "toymodule.waitLimit"))).build(run)
+    assert overrides(host, folder)["toymodule.waitLimit"] == ("600.0", "predicted_wait_limit_s")
+
+
+def test_existing_folder_and_overwrite(host):
+    b = builder(host)
+    b.build(run_file())
+    with pytest.raises(BuildError, match="exists already"):
+        b.build(run_file())
+    b.build(run_file(), overwrite=True)
+
+
+# -- variants ----------------------------------------------------------------------------------------
+
+def test_variant_overrides_file_params(host):
+    host.respond(r"ls -1 .*variants/v1", CommandResult(0, "network.xml.gz\nother.txt\n", ""))
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml", "variant": "v1"})
+    folder = builder(host).build(run)
+    ov = overrides(host, folder)
+    assert ov["toymodule.inputFile"] == (f"{CLONE}/variants/v1/network.xml.gz", "variant:v1")
+    assert "toymodule.tableFile" not in ov
+
+
+def test_variant_missing(host):
+    host.respond(r"ls -1", CommandResult(2, "", "No such file"))
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml", "variant": "nope"})
+    with pytest.raises(BuildError, match="variant 'nope'"):
+        builder(host).build(run)
+
+
+def test_knob_applier_wins_over_variant(host):
+    host.respond(r"ls -1", CommandResult(0, "network.xml.gz\n", ""))
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml", "variant": "v1"})
+    reg = registry(Setter("subsidy_rates", "x.y"))
+    reg.register(Setter("tax_rates", "toymodule.inputFile"))
+    folder = builder(host, reg).build(run)
+    assert overrides(host, folder)["toymodule.inputFile"] == ("0.1", "tax_rates")
