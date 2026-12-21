@@ -21,16 +21,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   metrics), Kimia (the robotaxi company's service: vehicles, business model, depots, rebalancing), Saverio (no
   role for now). Two people may exchange duties by agreement, with a request and an acceptance.
   `phase_1/spec.tex`, *Roles*, and `phase_1/architecture.puml` give the details.
-- Paths in this file: `ch_cmdp/` stands for `switzerland/src/main/java/org/eqasim/switzerland/ch_cmdp/`,
-  and `core/...` for `core/src/main/java/org/eqasim/core/...`.
 - Current state (Lorenzo, 14 Dec 2026): the setup stage is over, and the owners work on their tasks, each on a
-  task branch. `phase_1/spec.tex` defines the vision, the components and the interfaces.
-- Code base: `cmdp_codesign` holds the upstream commit `6e20d2348`, merged on 12 Dec 2026 (merge commit
-  `07a29dec0`). The main class `ch_cmdp/RunSimulation` only calls `ch_cmdp/runtime/SimulationRunner`, which sets
-  up and starts a run, robotaxi included (`phase_1/spec.tex`, *Code base*). The architecture notes in
-  `phase_1/project_history.md` describe the code before this merge.
-- Details (the eqasim and MATSim background, the full text of the decision on the target, the data, the
-  architecture of the code, the conventions): `phase_1/project_history.md`, section *Old instructions file (verbatim)*.
+  task branch.
+- Details (the full decisions, the code base, the paths, the eqasim and MATSim
+  background, the data, the architecture of the code, the conventions): `phase_1/project_history.md`, section
+  *Instructions file before the polish of 21 Dec 2026 (verbatim)*. `phase_1/spec.tex` defines the vision, the
+  components and the interfaces.
 
 ## How the repository is organised
 
@@ -46,7 +42,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/settings.template.yaml` | The keys of the personal settings, without values; each person's copy, `phase_1/settings.local.yaml`, is git-ignored | a personal setting is added or removed |
 | `phase_1/pipeline/` | The study's Python package `zrt`: the data objects, the run builder, the run executor, the metric extraction core, the search, the flow and the command line, with their tests; its README gives the set-up | the Python code changes |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
-| `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions | the details change |
+| `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions, the old instructions file | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
 | GitLab group `zurich-robotaxi` (private) | `model`: the confidential model (`phase_1/collaboration_protocol.md`, section 5); `results`: the results of the report's experiments, which the report builder reads | the model changes; an experiment of the report ends |
 | `phase_1/Features needed from digital twin.pdf` | The first overview of the metrics and the knobs | never: it is the source of `scoping.tex` |
@@ -119,21 +115,10 @@ Decided by Lorenzo on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The
 
 ## Build, test, run
 
-JDK 25 and Maven are required; MATSim is version 2026.0.
+JDK 25 and Maven are required; MATSim is version 2026.0. Tests before a review: in the repository root
+`mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true`; in
+`phase_1/pipeline` (Python 3.10 or later, set-up in its README) `python -m pytest -q`.
 
-```text
-mvn test -B -Dmatsim.preferLocalDtds=true                                  # all tests, as in CI
-mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true   # before a review
-mvn -pl switzerland -am test -Dtest=TestSwissDrtSetup -Dsurefire.failIfNoSpecifiedTests=false -Dmatsim.preferLocalDtds=true
-mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar: switzerland/target/switzerland.jar
-```
-
-- The study's Python package `phase_1/pipeline` (Python 3.10 or later): set-up in its README; run its tests in
-  that folder with `python -m pytest -q`, in its environment.
-- Run: `java -Djava.awt.headless=true -Xmx16g -jar switzerland.jar --config-path <config.xml>
-  --config:controller.outputDirectory <new folder>`.
-- The jar for the runs is built on Euler (Lorenzo, 13 Dec 2026), with the Java and Maven modules of
-  `phase_1/spec.tex`, *Euler facts*.
 - Euler from Claude Code: only through the person's SSH agent, as
   `SSH_AUTH_SOCK=<socket> ssh -o BatchMode=yes <ETH user name>@euler.ethz.ch '<command>'`, with
   `bash -l -c "<command>"` for commands that need `module load`. The socket and the user name are in the person's
@@ -141,5 +126,6 @@ mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar
   passphrase and token (`phase_1/requirements.md`, section 4, *Access for a coding agent*).
 - Known test failures: at `6e20d2348`, 9 tests of `core` and 1 of `switzerland` fail in upstream code (Jira task
   *Upstream test failures at 6e20d2348*). Compare a test run with that list before blaming your change.
-- Details (the Rust router, the overrides, the working directory): `phase_1/project_history.md`, section
-  *Build, test, run*.
+- Details (the other Maven commands, the run command, the jar, the Rust router, the
+  overrides, the working directory): `phase_1/project_history.md`, sections *Instructions file before the polish of
+  21 Dec 2026 (verbatim)* and *Build, test, run*.

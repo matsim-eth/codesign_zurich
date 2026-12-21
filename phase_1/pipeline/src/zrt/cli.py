@@ -20,8 +20,8 @@ from .report import load_report_builder
 KINDS = {"run": RunFile, "domains": KnobDomains, "metrics": MetricDefinitions, "experiment": Experiment}
 SETTING_KEYS = ("euler_user", "ssh_auth_sock", "euler_share", "runs_root", "scenario_dir", "results_store_dir",
                 "local_cache_dir", "jar_path")
-SHOWN_VALUES = ("euler_share", "jar_path")      # the other values are personal and are never printed
-DEFAULTS = ("local_cache_dir",)                 # shown as "default" when the value is the default one
+SHOWN_VALUES = ("euler_share",)                 # the other values are personal and are never printed
+DEFAULTS = ("local_cache_dir", "jar_path")      # shown as "default" when the value is the default one
 
 HostFactory = Callable[[str, PersonalSettings], Host]
 
@@ -170,7 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("build", help="build the run folder of a run file")
     sp.add_argument("run_file")
     sp.add_argument("--domains", help="knob domains file: check the strategies against it")
-    sp.add_argument("--overwrite", action="store_true", help="replace the files of an existing run folder")
+    sp.add_argument("--overwrite", action="store_true", help="move an existing run folder aside and build a new one")
     host_arg(sp)
     applier_arg(sp)
 
@@ -182,7 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("run", help="build, submit and wait for one run file")
     sp.add_argument("run_file")
     sp.add_argument("--domains")
-    sp.add_argument("--overwrite", action="store_true")
+    sp.add_argument("--overwrite", action="store_true", help="move an existing run folder aside and build a new one")
     host_arg(sp)
     applier_arg(sp)
 

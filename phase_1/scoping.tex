@@ -11,6 +11,7 @@
 \usepackage{amsmath, amssymb}
 \usepackage{booktabs}
 \usepackage{longtable}
+\usepackage{needspace}
 \usepackage{array}
 \usepackage{enumitem}
 \usepackage{microtype}
@@ -30,62 +31,66 @@
 \renewcommand{\_}{\textunderscore\allowbreak{}}
 \hypersetup{colorlinks=true, linkcolor=blue!60!black, urlcolor=blue!60!black}
 
-\title{Phase 1: target, knobs and metrics}
+\title{Zurich robotaxi study, phase 1: target, knobs and metrics}
 \author{}
 \date{}
 
 \begin{document}
 \maketitle
 
-Status (11 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
-and the metrics. It fixes no parameter value and no implementation. Parameter values are chosen when an
-experiment is designed; implementations are decided by the person in charge and recorded in \texttt{spec.tex}.
+Status (21 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
+and the metrics. A template is a definition whose parameter values stay open. A knob is an input of the
+simulation that the municipality, the operator or the scenario sets. The file fixes no parameter value and no
+implementation. The person who designs an experiment chooses the parameter values. The person in charge of a
+task decides its implementation and records it in \texttt{spec.tex}.
 
 \section*{Target}
 
-Let $X_M$ be the set of policies of the municipality and, for $x_M \in X_M$, $X_O(x_M)$ the set of strategies
-that $x_M$ allows the robotaxi operator. Let
+Let $X_M$ be the set of policies of the municipality, $X_O$ the set of strategies of the robotaxi operator and,
+for $x_M \in X_M$, $X_O(x_M) \subseteq X_O$ the strategies that $x_M$ allows. Let
 $\mathcal{D} = \{(x_M, x_O) : x_M \in X_M,\ x_O \in X_O(x_M)\}$. Let $\Pi : \mathcal{D} \to \mathbb{R}$ be the
 operator's profit, $F : \mathcal{D} \to \mathbb{R}^k$ the municipality's objectives, each to be minimised,
-and $G : \mathcal{D} \to \mathbb{R}^h$ its constraints. Let $\varepsilon \ge 0$. For $a, b \in \mathbb{R}^k$, let
-$a \prec b$ if $a \le b$ componentwise and $a \ne b$. For $A, B \subseteq \mathbb{R}^k$, let $A \sqsubseteq B$ if
-$\forall a \in A\ \exists b \in B : a \le b$, and $A \sqsubset B$ if $A \sqsubseteq B$ and $B \not\sqsubseteq A$. Then:
-
-\begin{gather*}
-\mathrm{BR}_\varepsilon(x_M) = \{x_O \in X_O(x_M) : \Pi(x_M, x_O) \ge \max_{x'_O \in X_O(x_M)} \Pi(x_M, x'_O) - \varepsilon\}, \\
-W_\varepsilon(x_M) = \{x_O \in \mathrm{BR}_\varepsilon(x_M) : \nexists\, x'_O \in \mathrm{BR}_\varepsilon(x_M),\
+and $G : \mathcal{D} \to \mathbb{R}^h$ its constraints. Let $\varepsilon \ge 0$. Assume that, for every
+$x_M \in X_M$, $X_O(x_M)$ is non-empty and compact, and $\Pi(x_M, \cdot)$ and $F(x_M, \cdot)$ are continuous.
+Let $\le$ be the componentwise order on $\mathbb{R}^n$, for every $n$. For $a, b \in \mathbb{R}^k$, let
+$a \prec b$ if $a \le b$ and $a \ne b$. For $\mathcal{A}, \mathcal{B} \subseteq \mathbb{R}^k$, let
+$\mathcal{A} \sqsubseteq \mathcal{B}$ if $\forall a \in \mathcal{A}\ \exists b \in \mathcal{B} : a \le b$, and
+$\mathcal{A} \sqsubset \mathcal{B}$ if $\mathcal{A} \sqsubseteq \mathcal{B}$ and $\mathcal{B} \not\sqsubseteq \mathcal{A}$. Then:
+\begin{align*}
+\mathrm{BR}_\varepsilon(x_M) &= \{x_O \in X_O(x_M) : \Pi(x_M, x_O) \ge \max_{x'_O \in X_O(x_M)} \Pi(x_M, x'_O) - \varepsilon\}, \\
+W_\varepsilon(x_M) &= \{x_O \in \mathrm{BR}_\varepsilon(x_M) : \nexists\, x'_O \in \mathrm{BR}_\varepsilon(x_M),\
 F(x_M, x_O) \prec F(x_M, x'_O)\}, \\
-O_\varepsilon(x_M) = F(x_M, W_\varepsilon(x_M)), \\
-Q_\varepsilon = \{x_M \in X_M : G(x_M, x_O) \le 0\ \forall x_O \in \mathrm{BR}_\varepsilon(x_M)\},
-\end{gather*}
-
-\begin{equation*}
-P_\varepsilon = \{x_M \in Q_\varepsilon : \nexists\, x'_M \in Q_\varepsilon,\ O_\varepsilon(x'_M) \sqsubset O_\varepsilon(x_M)\},
-\end{equation*}
-
-with $\le$ componentwise. The target is $P_\varepsilon$, the Pareto front of policies under the pessimistic
+O_\varepsilon(x_M) &= F(x_M, W_\varepsilon(x_M)), \\
+Q_\varepsilon &= \{x_M \in X_M : G(x_M, x_O) \le 0\ \forall x_O \in \mathrm{BR}_\varepsilon(x_M)\}, \\
+P_\varepsilon &= \{x_M \in Q_\varepsilon : \nexists\, x'_M \in Q_\varepsilon,\ O_\varepsilon(x'_M) \sqsubset O_\varepsilon(x_M)\}.
+\end{align*}
+The target is $P_\varepsilon$, the Pareto front of policies under the pessimistic
 $\varepsilon$-rule (Lorenzo, 11 Dec 2026).
 
 \begin{itemize}
-  \item $F = (F_{\mathrm{cong}}, F_{\mathrm{em}}, F_{\mathrm{wel}}, F_{\mathrm{PT}})$, $k = 4$: congestion, emissions,
-  welfare of people, public transport (Lorenzo, 10 Dec 2026).
-  \item $\mathrm{BR}_\varepsilon(x_M)$ holds the operator's $\varepsilon$-best responses to $x_M$; $W_\varepsilon(x_M)$ holds
-  those worst for the municipality.
-  \item $G$ holds the metrics with the role \emph{constraint} (section \emph{Metrics}). With $h = 0$,
-  $Q_\varepsilon = X_M$.
-  \item $\varepsilon = 0$ gives the exact pessimistic rule. The value of $\varepsilon$ is chosen when an experiment is
-  designed.
+  \item $F$ holds the metrics $F_m$ with the role \emph{objective} (section \emph{Metrics}), and $k$ is their
+  number. The metric definitions of each experiment set them (Lorenzo, 21 Dec 2026). The expected objectives
+  come from congestion, emissions, welfare of people and public transport (PT) (Lorenzo, 10 Dec 2026); they may
+  change, and a test may use fewer of them (Lorenzo, 21 Dec 2026).
+  \item $\mathrm{BR}_\varepsilon(x_M)$ holds the operator's $\varepsilon$-best responses to $x_M$. $W_\varepsilon(x_M)$ holds
+  the $\varepsilon$-best responses that are worst for the municipality, and $O_\varepsilon(x_M)$ is the front of
+  worst outcomes of $x_M$. $Q_\varepsilon$ holds the feasible policies.
+  \item $G$ holds $F_m - \bar F_m$ for the metrics with the role \emph{constraint} (section \emph{Metrics}). With
+  $h = 0$, $Q_\varepsilon = X_M$.
+  \item $\varepsilon = 0$ gives the exact pessimistic rule. The person who designs an experiment chooses $\varepsilon$.
   \item $X_O(x_M) = X_O$ unless the policy restricts the operator, for example through the service area.
   \item The municipality chooses first; the operator replies with an $\varepsilon$-best response; people react
-  through the MATSim mode choice.
-  \item One MATSim run at $(x_M, x_O)$ gives $\Pi$, $F$ and $G$ at $(x_M, x_O)$, with simulation noise.
-  \item The method that computes $P_\varepsilon$ is the Jira epic \emph{Search method}.
+  through the mode choice of MATSim, the agent-based transport simulator of the study.
+  \item $\Pi$, $F$ and $G$ are expected values over the random seed of a run. One MATSim run at $(x_M, x_O)$, with
+  its reference run, gives one noisy sample of them: the money flows and the metrics below.
+  \item The method that estimates $P_\varepsilon$ is in \texttt{spec.tex}, section \emph{Search driver}.
 \end{itemize}
 
 \section*{Knobs}
 
-Each knob has an owner, a type, a domain and an effect on the model. The domains (units, ranges, zones,
-catalogues) are chosen when an experiment is designed.
+Each knob has an owner, a type, a domain and an effect on the model. The person who designs an experiment
+chooses the domains (units, ranges, zones, catalogues) and the forms of the fare and of the incentives, one form
+for all runs; $f$ and $d$ hold the values of the parameters of these forms (Lorenzo, 10 Dec 2026).
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
@@ -102,7 +107,7 @@ Operator & Number of vehicles $N$ & integer, $N \ge 0$ & fleet \\
 Operator & Start points of the vehicles & placement rule with parameters & fleet \\
 Operator & Vehicle type: capacity, cost, emissions & categorical, from a catalogue & fleet; costs; emissions \\
 Operator & Fare parameters $f$ & real vector & prices seen by people; money flows: $R$ \\
-People & Utility weights & real vector: mode-choice coefficients & mode choice \\
+People & Utility weights; those of the robotaxi by group of persons (social group, age, location) & real vector: mode-choice coefficients, per group for the robotaxi, with the rule that assigns a person to a group & mode choice \\
 People & Added demand: tourists, users of on-demand services & categorical: added population & population \\
 \bottomrule
 \end{longtable}
@@ -110,10 +115,16 @@ People & Added demand: tourists, users of on-demand services & categorical: adde
 
 \begin{itemize}
   \item $x_M = (\gamma, \psi, d, Z)$ and $x_O = (N, \text{start points}, \text{vehicle type}, f)$.
-  \item The people's knobs are no player's decision: they are scenario parameters $\omega$, and $\Pi$, $F$, $G$
-  and $P_\varepsilon$ depend on $\omega$.
-  \item With $0$ in the domain of $N$, the operator may stay out of the market.
+  \item For a robotaxi trip, people see the price $\mathrm{fare}(\text{ride}; f) - \mathrm{incentive}(\text{trip}; d)$;
+  for a PT trip, the PT fare minus $\mathrm{incentive}(\text{trip}; d)$. A form uses only the trip attributes that
+  the mode choice knows (Lorenzo, 10 Dec 2026).
+  \item No player decides the people's knobs: they are scenario parameters $\omega$. $\Pi$, $F$, $G$ and
+  $P_\varepsilon$ depend on $\omega$.
+  \item With $0$ in the domain of $N$, the operator may run no vehicle.
   \item $N$ counts the real fleet; a run with sample size $s$ simulates $s \cdot N$ vehicles.
+  \item The service type (door-to-door or door-to-station) and the rebalancing of idle vehicles are settings that
+  each experiment fixes, not knobs (Lorenzo, 12 Dec 2026). $\Pi$, $F$, $G$ and $P_\varepsilon$ depend on them,
+  as on $\omega$.
 \end{itemize}
 
 \subsection*{Money flows}
@@ -127,48 +138,43 @@ All flows are amounts per simulated day, measured in run $r$ and divided by the 
 \rowcolor{headgrey} Flow & Template & Example of a form \\
 \midrule
 \endhead
-Tax $T$ & $T(\gamma, r)$: the tax due at rates $\gamma$ for the operation in $r$ & a fixed fee, a fee per vehicle, or a rate per vehicle-km in the area \\
-Subsidy $S$ & $S(\psi, r)$ & a rate per ride \\
-Incentives $I$ & $I(d, r)$: the amounts paid to people & a discount per PT or robotaxi trip \\
-Revenue $R$ & $R(f, r) = \sum_{\text{rides}} \mathrm{fare}(\text{ride}; f) / (1 + v)$, with $v$ the rate of the value added tax & a base fare plus a price per km \\
+Tax $T$ & $T(\gamma, r)$: the tax due at rates $\gamma$ for the operation in $r$ & a fixed fee, a fee per vehicle, or a rate per vehicle-km in the area \\*
+Subsidy $S$ & $S(\psi, r)$ & a rate per ride \\*
+Incentives $I$ & $I(d, r)$: the amounts paid to people & a discount per PT or robotaxi trip \\*
+Revenue $R$ & $R(f, r) = \sum_{\text{rides}} \mathrm{fare}(\text{ride}; f) / ((1 + v)\, s)$, with $v$ the rate of the value added tax & a base fare plus a price per km \\*
 Operating cost $C$ & $C(x_O, r)$ & a cost per vehicle, plus a cost per vehicle-km, plus a cost per ride \\
 \bottomrule
 \end{longtable}
 \endgroup
-
+The operator's profit $\Pi$ and the net budget $B$ of the municipality for the robotaxi policy are:
 \begin{equation*}
-\Pi = R - C - T + S, \qquad B = T - S - I,
+\Pi = R - C - T + S, \qquad B = T - S - I.
 \end{equation*}
-
-with $B$ the net budget of the municipality for the robotaxi policy. The form of $C$ and the source of its
-values are in \texttt{spec.tex}, section \emph{Robotaxi behaviour and costs}.
+The form of $C$ and the source of its values are in \texttt{spec.tex}, section \emph{Robotaxi behaviour and costs}. The parameter values of the flows
+may change from one experiment to another, for example in a sensitivity analysis (Lorenzo, 21 Dec 2026).
 
 \section*{Metrics}
 
-One scheme computes every metric from the outputs of a run. Its parameters are given in an input file, so a
-definition changes without a change of code.
+One scheme computes every metric from the outputs of a run and of its reference run; the metrics $\Pi$ and $B$
+come from the money flows. An input file gives its parameters, so a definition changes with no change of code.
 
 \subsection*{Scheme}
 
-Let $r$ be a run and $r_0$ the reference run: the same scenario without the robotaxi. Let $E$ be the
-elements of a quantity (link-bins, vehicle passages, persons, PT link-bins), each with a value $y_e(r)$ and
-attributes. Let $E' = \{e \in E : \varphi(e)\}$ be the elements kept by the filter $\varphi$, and
-$\{E'_j\}_{j \in J}$ the parts of $E'$ set by the key $\kappa$: disjoint, except for sliding windows, where
-an element enters every window that contains its time. Then:
-
-\begin{equation*}
-m(r) = A_{\mathrm{out}}\big(\{A_{\mathrm{in}}(\{y_e(r) : e \in E'_j\}) : j \in J\}\big),
-\end{equation*}
-
-\begin{equation*}
+Let $r$ be a run and $r_0$ the reference run of its experiment: the scenario of $r$, with no robotaxi and no
+knob of the municipality or of the operator (Lorenzo, 21 Dec 2026). Let $E$ be the elements of a quantity
+(link-bins: a link, that is, a road segment of the network, in a time bin; vehicle passages; persons; PT
+link-bins), each with a value $y_e(r)$ and attributes. Let $E' = \{e \in E : \varphi(e)\}$ be the elements that
+the filter $\varphi$ keeps. Let $\{E'_j\}_{j \in J}$ be the parts of $E'$ that the key $\kappa$ sets. The parts
+are disjoint, except for sliding windows: an element enters every window that contains its time. Then:
+\begin{gather*}
+m(r) = A_{\mathrm{out}}\Big(\big(A_{\mathrm{in}}\big((y_e(r), w^{\mathrm{in}}_e)_{e \in E'_j}\big),\ w^{\mathrm{out}}_j\big)_{j \in J}\Big), \\[1ex]
 F_m = \sigma \cdot \begin{cases}
 m(r) & c = \text{none},\\
 m(r) - m(r_0) & c = \text{difference},\\
 m(r)/m(r_0) & c = \text{ratio},\\
 m(r) \text{ with } y_e(r) - y_e(r_0) \text{ in place of } y_e(r) & c = \text{element difference},
 \end{cases}
-\end{equation*}
-
+\end{gather*}
 with $\sigma = 1$ for a quantity to minimise and $\sigma = -1$ for a quantity to maximise.
 
 \begingroup\small
@@ -178,16 +184,17 @@ with $\sigma = 1$ for a quantity to minimise and $\sigma = -1$ for a quantity to
 \rowcolor{headgrey} Parameter & Symbol & Values \\
 \midrule
 \endhead
-Quantity & $y$ & the quantities of each metric, below \\
+Quantity & $y$ & the quantities of each metric, below, with their parameters (for example the pollutant $\pi$) \\
 Filter & $\varphi$ & area (a polygon), vehicle categories or modes, persons, time window $[a, b)$ \\
 Time bins & $\Delta$, $\delta$ & width $\Delta$, step $\delta$: $\delta = \Delta$ gives disjoint bins, $\delta < \Delta$ sliding windows \\
 Partition key & $\kappa$ & time bin, link, area, person group, none \\
 Inner aggregator & $A_{\mathrm{in}}$ & an aggregator over the elements of one part \\
 Outer aggregator & $A_{\mathrm{out}}$ & an aggregator over the parts \\
-Weights & $w$ & none, link length, volume, group size \\
+Inner weights & $w^{\mathrm{in}}$ & none (weight 1), or an attribute of the elements: link length, volume \\
+Outer weights & $w^{\mathrm{out}}$ & none (weight 1), the number of elements of the part (for example the size of a group), or the sum of an attribute over the part \\
 Comparison & $c$ & none, difference, ratio, element difference \\
 Sense & $\sigma$ & minimise, maximise \\
-Role & -- & objective (a component of $F$); constraint with a bound $\bar F_m$ (a component $F_m - \bar F_m$ of $G$); diagnostic (reported only) \\
+Role & -- & objective (a component of $F$); constraint with a bound $\bar F_m$ (a component $F_m - \bar F_m$ of $G$; the bound applies after the sign $\sigma$, so for a quantity to maximise $\bar F_m$ is minus the lowest allowed value); diagnostic (reported only) \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -201,12 +208,12 @@ Aggregators of the values $y_i$ with weights $w_i \ge 0$:
 \rowcolor{headgrey} Aggregator & Value \\
 \midrule
 \endhead
-sum & $\sum_i y_i$ \\
-mean & $\sum_i w_i y_i / \sum_i w_i$ \\
-max, min & $\max_i y_i$, $\min_i y_i$ \\
-quantile $\zeta$ & the $\zeta$-quantile of the distribution with mass $w_i$ at $y_i$ \\
-share above $\theta$ & $\sum_{i : y_i > \theta} w_i / \sum_i w_i$ \\
-power mean $\rho$ & $M_\rho(y) = (\sum_i w_i y_i^\rho / \sum_i w_i)^{1/\rho}$ for $y_i > 0$; $M_0$ is the geometric mean \\
+sum & $\sum_i y_i$ \\*
+mean & $\sum_i w_i y_i / \sum_i w_i$ \\*
+max, min & $\max_i y_i$, $\min_i y_i$ \\*
+quantile $\zeta$ & the $\zeta$-quantile of the distribution with mass $w_i$ at $y_i$ \\*
+share above $\theta$ & $\sum_{i : y_i > \theta} w_i / \sum_i w_i$ \\*
+power mean $\rho$ & $M_\rho(y) = (\sum_i w_i y_i^\rho / \sum_i w_i)^{1/\rho}$ for $y_i > 0$; $M_0$ is the geometric mean \\*
 Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\alpha y_i) / \sum_i w_i)$, $\alpha \ne 0$ \\
 \bottomrule
 \end{longtable}
@@ -215,19 +222,28 @@ Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\a
 \begin{itemize}
   \item $M_1 = \lim_{\alpha \to 0} K_\alpha$ = mean. $M_\rho \to \min$ as $\rho \to -\infty$, $M_\rho \to \max$ as
   $\rho \to +\infty$. $K_\alpha \to \min$ as $\alpha \to +\infty$, $K_\alpha \to \max$ as $\alpha \to -\infty$.
-  \item $K_\alpha(y + \lambda\mathbf{1}) = K_\alpha(y) + \lambda$. Utilities are defined up to an additive constant:
-  aggregate them with $K_\alpha$, mean, min or max. Use $M_\rho$ only for positive quantities.
-  \item Inequality aversion: $\rho < 1$ or $\alpha > 0$ for a quantity to maximise; $\rho > 1$ or $\alpha < 0$ for
-  a quantity to minimise.
-  \item Extensive quantities (counts, vehicle-hours, masses, passenger-km, CHF) are divided by the sample size $s$.
-  \item The element difference matches elements by identifier (person, link) in $r$ and $r_0$.
+  The limits hold when every $w_i > 0$; otherwise min and max run over the $i$ with $w_i > 0$.
+  \item $K_\alpha(y + \lambda\mathbf{1}) = K_\alpha(y) + \lambda$ for $\lambda \in \mathbb{R}$; mean, quantile, min
+  and max have the same property. The utility of a person is defined up to an additive constant of that person:
+  compare utilities by the element difference, or by the difference of means or sums. Use $M_\rho$ only for
+  positive quantities.
+  \item Inequality aversion (more weight on the worse elements): $\rho < 1$ or $\alpha > 0$ for a quantity to
+  maximise; $\rho > 1$ or $\alpha < 0$ for a quantity to minimise.
+  \item Element values that add up over the vehicles, trips or rides of the sample (counts, vehicle-hours,
+  masses, passenger-km, fares in CHF) are divided by the sample size $s$ once, as in the tables below. Values of
+  one person, money included, are not divided; a metric that sums them over persons is divided by $s$.
+  \item The element difference matches elements by identifier (person, link) in $r$ and $r_0$, and keeps only
+  the elements present in both runs. A quantity of counts lists every element, also those with value $0$.
 \end{itemize}
 
+\needspace{12\baselineskip}
 \subsection*{Congestion}
 
-Elements: road link-bins $(l, t)$. Let $n(l,t)$ be the number of vehicles of the filtered categories that
+Elements: road link-bins $(l, t)$: a link $l$ of length $\mathrm{len}(l)$ in a bin $t$ of width $\Delta_0$ of the
+outputs. Let $n(l,t)$ be the number of vehicles of the filtered categories that
 pass link $l$ in bin $t$, $n_{\mathrm{pcu}}(l,t)$ the same count in passenger-car units, $\tau(l,t)$ their
-mean travel time on $l$, $\tau_0(l) = \mathrm{len}(l)/u_0(l)$ the free-flow travel time and
+mean travel time on $l$, with $\tau(l,t) = \tau_0(l)$ when $n(l,t) = 0$, $\tau_0(l) = \mathrm{len}(l)/u_0(l)$
+the free-flow travel time at the free-flow speed $u_0(l)$, and
 $\mathrm{cap}(l)$ the capacity per hour.
 
 \begingroup\small
@@ -237,9 +253,9 @@ $\mathrm{cap}(l)$ the capacity per hour.
 \rowcolor{headgrey} Quantity & $y(l,t)$ & Unit \\
 \midrule
 \endhead
-delay & $n(l,t)\,\max(\tau(l,t) - \tau_0(l), 0)/s$ & vehicle-h \\
-travel-time index & $\tau(l,t)/\tau_0(l)$ & -- \\
-volume/capacity & $n_{\mathrm{pcu}}(l,t)/(s\,\mathrm{cap}(l)\,\Delta)$ & -- \\
+delay & $n(l,t)\,\max(\tau(l,t) - \tau_0(l), 0)/s$ & vehicle-h \\*
+travel-time index & $\tau(l,t)/\tau_0(l)$ & -- \\*
+volume/capacity & $n_{\mathrm{pcu}}(l,t)/(s\,\mathrm{cap}(l)\,\Delta_0)$ & -- \\*
 volume & $n(l,t)/s$ & vehicles \\
 \bottomrule
 \end{longtable}
@@ -257,39 +273,42 @@ Examples, with $\kappa$ = time bin:
 daily total delay & delay & sum & sum & any \\
 worst hour of the day & delay & sum & max & 1 h, 1 h \\
 worst one-hour window & delay & sum & max & 1 h, 15 min \\
-daily mean travel-time index & travel-time index & mean, weights volume & mean & 1 h \\
-share of congested link-hours & travel-time index & share above $\theta$ & mean & 1 h \\
+daily mean travel-time index & travel-time index & mean, inner weights volume & mean & 1 h, 1 h \\
+share of congested link-hours & travel-time index & share above $\theta$ & mean & 1 h, 1 h \\
 \bottomrule
 \end{longtable}
 \endgroup
 
+\needspace{12\baselineskip}
 \subsection*{Emissions}
 
-Elements: vehicle passages $(v, l, t)$. Let $\mu_\pi(v,l,t)$ be the mass of pollutant $\pi$ emitted by
-vehicle $v$ on link $l$ in bin $t$, and $y(l,t) = \sum_v \mu_\pi(v,l,t)/s$.
+Elements: vehicle passages $(i, l, t)$. Let $\mu_\pi(i,l,t)$ be the mass of pollutant $\pi$ emitted by
+vehicle $i$ on link $l$ in bin $t$, and $y(i,l,t) = \mu_\pi(i,l,t)/s$.
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
 \begin{longtable}{L{2.0cm}L{12.5cm}}
 \toprule
-\rowcolor{headgrey} Model & $\mu_\pi(v,l,t)$ \\
+\rowcolor{headgrey} Model & $\mu_\pi(i,l,t)$ \\
 \midrule
 \endhead
-HBEFA & the warm and cold emissions of the HBEFA emission factors (Handbook Emission Factors for Road Transport) \\
-factor & $\epsilon_\pi(\mathrm{type}(v))\,\mathrm{len}(l)$, with factors $\epsilon_\pi$ (g/km) per vehicle type \\
+HBEFA & the warm and cold emissions of the HBEFA emission factors (Handbook Emission Factors for Road Transport) \\*
+factor & $\eta_\pi(\mathrm{type}(i))\,\mathrm{len}(l)$, with factors $\eta_\pi$ (g/km) per vehicle type \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 \begin{itemize}
-  \item Filters: area, vehicle categories (car, truck, bus, robotaxi), pollutant $\pi$.
+  \item Filters: area, vehicle categories (car, truck, bus, robotaxi). Parameters of the quantity: the pollutant
+  $\pi$ and the model.
   \item Example, the daily mass: $\kappa$ = time bin, $A_{\mathrm{in}}$ = sum, $A_{\mathrm{out}}$ = sum.
 \end{itemize}
 
+\needspace{12\baselineskip}
 \subsection*{Welfare of people}
 
-Elements: persons $p$, selected by the filter (for example the residents of an area; freight, cross-border
-and outside agents can be excluded by their attributes).
+Elements: persons $p$, selected by the filter (for example the residents of an area; the filter can exclude
+freight, cross-border and outside agents by their attributes).
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
@@ -298,9 +317,9 @@ and outside agents can be excluded by their attributes).
 \rowcolor{headgrey} Quantity & $y(p)$ & Unit & Sense \\
 \midrule
 \endhead
-utility & the utility of the person's selected plan in the mode-choice model & utils & maximise \\
-logsum & $\sum_{\text{tours}} \ln \sum_{\text{alternatives}} \exp(U)$ & utils & maximise \\
-travel time & the sum of the travel times of the person's trips & h & minimise \\
+utility & the utility of the person's selected plan (the plan of the day that the person executes) in the mode-choice model & utils & maximise \\*
+logsum & $\sum_{\text{tours}} \ln \sum_{\text{alternatives}} \exp(U)$, with $U$ the utility of an alternative of the tour in the mode-choice model & utils & maximise \\*
+travel time & the sum of the travel times of the person's trips & h & minimise \\*
 waiting time & the sum of the waiting times in PT legs and robotaxi rides & h & minimise \\
 \bottomrule
 \end{longtable}
@@ -310,15 +329,16 @@ waiting time & the sum of the waiting times in PT legs and robotaxi rides & h & 
   \item Money: $y(p)/|\beta_c(p)|$ in CHF, with $\beta_c(p)$ the person's cost coefficient in the mode-choice model.
   \item Partition key $\kappa$: groups by one attribute or by a product of attributes: income (quantiles), age
   (bands), sex, employment, home district, PT quality class of the home, PT subscriptions; or none. The
-  population has no ethnicity and no urgency.
+  population has no attribute for ethnicity or for how urgent a person's trips are.
   \item Example: $c$ = element difference (the change of each person), $A_{\mathrm{in}}$ = mean,
-  $A_{\mathrm{out}}$ = $K_\alpha$ over the groups, with weights group size.
+  $A_{\mathrm{out}}$ = $K_\alpha$ over the groups, with outer weights the group size.
 \end{itemize}
 
+\needspace{12\baselineskip}
 \subsection*{Public transport}
 
-Elements: PT link-bins $(l, t, \ell)$ with $q(l,t,\ell)$ passengers of line $\ell$, or stop-bins with
-boardings.
+Elements: PT link-bins $(l, t, \ell)$ with $q(l,t,\ell)$ passengers of line $\ell$, stop-bins with
+boardings, or PT trips with their fares.
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
@@ -327,8 +347,8 @@ boardings.
 \rowcolor{headgrey} Quantity & $y$ & Unit \\
 \midrule
 \endhead
-passenger-km & $q(l,t,\ell)\,\mathrm{len}(l)/s$ & passenger-km \\
-boardings & the boardings at a stop in bin $t$ on line $\ell$, divided by $s$ & boardings \\
+passenger-km & $q(l,t,\ell)\,\mathrm{len}(l)/s$ & passenger-km \\*
+boardings & the boardings at a stop in bin $t$ on line $\ell$, divided by $s$ & boardings \\*
 revenue & the fares of the PT trips, divided by $s$ & CHF \\
 \bottomrule
 \end{longtable}
@@ -342,13 +362,13 @@ revenue & the fares of the PT trips, divided by $s$ & CHF \\
 
 \subsection*{Money flows as metrics}
 
-$\Pi$ and $B$ (section \emph{Knobs}, \emph{Money flows}) are metrics; each experiment chooses their roles. If $\psi$ or
-$d$ is in $x_M$ and $B$ is neither an objective nor a constraint, spending has no cost in $F$: a subsidy or an
-incentive changes $F$ only through its effect on behaviour.
+$\Pi$ and $B$ (section \emph{Knobs}, \emph{Money flows}) are metrics; each experiment chooses their roles. If the
+domain of $\psi$ or of $d$ holds a non-zero value and $B$ is neither an objective nor a constraint, spending has
+no cost in $F$: a subsidy or an incentive changes $F$ only through its effect on behaviour.
 
 \subsection*{Diagnostics}
 
-The same scheme, with the parts kept: one value per part instead of $A_{\mathrm{out}}$ (per hour, per link,
+A metric with the role \emph{diagnostic} may keep its parts: one value per part instead of $A_{\mathrm{out}}$ (per hour, per link,
 per area, per group). Examples: delay per link (which streets), per hour (when), per district; emissions per
 mode; PT boardings per hour.
 

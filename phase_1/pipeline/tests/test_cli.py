@@ -156,6 +156,12 @@ def test_settings_shows_the_cache_default(settings_file, host, capsys):
     assert "local_cache_dir: default" in capsys.readouterr().out
 
 
+def test_settings_prints_no_path(settings_file, host, capsys):
+    assert cli(settings_file, host, "settings") == 0
+    out = capsys.readouterr().out
+    assert "jar_path: default" in out and "switzerland.jar" not in out
+
+
 def test_experiment_without_results_folder_stops_with_a_clear_message(settings_file, host, capsys):
     assert cli(settings_file, host, "experiment", str(EXAMPLES / "experiment.yaml")) == 1
     assert "results_store_dir" in capsys.readouterr().err

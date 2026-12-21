@@ -134,7 +134,7 @@ class RunBuilder:
                context: BuildContext, overwrite: bool) -> None:
         if self.host.exists(root):
             if not overwrite:
-                raise BuildError(f"run folder {root} exists already; use overwrite to replace its files")
+                raise BuildError(f"run folder {root} exists already; use overwrite to move it aside and build a new one")
             # keep the old folder (nothing is deleted) so that old and new files never mix
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             prev, n = f"{root}.prev-{stamp}", 0
