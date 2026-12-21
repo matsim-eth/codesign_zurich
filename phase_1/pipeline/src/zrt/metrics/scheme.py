@@ -1,6 +1,7 @@
 """The scheme of scoping.tex, Metrics: filter, time bins, parts, aggregators, comparison, sense."""
 from __future__ import annotations
 
+import logging
 import math
 
 import numpy as np
@@ -8,6 +9,8 @@ import pandas as pd
 
 from ..data import MetricDefinition
 from .aggregators import aggregate
+
+log = logging.getLogger(__name__)
 
 
 def _check_columns(defn: MetricDefinition, df: pd.DataFrame, label: str) -> None:
@@ -18,6 +21,8 @@ def _check_columns(defn: MetricDefinition, df: pd.DataFrame, label: str) -> None
         needed.append(defn.partition_key)
     if defn.weights is not None:
         needed.append(defn.weights)
+    if defn.outer_weights not in (None, "count"):
+        needed.append(defn.outer_weights)
     absent = [c for c in dict.fromkeys(needed) if c not in df.columns]
     if absent:
         raise ValueError(f"metric '{defn.name}': the {label} elements lack the columns {absent}")
@@ -59,11 +64,16 @@ def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
         groups = [df]
     else:
         groups = [g for _, g in df.groupby(defn.partition_key, sort=True)]
-    parts = []
+    parts, part_w = [], []
     for g in groups:
         w = g[defn.weights].to_numpy(dtype=float) if defn.weights else None
         parts.append(aggregate(defn.inner_aggregator, g["value"].to_numpy(dtype=float), w))
-    return aggregate(defn.outer_aggregator, np.array(parts, dtype=float), None)
+        if defn.outer_weights == "count":
+            part_w.append(float(len(g)))
+        elif defn.outer_weights is not None:
+            part_w.append(float(g[defn.outer_weights].astype(float).sum()))
+    outer_w = np.array(part_w, dtype=float) if defn.outer_weights is not None else None
+    return aggregate(defn.outer_aggregator, np.array(parts, dtype=float), outer_w)
 
 
 def evaluate_metric(
@@ -72,7 +82,15 @@ def evaluate_metric(
     reference: pd.DataFrame | None,
     sample_size: float,
 ) -> float:
-    """Return F_m for the elements of run r and, when needed, of the reference run r0."""
+    """Return F_m for the elements of run r and, when needed, of the reference run r0.
+
+    Rules:
+    - Empty parts: a part with no element is absent. This holds for the time bins too: a bin that no element
+      reaches is not created, so an outer `mean` over the bins averages over the non-empty bins only.
+    - Outer weights: see `MetricDefinition.outer_weights`.
+    - `element_difference` compares the elements present in both runs; elements found in one run only are
+      dropped, and a warning gives their numbers.
+    """
     _check_columns(defn, elements, "run")
     c = defn.comparison
     if c != "none":
@@ -91,6 +109,12 @@ def evaluate_metric(
     elif c == "element_difference":
         ref = reference[["element", "value"]].rename(columns={"value": "_value_ref"})
         merged = elements.merge(ref, on="element", how="inner")
+        matched = merged["element"].nunique()
+        lost_r = elements["element"].nunique() - matched
+        lost_0 = reference["element"].nunique() - matched
+        if lost_r or lost_0:
+            log.warning("metric %s: element_difference dropped %d elements of the run and %d of the reference "
+                        "run that found no match", defn.name, lost_r, lost_0)
         merged["value"] = merged["value"].astype(float) - merged["_value_ref"].astype(float)
         merged = merged.drop(columns="_value_ref")
         m = _m(defn, _prepare(defn, merged, sample_size))

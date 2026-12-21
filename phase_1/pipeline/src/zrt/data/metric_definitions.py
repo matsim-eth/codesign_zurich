@@ -64,6 +64,14 @@ class MetricFilter(Model):
 
 
 class MetricDefinition(Model):
+    """One metric.
+
+    `outer_weights` sets the weight of each part in the outer aggregator:
+    None: every part weighs 1; "count": a part weighs its number of elements (for example the size of a group);
+    any other string: the name of an element column, and a part weighs the sum of that column over its elements.
+    It needs a `partition_key`.
+    """
+
     name: str = Field(pattern=ID)
     provider: str
     quantity_params: dict[str, KnobValue] = {}
@@ -73,6 +81,7 @@ class MetricDefinition(Model):
     inner_aggregator: AggregatorSpec
     outer_aggregator: AggregatorSpec
     weights: str | None = None
+    outer_weights: str | None = None
     comparison: Literal["none", "difference", "ratio", "element_difference"] = "none"
     sense: Literal["minimise", "maximise"]
     role: Role
@@ -88,6 +97,11 @@ class MetricDefinition(Model):
             raise ValueError(f"metric '{self.name}' is not a constraint and has no bound")
         if self.partition_key == "time_bin" and self.time_bins is None:
             raise ValueError(f"metric '{self.name}': partition_key 'time_bin' needs time_bins")
+        if self.outer_weights is not None:
+            if not self.outer_weights.strip():
+                raise ValueError(f"metric '{self.name}': outer_weights is empty")
+            if self.partition_key is None:
+                raise ValueError(f"metric '{self.name}': outer_weights needs a partition_key")
         return self
 
 

@@ -10,6 +10,7 @@ import torch
 from botorch.acquisition import AcquisitionFunction
 from botorch.acquisition.logei import qLogNoisyExpectedImprovement
 from botorch.acquisition.multi_objective.logei import qLogNoisyExpectedHypervolumeImprovement
+from botorch.acquisition.multi_objective.objective import IdentityMCMultiOutputObjective
 from botorch.optim import optimize_acqf
 from botorch.sampling.normal import SobolQMCNormalSampler
 from botorch.utils.transforms import t_batch_mode_transform
@@ -154,6 +155,7 @@ class Analysis:
     outcomes: torch.Tensor       # (n_w, k): O_eps
     std: torch.Tensor            # (n_w, k)
     feasible: bool
+    g_worst: torch.Tensor | None = None   # (h,): the largest G mean over the estimated BR_eps, per constraint
 
 
 class Municipality(Player):
@@ -191,8 +193,9 @@ class Municipality(Player):
             std = post.variance.clamp_min(0.0).sqrt()
         f_mean, f_std = mean[:, :self.k], std[:, :self.k]
         w = worst_indices(f_mean)
-        feasible = True if self.h == 0 else bool((mean[:, self.k:] <= 0.0).all())
-        return Analysis(best=br, worst=w, outcomes=f_mean[w], std=f_std[w], feasible=feasible)
+        g_worst = mean[:, self.k:].max(dim=0).values if self.h > 0 else None
+        feasible = True if g_worst is None else bool((g_worst <= 0.0).all())
+        return Analysis(best=br, worst=w, outcomes=f_mean[w], std=f_std[w], feasible=feasible, g_worst=g_worst)
 
     def worst_outcomes(self, x_m: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, bool]:
         """(O_eps points, their std, feasible): every G mean <= 0 on the estimated BR_eps."""
@@ -204,21 +207,32 @@ class Municipality(Player):
         return self.worst_outcomes(x_m)[0].max(dim=0).values
 
     def propose(self, q: int, X_m_seen: torch.Tensor) -> torch.Tensor:
-        """q policies by qLogNEHVI on a GP of the nadirs of the policies seen; shape (q, dim_m)."""
+        """q policies by qLogNEHVI on a GP of the nadirs of the policies seen; shape (q, dim_m).
+
+        With constraints, a GP also models, per constraint, the largest G mean over the estimated BR_eps of each
+        policy seen; the acquisition keeps only the policies where these values are <= 0 (outcome constraints).
+        """
         dim_m = self.space_m.dim
         if dim_m == 0:
             return torch.zeros((q, 0), dtype=DTYPE)
         X = X_m_seen.to(DTYPE)
-        nad = torch.stack([self.nadir(x) for x in X])                  # (n, k), to be minimised
+        analyses = [self.analyse(x) for x in X]
+        nad = torch.stack([a.outcomes.max(dim=0).values for a in analyses])     # (n, k), to be minimised
         Y = -nad                                                       # BoTorch maximises
         top, low = nad.max(dim=0).values, nad.min(dim=0).values
         margin = 0.1 * (top - low)
         margin = torch.where(margin > 0, margin, torch.full_like(margin, 0.1))
         ref_point = (-top - margin).tolist()
+        kwargs = {}
+        if self.h > 0:
+            gw = torch.stack([a.g_worst for a in analyses])            # (n, h), feasible when <= 0
+            Y = torch.cat([Y, gw], dim=-1)
+            kwargs["objective"] = IdentityMCMultiOutputObjective(outcomes=list(range(self.k)))
+            kwargs["constraints"] = [(lambda Z, j=j: Z[..., self.k + j]) for j in range(self.h)]
         model = fit_model_list(X, Y)
         self._calls += 1
         acq = qLogNoisyExpectedHypervolumeImprovement(model, ref_point=ref_point, X_baseline=X,
-                                                      sampler=_sampler(self.seed + self._calls))
+                                                      sampler=_sampler(self.seed + self._calls), **kwargs)
         bounds = torch.stack([torch.zeros(dim_m, dtype=DTYPE), torch.ones(dim_m, dtype=DTYPE)])
         cand, _ = optimize_acqf(acq, bounds=bounds, q=q, num_restarts=self.num_restarts,
                                 raw_samples=self.raw_samples, sequential=q > 1)

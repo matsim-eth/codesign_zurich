@@ -41,6 +41,7 @@ class SearchDriver:
         self.evaluations: list[Evaluation] = []
         self._ready = False
         self._round = 0
+        self._note = ""
 
     # ----- bookkeeping -----
 
@@ -52,7 +53,10 @@ class SearchDriver:
     def _refit(self) -> None:
         done = self._completed()
         self._ready = False
+        self._note = ""
         if len(done) < _MIN_COMPLETED:
+            self._note = (f"no model could be fitted: {len(done)} runs completed with a profit and the full "
+                          f"objective and constraint vectors, and at least {_MIN_COMPLETED} are needed")
             return
         X_m = torch.stack([self.space_m.encode(e.profile.municipality) for e in done])
         X_o = torch.stack([self.space_o.encode(e.profile.operator) for e in done])
@@ -64,6 +68,7 @@ class SearchDriver:
             self.municipality.update(X_m, X_o, F, G)
             self._ready = True
         except Exception as exc:  # a failed fit must not stop the search
+            self._note = f"no model could be fitted: the fit failed ({exc})"
             log.warning("model fit failed (%s); the next batch is space-filling", exc)
 
     def _seen_policies(self) -> torch.Tensor:
@@ -116,11 +121,27 @@ class SearchDriver:
 
     # ----- main loop -----
 
-    def run(self) -> SearchResult:
+    def run(self, prior: list[Evaluation] | None = None) -> SearchResult:
+        """Run the search. `prior` holds the evaluations of an earlier call (a resume).
+
+        They count in the budget, the completed ones feed the models and all of them are in the result. The
+        initial design is skipped when the prior evaluations hold at least as many completed runs as it has points.
+        """
         s = self.settings
         torch.manual_seed(s.seed)
-        used = 0
-        pairs = self._initial_pairs()
+        self.evaluations = list(prior or [])
+        used = len(self.evaluations)
+        initial = self._initial_pairs()
+        if self.evaluations:
+            self._refit()
+            log.info("search: resumed with %d evaluations (%d completed)", used, len(self._completed()))
+        remaining = s.budget_runs - used
+        if remaining <= 0:
+            pairs = []
+        elif len(self._completed()) >= len(initial) and self.evaluations:
+            pairs = self._next_pairs(remaining)
+        else:
+            pairs = initial[:remaining]
         while pairs:
             profiles = [Profile(municipality=self.space_m.decode(xm), operator=self.space_o.decode(xo))
                         for xm, xo in pairs]
@@ -156,10 +177,12 @@ class SearchDriver:
                 feasible.append(a.feasible)
         ok = [i for i, f in enumerate(feasible) if f]
         front = [ok[j] for j in front_indices([outcome_sets[i] for i in ok])]
+        method = {"name": "nested BO, shared profit GP", "acquisition_policies": "qLogNEHVI",
+                  "acquisition_responses": "qLogNEI", "epsilon": s.epsilon, "budget_runs": s.budget_runs}
+        if not policies:
+            method["note"] = self._note or "no policy estimate: no model could be fitted"
         return SearchResult(
             experiment=self.experiment, epsilon=s.epsilon,
             objective_names=list(self.objective_names), constraint_names=list(self.constraint_names),
-            evaluations=list(self.evaluations), policies=policies, front=front,
-            method={"name": "nested BO, shared profit GP", "acquisition_policies": "qLogNEHVI",
-                    "acquisition_responses": "qLogNEI", "epsilon": s.epsilon, "budget_runs": s.budget_runs},
+            evaluations=list(self.evaluations), policies=policies, front=front, method=method,
         )

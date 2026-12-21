@@ -63,6 +63,37 @@ def test_partition_by_column_with_weights():
     assert evaluate_metric(d, df, None, 1.0) == pytest.approx(2.5)
 
 
+def test_outer_weights_count_and_column():
+    df = table([1.0, 1.0, 1.0, 5.0], g=["a", "a", "a", "b"], w=[1.0, 1.0, 1.0, 9.0])
+    kw = dict(partition_key="g", inner_aggregator=agg("mean"), outer_aggregator=agg("mean"))
+    assert evaluate_metric(defn(**kw), df, None, 1.0) == pytest.approx(3.0)                       # (1 + 5) / 2
+    assert evaluate_metric(defn(outer_weights="count", **kw), df, None, 1.0) == pytest.approx(2.0)  # (3 + 5) / 4
+    assert evaluate_metric(defn(outer_weights="w", **kw), df, None, 1.0) == pytest.approx(4.0)       # (3 * 1 + 9 * 5) / 12
+
+
+def test_outer_weights_validation_and_missing_column():
+    with pytest.raises(ValueError, match="partition_key"):
+        defn(outer_weights="count")
+    with pytest.raises(ValueError, match="empty"):
+        defn(partition_key="g", outer_weights=" ")
+    d = defn(partition_key="g", outer_weights="nope")
+    with pytest.raises(ValueError, match="nope"):
+        evaluate_metric(d, table([1.0], g=["a"]), None, 1.0)
+
+
+def test_element_difference_warns_about_unmatched_elements(caplog):
+    df = table([3.0, 4.0, 5.0])                        # e0, e1, e2
+    ref = pd.DataFrame({"element": ["e1", "e2", "e9"], "value": [1.0, 1.0, 7.0]})
+    with caplog.at_level("WARNING", logger="zrt.metrics.scheme"):
+        v = evaluate_metric(defn(comparison="element_difference"), df, ref, 1.0)
+    assert v == pytest.approx(3.5)                     # the differences 4 - 1 and 5 - 1
+    assert "dropped 1 elements of the run and 1 of the reference" in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="zrt.metrics.scheme"):
+        evaluate_metric(defn(comparison="element_difference"), df.iloc[1:], ref.iloc[:2], 1.0)
+    assert caplog.text == ""
+
+
 def test_disjoint_time_bins():
     df = table([1.0, 2.0, 3.0], time=[0, 60, 120])
     d = defn(time_bins={"width_s": 100}, partition_key="time_bin",
@@ -214,6 +245,15 @@ def test_extractor_missing_outputs(tmp_path):
     empty = make_outputs(tmp_path, "r2", None)
     rec = MetricExtractor(definitions(), lambda p: ToyQuantity()).extract(make_run(), empty, r)
     assert rec.missing["avg"] == ["q.csv"] and rec.values["avg"].value is None
+
+
+def test_extractor_sample_size_mismatch_of_reference(tmp_path):
+    r = make_outputs(tmp_path, "r", [1.0, 3.0], sample_size=0.5)
+    r0 = make_outputs(tmp_path, "r0", [1.0, 1.0], sample_size=0.25)
+    rec = MetricExtractor(definitions(), lambda p: ToyQuantity()).extract(make_run(), r, r0)
+    assert rec.values["avg"].value == pytest.approx(4.0)       # no comparison: unaffected
+    assert rec.values["gap"].value is None
+    assert rec.missing == {"gap": ["sample size of the reference run differs"]}
 
 
 def test_extractor_money_flows(tmp_path):

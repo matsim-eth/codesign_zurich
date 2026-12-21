@@ -258,3 +258,62 @@ def test_driver_budget_smaller_than_initial_design():
     result = SearchDriver(domains, settings, simulate, ["F1", "F2"], ["G1"], "toy",
                           num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW).run()
     assert len(log) == 4 and len(result.evaluations) == 4
+
+
+# ----- resume, constraints, note -----
+
+def _driver(simulate, budget=24, **kw):
+    settings = SearchSettings(epsilon=0.02, budget_runs=budget, initial_policies=3, initial_responses=2,
+                              batch_policies=2, batch_responses=2, seed=1)
+    return SearchDriver(toy_domains(), settings, simulate, ["F1", "F2"], ["G1"], "toy",
+                        num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128, **kw)
+
+
+def test_driver_resume_with_prior_evaluations():
+    log, simulate = toy_simulator()
+    first = _driver(simulate, budget=6).run()                  # the initial design: 3 policies x 2 responses
+    assert len(first.evaluations) == 6 and len(log) == 6
+    log2, simulate2 = toy_simulator()
+    result = _driver(simulate2, budget=9).run(prior=first.evaluations)
+    assert len(log2) == 3                                      # the 6 prior runs count in the budget
+    assert len(result.evaluations) == 9
+    assert result.evaluations[:6] == first.evaluations         # prior evaluations come first, unchanged
+    assert result.policies and result.front
+    # the initial design is covered by the prior runs: none of its points is simulated again
+    assert not any(p in log for p in log2)
+
+
+def test_driver_resume_budget_already_used():
+    log, simulate = toy_simulator()
+    first = _driver(simulate, budget=6).run()
+    log2, simulate2 = toy_simulator()
+    result = _driver(simulate2, budget=6).run(prior=first.evaluations)
+    assert log2 == [] and len(result.evaluations) == 6
+
+
+def test_result_note_when_no_model_can_be_fitted():
+    def failing(profiles):
+        return [Evaluation(run_id=f"x{i}", profile=p, status="failed") for i, p in enumerate(profiles)]
+
+    result = _driver(failing, budget=6).run()
+    assert result.policies == []
+    assert "no model could be fitted" in result.method["note"] and "0 runs completed" in result.method["note"]
+    ok = _driver(toy_simulator()[1], budget=8).run()
+    assert ok.policies and "note" not in ok.method
+
+
+def test_municipality_propose_avoids_infeasible_region():
+    """The toy constraint t <= 0.95 is replaced by t <= 0.4: proposals must stay near t <= 0.4."""
+    sm, so, Xm, Xo, profit, F, _ = training_data(40)
+    G = (Xm[:, 0] - 0.4).reshape(-1, 1)                        # G = t - 0.4, feasible when <= 0
+    op = make_operator(sm, so, Xm, Xo, profit)
+    mun = Municipality(sm, so, op, 2, 1, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=7)
+    mun.update(Xm, Xo, F, G)
+    seen = sm.sample(6, seed=11)
+    prop = mun.propose(2, seen)
+    assert prop.shape == (2, 2)
+    assert float(prop[:, 0].max()) < 0.55, prop
+    # without a constraint nothing changes in the call
+    mun0 = Municipality(sm, so, op, 2, 0, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=7)
+    mun0.update(Xm, Xo, F, None)
+    assert mun0.propose(1, seen).shape == (1, 2)

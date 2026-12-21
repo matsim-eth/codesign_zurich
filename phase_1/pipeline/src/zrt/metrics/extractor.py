@@ -40,6 +40,8 @@ class MetricExtractor:
                     absent.append("reference run")
                 else:
                     absent += [f"{n} (reference)" for n in reference.missing(needed)]
+                    if reference.sample_size != s:
+                        absent.append("sample size of the reference run differs")
             if absent:
                 log.warning("metric %s: missing outputs %s", defn.name, absent)
                 missing[defn.name] = absent
