@@ -104,7 +104,10 @@ merged.
   grep -E "^! |undefined|Overfull|Float too large" <name>.log
   ```
 
-  Render the diagram in `phase_1` with `java -jar <path of the PlantUML jar> -tsvg architecture.puml`.
+  Render a diagram in `phase_1` with `java -jar <path of the PlantUML jar> -tsvg <name>.puml`, with the variable
+  `GRAPHVIZ_DOT` set to Graphviz's `dot` program (`phase_1/requirements.md`). Then open the image and check it: no
+  text on an arrow, arrows in straight horizontal and vertical segments, no crossing arrows, each signature on one
+  row.
 
 ## 4. Fixing or changing an interface
 

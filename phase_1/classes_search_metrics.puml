@@ -1,0 +1,199 @@
+@startuml classes_search
+!include uml_style.iuml
+title Phase 1, level 2 (view 4 of 5): classes of zrt.search
+
+class ExperimentFlow << (X,#DDDDDD) >>
+
+package "zrt.search.driver" as PD {
+  class SearchDriver {
+    +domains: KnobDomains
+    +settings: SearchSettings
+    +simulator: Simulator
+    +objective_names: list[str]
+    +constraint_names: list[str]
+    +experiment: str
+    +space_m: StrategySpace
+    +space_o: StrategySpace
+    +operator: Operator
+    +municipality: Municipality
+    +evaluations: list[Evaluation]
+    +run(prior) : SearchResult
+  }
+  class Simulator << (T,#E0E0E0) >> {
+    Callable[[list[Profile]], list[Evaluation]]
+  }
+}
+
+package "zrt.search.players" as PP {
+  abstract class Player {
+    +name: str
+    +space: StrategySpace
+    +improve(profile, direction, t_max) : Strategy | None
+  }
+  class Operator {
+    +space_m: StrategySpace
+    +space_o: StrategySpace
+    +epsilon: float
+    +n_candidates: int
+    +seed: int
+    +num_restarts: int
+    +raw_samples: int
+    +model: SingleTaskGP
+    +update(X_m, X_o, profit) : None
+    +best_responses(x_m) : tuple[Tensor, Tensor, Tensor]
+    +propose(x_m, q) : Tensor
+    +improve(profile, direction, t_max) : Strategy | None
+  }
+  class Municipality {
+    +space_m: StrategySpace
+    +space_o: StrategySpace
+    +operator: Operator
+    +k: int
+    +h: int
+    +num_restarts: int
+    +raw_samples: int
+    +seed: int
+    +model: ModelListGP
+    +update(X_m, X_o, F, G) : None
+    +analyse(x_m) : Analysis
+    +worst_outcomes(x_m) : tuple[Tensor, Tensor, bool]
+    +nadir(x_m) : Tensor
+    +propose(q, X_m_seen) : Tensor
+    +improve(profile, direction, t_max) : Strategy | None
+  }
+  class Analysis << (D,#C7E3F0) >> {
+    +best: Tensor
+    +worst: list[int]
+    +outcomes: Tensor
+    +std: Tensor
+    +feasible: bool
+    +g_worst: Tensor | None
+  }
+}
+
+class "StrategySpace\n<size:11>zrt.search.space</size>" as StrategySpace {
+  +domains: list[KnobDomain]
+  +dim: int
+  +encode(strategy) : Tensor
+  +decode(x) : Strategy
+  +sample(n, seed) : Tensor
+}
+
+class "model functions\n<size:11>zrt.search.models</size>" as MF << (M,#FFF3B0) >> {
+  +fit_gp(X, Y) : SingleTaskGP
+  +fit_model_list(X, Y) : ModelListGP
+}
+
+class "set-order functions\n<size:11>zrt.search.setorder</size>" as SO << (M,#FFF3B0) >> {
+  +strictly_less(a, b) : bool
+  +worst_indices(points) : list[int]
+  +set_leq(A, B) : bool
+  +set_lt(A, B) : bool
+  +front_indices(sets) : list[int]
+}
+
+ExperimentFlow ..> SearchDriver
+SearchDriver -left-> Simulator
+SearchDriver -right-> StrategySpace
+SearchDriver --> Municipality
+Municipality --> Operator
+Municipality .up.> Analysis
+Municipality -left-|> Player
+Operator -left-|> Player
+Municipality .right.> SO
+Municipality .right.> MF
+Operator .down.> MF
+SearchDriver .right.> SO
+
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#C7E3F0> D </back> a dataclass
+<back:#A9DCDF> A </back> an abstract class
+<back:#FFF3B0> M </back> the functions of a module
+<back:#E0E0E0> T </back> a type alias
+<back:#DDDDDD> X </back> classes that another view draws
+<$sym_holds> holds (an attribute)
+<$sym_uses> creates, calls or reads
+<$sym_inherits> inherits
+endlegend
+@enduml
+
+@startuml classes_metrics
+!include uml_style.iuml
+skinparam nodesep 70
+title Phase 1, level 2 (view 5 of 5): classes of zrt.metrics and the owners' providers
+
+class ExperimentFlow << (X,#DDDDDD) >>
+class "MetricDefinitions, MetricDefinition,\nMetricRecord, MoneyFlows, RunFile" as XM << (X,#DDDDDD) >>
+
+class "MetricExtractor\n<size:11>zrt.metrics.extractor</size>" as ME {
+  +definitions: MetricDefinitions
+  +extract(run, outputs, reference) : MetricRecord
+}
+
+  class "RunOutputs\n<size:11>zrt.metrics.providers</size>" as RunOutputs {
+    +root: Path
+    +run_id: str
+    +sample_size: float
+    +path(name) : Path
+    +exists(name) : bool
+    +missing(names) : list[str]
+  }
+  interface "QuantityProvider\n<size:11>zrt.metrics.providers</size>" as QuantityProvider {
+    +needed_outputs: list[str]
+    +elements(outputs, params) : DataFrame
+  }
+  interface "MoneyFlowProvider\n<size:11>zrt.metrics.providers</size>" as MoneyFlowProvider {
+    +needed_outputs: list[str]
+    +amount(outputs, run, form, params) : float
+  }
+  class "provider functions\n<size:11>zrt.metrics.providers</size>" as PF << (M,#FFF3B0) >> {
+    +load_object(import_path) : object
+  }
+
+package "zrt.metrics.scheme and zrt.metrics.aggregators" as PA {
+  class "scheme functions" as SF << (M,#FFF3B0) >> {
+    +evaluate_metric(defn, elements, reference, sample_size) : float
+  }
+  class "aggregator functions" as AF << (M,#FFF3B0) >> {
+    +aggregate(spec, values, weights) : float
+  }
+}
+
+class "ModeShares\n<size:11>zrt.metrics.examples</size>" as MS {
+  +needed_outputs: list[str]
+  +elements(outputs, params) : DataFrame
+}
+
+class "Quantity providers\nIlia: social\nStef: congestion,\nemissions, PT" as OQ <<other>>
+class "Money-flow providers\nKimia: revenue,\noperating cost\nIlia: tax, subsidy,\nincentives" as OM <<other>>
+
+ExperimentFlow --> ME
+ME .up.> XM
+XM -[hidden]right- ExperimentFlow
+ME .right.> SF
+ME -left-> RunOutputs
+ME .down.> QuantityProvider
+ME .right.> MoneyFlowProvider
+ME ..> PF
+SF ..> AF
+QuantityProvider <|.. MS
+QuantityProvider <|.. OQ
+MoneyFlowProvider <|.. OM
+MS -[hidden]right- OQ
+OQ -[hidden]right- OM
+PF -[hidden]right- RunOutputs
+RunOutputs -[hidden]right- QuantityProvider
+QuantityProvider -[hidden]right- MoneyFlowProvider
+
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#B4A7E5> I </back> a Protocol
+<back:#FFF3B0> M </back> the functions of a module
+<back:#DDDDDD> X </back> classes that another view draws
+<$sym_fill,color=#EEEEEE> classes of several owners
+<$sym_holds> holds (an attribute)
+<$sym_uses> creates, calls or reads
+<$sym_offers> implements a Protocol
+endlegend
+@enduml
