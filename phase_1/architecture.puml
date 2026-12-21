@@ -1,119 +1,250 @@
 @startuml architecture
 !pragma layout smetana
-left to right direction
-title Phase 1: components, interfaces and owners
+title Phase 1, level 1 (view 1 of 3): the parts of the pipeline and their interfaces
+top to bottom direction
 
 hide stereotype
-skinparam nodesep 45
-skinparam ranksep 70
 skinparam shadowing false
-skinparam LegendBackgroundColor #FFFFFF
-skinparam defaultFontSize 12
-skinparam ArrowColor #555555
+skinparam defaultFontSize 11
+skinparam defaultFontName SansSerif
 skinparam ArrowThickness 1
-skinparam ComponentBorderColor #777777
-skinparam InterfaceBorderColor #777777
-skinparam PackageBorderColor #999999
-skinparam NoteBackgroundColor #FFFFFF
-skinparam NoteBorderColor #999999
+skinparam ArrowColor #444444
+skinparam ArrowFontSize 10
+skinparam nodesep 110
+skinparam ranksep 90
+skinparam PackageBorderColor #888888
+skinparam PackageBackgroundColor #FFFFFF
+skinparam ComponentBorderColor #666666
+skinparam InterfaceBorderColor #666666
+skinparam InterfaceBackgroundColor #FFFFFF
+skinparam ArtifactBorderColor #888888
+skinparam ArtifactBackgroundColor #FFFFFF
+skinparam LegendBackgroundColor #FFFFFF
 skinparam component {
   BackgroundColor<<Lorenzo>> #DCE6F2
   BackgroundColor<<Ilia>> #FCE4D6
   BackgroundColor<<Stef>> #E2EFDA
   BackgroundColor<<Kimia>> #EDE1F5
-  BackgroundColor<<Neutral>> #F2F2F2
 }
-skinparam interface {
+
+component "Command line\nzrt.cli" as c_cli <<Lorenzo>>
+component "Experiment flow\nzrt.flow" as c_flow <<Lorenzo>>
+component "Run builder\nzrt.builder" as c_rb <<Lorenzo>>
+component "Executor and orchestrator\nzrt.executor" as c_ex <<Lorenzo>>
+component "Metrics core\nzrt.metrics" as c_me <<Lorenzo>>
+component "Hosts\nzrt.hosts" as c_ho <<Lorenzo>>
+component "Search driver\nzrt.search" as c_sd <<Lorenzo>>
+component "Operator and Municipality\nzrt.search.players" as c_pl <<Lorenzo>>
+
+interface "RunBuilder.build(\nRunFile, KnobDomains)\n-> RunFolder" as I_build
+interface "RunExecutor.run(\nRunFolder)\n-> RunRecord" as I_exec
+interface "MetricExtractor.extract(\nRunFile, RunOutputs,\nRunOutputs)\n-> MetricRecord" as I_extr
+interface "SearchDriver.run(prior)\n-> SearchResult" as I_search
+interface "simulate(\nlist[Profile])\n-> list[Evaluation]" as I_sim
+interface "Player.improve(\nprofile, direction)\n-> Strategy" as I_player
+interface "Host.run, put, get,\nwrite_text, read_text" as I_host
+
+c_rb -- I_build
+I_build )-- c_flow
+c_ex -- I_exec
+I_exec )-- c_flow
+c_me -- I_extr
+I_extr )-- c_flow
+c_sd -- I_search
+I_search )-- c_flow
+c_flow -- I_sim
+I_sim )-- c_sd
+c_pl -- I_player
+I_player )-- c_sd
+c_ho -- I_host
+I_host )-- c_rb
+I_host )-- c_ex
+c_cli --> c_flow : experiment,\nplug-in import paths
+
+legend left
+  | Colour | Owner and parts |
+  | <back:#DCE6F2>  Lorenzo  </back> | All boxes: the whole package zrt |
+  | Ball and socket | An interface. The ball touches the box that offers it. The socket wraps the box that uses it. The label is the Python name. |
+  | Plain arrow | The command line starts the flow. It also calls the builder and the executor for the commands build, submit and run. |
+  | Plug-ins | The interfaces that the owners implement are in view 2. The data objects are in view 3. |
+endlegend
+@enduml
+
+@startuml architecture_plugins
+!pragma layout smetana
+title Phase 1, level 1 (view 2 of 3): the plug-ins of the owners and their interfaces
+left to right direction
+
+hide stereotype
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam defaultFontName SansSerif
+skinparam ArrowThickness 1
+skinparam ArrowColor #444444
+skinparam ArrowFontSize 10
+skinparam nodesep 40
+skinparam ranksep 80
+skinparam PackageBorderColor #888888
+skinparam PackageBackgroundColor #FFFFFF
+skinparam ComponentBorderColor #666666
+skinparam InterfaceBorderColor #666666
+skinparam InterfaceBackgroundColor #FFFFFF
+skinparam ArtifactBorderColor #888888
+skinparam ArtifactBackgroundColor #FFFFFF
+skinparam LegendBackgroundColor #FFFFFF
+skinparam component {
   BackgroundColor<<Lorenzo>> #DCE6F2
   BackgroundColor<<Ilia>> #FCE4D6
-  BackgroundColor<<Neutral>> #F2F2F2
-}
-skinparam rectangle {
-  BackgroundColor<<Neutral>> #F2F2F2
+  BackgroundColor<<Stef>> #E2EFDA
+  BackgroundColor<<Kimia>> #EDE1F5
 }
 
-component "Search driver" as sd <<Lorenzo>>
-component "Run builder" as rb <<Lorenzo>>
-component "Run executor (Euler)" as re <<Lorenzo>>
-component "Experiment register" as er <<Lorenzo>>
-component "Results viewer" as rv <<Lorenzo>>
-component "Report builder" as rp <<Ilia>>
-
-component "Model extensions" as mx <<Neutral>> {
-  component "Fare model" as fm <<Kimia>>
-  component "Fleet generation" as fg <<Kimia>>
-  component "Rebalancing" as rbl <<Kimia>>
-  component "Waiting- and ride-time prediction" as wr <<Stef>>
-  component "Service type" as st <<Stef>>
-  component "Robotaxi mode choice by group" as mc <<Stef>>
-  component "Service area (with Lorenzo)" as sa <<Ilia>>
-  component "Incentives to people" as inc <<Ilia>>
+package "Plug-ins of the owners (Python, loaded by import path)" as P_plug {
+  component "Appliers\nfare, fleet, rebalancing" as k_app <<Kimia>>
+  component "Money flows\nrevenue, operating cost" as k_mf <<Kimia>>
+  component "Appliers\nservice area, incentives" as i_app <<Ilia>>
+  component "Money flows\ntax, subsidy, incentives" as i_mf <<Ilia>>
+  component "Quantities\nsocial metrics" as i_qty <<Ilia>>
+  component "Report builder" as i_rep <<Ilia>>
+  component "Appliers\nservice type, mode choice,\nwaiting-time prediction" as s_app <<Stef>>
+  component "Quantities\ncongestion, emissions,\npublic transport" as s_qty <<Stef>>
 }
 
-component "Metric extraction" as me <<Neutral>> {
-  component "Metric extraction tool" as met <<Lorenzo>>
-  component "Money flows" as mf <<Neutral>>
-  component "Emissions" as em <<Stef>>
-  component "Social metrics" as so <<Ilia>>
-  component "Congestion and public-transport metrics" as cg <<Stef>>
+package "Pipeline: Python package zrt" as P_pipe {
+  component "Run builder\nzrt.builder" as c_rb <<Lorenzo>>
+  component "Metrics core\nzrt.metrics" as c_me <<Lorenzo>>
+  component "Experiment flow\nzrt.flow" as c_flow <<Lorenzo>>
 }
 
-interface "knob domains" as i_kd <<Lorenzo>>
-interface "scenario" as i_sc <<Lorenzo>>
-interface "run file" as i_rf <<Lorenzo>>
-interface "run folder" as i_fo <<Lorenzo>>
-interface "outputs of the run" as i_out <<Lorenzo>>
-interface "run record" as i_rr <<Lorenzo>>
-interface "metric definitions" as i_md <<Lorenzo>>
-interface "metric record" as i_mr <<Lorenzo>>
-interface "search result" as i_sr <<Lorenzo>>
-interface "experiment entry" as i_ee <<Lorenzo>>
-interface "report file" as i_rpf <<Ilia>>
-interface "final report" as i_fr <<Ilia>>
+artifact "Run folder\n(overrides, files)" as o_fo
+artifact "Metric record" as o_mr
+artifact "Results folder" as o_res
+artifact "Final report" as o_fr
 
-i_kd --> sd
-i_kd --> rb
-i_sc --> rb
-sd --> i_rf
-i_rf --> rb
-rb --> i_fo
-i_fo --> re
-mx ..> re : code version
-re --> i_out
-re --> i_rr
-i_out --> met
-i_rr --> met
-i_md --> met
-met --> i_mr
-i_mr --> sd
-sd --> i_sr
-i_sr --> er
-er --> i_ee
-i_ee --> rp
-i_rpf --> rp
-rp --> i_fr
-i_mr --> rv
-i_ee --> rv
+interface "Applier.apply(value,\ndraft, context)" as I_app
+interface "QuantityProvider.elements(\noutputs, params) -> DataFrame" as I_qty
+interface "MoneyFlowProvider.amount(outputs,\nrun, form, params) -> float" as I_mf
+interface "ReportBuilder.build(report_file,\nresults_dir) -> Path" as I_rep
 
-note left of i_sc
-  Realism (Stef): demand scaling, added demand,
-  comparison with San Francisco and Munich
-end note
+k_app -- I_app
+i_app -- I_app
+s_app -- I_app
+I_app )-- c_rb
+k_mf -- I_mf
+i_mf -- I_mf
+I_mf )-- c_me
+i_qty -- I_qty
+s_qty -- I_qty
+I_qty )-- c_me
+i_rep -- I_rep
+I_rep )-- c_flow
 
-note right of mf
-  Kimia: fare and operating cost C;
-  Ilia: tax T, subsidy S, incentives I;
-  tool: Lorenzo
-end note
+c_rb --> o_fo : overrides and files\nof each knob
+c_me --> o_mr : metric record
+o_res --> i_rep : reads
+i_rep --> o_fr : writes
 
-legend right
-  | <back:#DCE6F2>  Lorenzo  </back> | Run builder, Run executor, Search driver, Experiment register, Results viewer, Metric extraction tool; structure of every data object except the report file and the final report |
-  | <back:#FCE4D6>  Ilia  </back> | Report builder, report file, final report, Social metrics, Service area (shared with Lorenzo), Incentives to people |
-  | <back:#E2EFDA>  Stef  </back> | Waiting- and ride-time prediction, Service type, Robotaxi mode choice by group, Emissions, Congestion and public-transport metrics |
-  | <back:#EDE1F5>  Kimia  </back> | Fare model, Fleet generation (vehicle types, start points and depots), Rebalancing |
-  | <back:#F2F2F2>  Neutral  </back> | Model extensions and Metric extraction: containers with no single owner; Money flows: shared (see its note) |
-  | Saverio | No role for now |
-  | Pipeline | Lorenzo has the last word on the pipeline at interfaces; duties can be exchanged by agreement |
-  | Arrows | Solid: data. Dashed: code version |
-end legend
+legend left
+  | Colour | Owner and parts |
+  | <back:#DCE6F2>  Lorenzo  </back> | The pipeline boxes: they call the plug-ins and never contain a metric or a model value |
+  | <back:#FCE4D6>  Ilia  </back> | Appliers: service area, incentives. Money flows: tax, subsidy, incentives. Quantities: social metrics. Report builder |
+  | <back:#E2EFDA>  Stef  </back> | Appliers: service type, mode choice, waiting time. Quantities: congestion, emissions, public transport |
+  | <back:#EDE1F5>  Kimia  </back> | Appliers: fare, fleet, rebalancing. Money flows: revenue, operating cost |
+  | Ball and socket | An interface. The ball touches the box that offers it. The socket wraps the box that uses it. The label is the Python name. |
+endlegend
 @enduml
+
+@startuml architecture_data
+!pragma layout smetana
+title Phase 1, level 1 (view 3 of 3): the data objects between the parts
+left to right direction
+
+hide stereotype
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam defaultFontName SansSerif
+skinparam ArrowThickness 1
+skinparam ArrowColor #444444
+skinparam ArrowFontSize 10
+skinparam nodesep 40
+skinparam ranksep 80
+skinparam PackageBorderColor #888888
+skinparam PackageBackgroundColor #FFFFFF
+skinparam ComponentBorderColor #666666
+skinparam InterfaceBorderColor #666666
+skinparam InterfaceBackgroundColor #FFFFFF
+skinparam ArtifactBorderColor #888888
+skinparam ArtifactBackgroundColor #FFFFFF
+skinparam LegendBackgroundColor #FFFFFF
+skinparam component {
+  BackgroundColor<<Lorenzo>> #DCE6F2
+  BackgroundColor<<Ilia>> #FCE4D6
+  BackgroundColor<<Stef>> #E2EFDA
+  BackgroundColor<<Kimia>> #EDE1F5
+}
+
+package "Inputs" as P_in {
+  artifact "Experiment file" as a_exp
+  artifact "Knob domains" as a_kd
+  artifact "Metric definitions" as a_md
+  artifact "Personal settings\n(not in git)" as a_ps
+  artifact "Scenario\n(model store on GitLab)" as a_sc
+}
+
+package "Pipeline: Python package zrt" as P_pipe {
+  component "Command line\nzrt.cli" as c_cli <<Lorenzo>>
+  component "Experiment flow\nzrt.flow" as c_flow <<Lorenzo>>
+  component "Run builder\nzrt.builder" as c_rb <<Lorenzo>>
+  component "Executor and orchestrator\nzrt.executor" as c_ex <<Lorenzo>>
+  component "Metrics core\nzrt.metrics" as c_me <<Lorenzo>>
+  component "Hosts\nzrt.hosts" as c_ho <<Lorenzo>>
+  component "Search driver\nzrt.search" as c_sd <<Lorenzo>>
+  }
+
+package "Simulation: Java jar of eqasim and MATSim, on Euler" as P_sim {
+  component "Fare model\nFleet generation\nRebalancing" as s_k <<Kimia>>
+  component "Service area\nIncentives to people" as s_i <<Ilia>>
+  component "Waiting- and ride-time prediction\nService type\nMode choice by group" as s_s <<Stef>>
+}
+
+package "Outputs" as P_out {
+  artifact "Run folder\n(on Euler)" as o_fo
+  artifact "Run outputs\n(kept files)" as o_ou
+  artifact "Results folder\n(run records, metric records,\nsearch result)" as o_res
+  artifact "Results store\n(GitLab)" as o_st
+}
+
+component "Results viewer\n(not built yet)" as c_rv <<Lorenzo>>
+
+a_exp --> c_cli : experiment file
+c_cli --> c_flow : experiment
+a_kd --> c_flow : knob domains
+a_md --> c_flow : metric definitions
+a_ps --> c_ho : Euler user, folders
+a_sc --> c_rb : model tag, config
+c_rb --> o_fo : run folder
+o_fo --> c_ex : run folder
+c_ex --> s_k : job script
+c_ex --> s_i
+c_ex --> s_s
+s_k --> o_ou : fares, fleet,\nvehicle movements
+s_i --> o_ou : incentives, rides
+s_s --> o_ou : times, mode choice
+o_ou --> c_me : outputs copied\nby the flow
+c_me --> c_flow : metric record
+c_sd --> c_flow : search result
+c_flow --> o_res : run records,\nmetric records,\nsearch result
+o_res --> c_rv : reads
+o_res --> o_st : report experiments
+
+legend left
+  | Colour | Owner and parts |
+  | <back:#DCE6F2>  Lorenzo  </back> | All of zrt, results viewer, structure of every data object except the report file and the final report |
+  | <back:#FCE4D6>  Ilia  </back> | Service area (chosen with Lorenzo), incentives |
+  | <back:#E2EFDA>  Stef  </back> | Waiting-time prediction, service type, mode choice by group |
+  | <back:#EDE1F5>  Kimia  </back> | Fare, fleet, rebalancing |
+  | Plain arrow | A data object flows, as the label says |
+  | Other views | The interfaces are in view 1. The plug-ins and the report are in view 2. |
+endlegend
+@enduml
+

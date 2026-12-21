@@ -38,7 +38,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|---|
 | `phase_1/scoping.tex` and its PDF | The framework: the templates of the target, the knobs and the metrics | a template is agreed |
 | `phase_1/spec.tex` and its PDF | The vision, the components and the interfaces of the study; how to use Euler; the code base and the data available for the metrics; the implementation choices; the changelog; the experiment register | an interface or a component changes; an implementation choice is made; the code changes; an experiment is planned or run |
-| `phase_1/architecture.puml` and its SVG | The UML component diagram: the parts of the study, the data objects between them and their owners | a component, an interface or an owner changes |
+| `phase_1/architecture.puml` and its three SVG views | The UML component diagram: the parts of the study as abstract boxes, their interfaces, the data objects between them and their owners | a component, an interface or an owner changes |
+| `phase_1/classes_pipeline.puml`, `phase_1/classes_search_metrics.puml` and their SVGs | The UML class diagrams of the package `zrt`: its classes and the functions they expose | a public class or function of the package changes |
 | `phase_1/collaboration_protocol.md` | How the team works together: the marks of a Jira task, branches and pull requests, fixing or changing an interface, the confidential model, Euler and the runs | the way of working changes; Lorenzo approves |
 | `phase_1/requirements.md` | What each collaborator sets up and checks before the first task: accounts, software, the model, the two checks on Euler | a step, a command or a tool changes |
 | `phase_1/settings.template.yaml` | The keys of the personal settings, without values; each person's copy, `phase_1/settings.local.yaml`, is git-ignored | a personal setting is added or removed |
