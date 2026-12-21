@@ -111,7 +111,17 @@ def test_ssh_write_text(rec):
     SshHost("u").write_text("/home/u/a b/f.txt", "text")
     args, kw = rec.calls[0]
     assert args[-1] == "mkdir -p '/home/u/a b' && cat > '/home/u/a b/f.txt'"
-    assert kw["input"] == "text"
+    assert kw["input"] == b"text"
+
+
+def test_ssh_write_text_sends_unix_bytes(rec):
+    text = "#!/bin/bash\n#SBATCH --job-name=x\necho ö\n"
+    SshHost("u").write_text("/home/u/job.sh", text)
+    sent = rec.calls[0][1]["input"]
+    assert isinstance(sent, bytes)
+    assert sent == text.encode("utf-8")
+    assert b"\r" not in sent
+    assert rec.calls[0][1]["text"] is False
 
 
 def test_ssh_read_exists_mkdir(monkeypatch):

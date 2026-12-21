@@ -55,6 +55,14 @@ def _checked(command: str, result: CommandResult, check: bool) -> CommandResult:
     return result
 
 
+def _decode(data: bytes | str | None) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, str):
+        return data
+    return data.decode("utf-8", errors="replace")
+
+
 def _check_expandable(path: str) -> None:
     if not _EXPANDABLE.match(path):
         raise ValueError(f"path '{path}' has characters outside [A-Za-z0-9_./~$-] and cannot be expanded")
@@ -131,9 +139,11 @@ class SshHost:
         return env
 
     def _call(self, args: list[str], *, input: str | None = None, timeout: float | None = None) -> CommandResult:
-        done = subprocess.run(args, input=input, capture_output=True, text=True, timeout=timeout,
+        # Bytes in and out: text mode on Windows would turn every "\n" of the input into "\r\n".
+        data = None if input is None else input.encode("utf-8")
+        done = subprocess.run(args, input=data, capture_output=True, text=False, timeout=timeout,
                               env=self._env())
-        return CommandResult(done.returncode, done.stdout, done.stderr)
+        return CommandResult(done.returncode, _decode(done.stdout), _decode(done.stderr))
 
     def _ssh_args(self, command: str) -> list[str]:
         return ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}", self.target, command]
