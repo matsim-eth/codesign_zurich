@@ -18,6 +18,7 @@ class PersonalSettings(Model):
     runs_root: str | None = None
     scenario_dir: str | None = None
     results_store_dir: str | None = None
+    local_cache_dir: str = "~/.cache/zrt"        # raw outputs of the runs; never inside a git repository
     jar_path: str = "$HOME/codesign_zurich/switzerland/target/switzerland.jar"
 
     @classmethod

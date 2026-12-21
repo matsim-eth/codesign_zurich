@@ -1,5 +1,7 @@
 # Illustrative values: not a decision of the study.
 # A pilot: no search, one profile. It uses knob_domains.yaml and metric_definitions.yaml of this folder.
+# `zrt validate experiment` accepts it. The pre-flight check of `zrt experiment` stops it with "no applier for knob
+# ..." until the owners write the appliers of these knobs (README, section 4). Nothing else fails.
 experiment_id: example-pilot
 purpose: Example of an experiment file; one profile, run next to its reference run.
 scenario:

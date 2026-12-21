@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import yaml
 
 from zrt.builder import ApplierRegistry, RunBuilder
 from zrt.data import (Experiment, KnobDomains, MetricDefinitions, MetricRecord, Profile, RunFile, RunRecord,
                       SearchResult, Strategy, dump_yaml, from_yaml_text, load_yaml)
 from zrt.executor import Orchestrator, RunExecutor
-from zrt.flow import ExperimentFlow
+from zrt.flow import EvaluationFile, ExperimentFlow
 from zrt.hosts import CommandResult
 from zrt.metrics import MetricExtractor, RunOutputs
 
@@ -82,6 +83,7 @@ DOMAINS = {
     ],
 }
 SETTINGS = {"sample_size": 0.1, "iterations": 5, "seed": 1, "code_version": "abcdef1",
+            "outputs_to_keep": ["modestats.csv", "money.csv"],
             "resources": {"cpus": 8, "mem_per_cpu_mb": 2560, "java_heap_gb": 10}}
 
 
@@ -131,10 +133,13 @@ def make_host(tmp_path: Path, fail: set[str] = frozenset()) -> tuple[FakeHost, l
     return host, submitted
 
 
-def make_flow(tmp_path: Path, host: FakeHost, experiment_extra: dict, **kwargs) -> ExperimentFlow:
+def make_flow(tmp_path: Path, host: FakeHost, experiment_extra: dict, *, metrics: dict = METRICS,
+              registry: ApplierRegistry | None = None, **kwargs) -> ExperimentFlow:
     folder = tmp_path / "exp"
     dump_yaml(KnobDomains.model_validate(DOMAINS), folder / "domains.yaml")
-    dump_yaml(MetricDefinitions.model_validate(METRICS), folder / "metrics.yaml")
+    dump_yaml(MetricDefinitions.model_validate(metrics), folder / "metrics.yaml")
+    kwargs.setdefault("results_dir", tmp_path / "results")
+    kwargs.setdefault("cache_dir", tmp_path / "cache")
     data = {
         "experiment_id": "toy", "purpose": "test",
         "scenario": {"model_tag": "model-v2", "config": "toy_config.xml"},
@@ -145,7 +150,7 @@ def make_flow(tmp_path: Path, host: FakeHost, experiment_extra: dict, **kwargs) 
     data.update(experiment_extra)
     experiment = Experiment.model_validate(data)
     settings = fake_settings()
-    registry = ApplierRegistry([Setter(k) for k in KNOBS])
+    registry = registry if registry is not None else ApplierRegistry([Setter(k) for k in KNOBS])
     executor = RunExecutor(settings, host, poll_seconds=0, sleep=lambda s: None)
     return ExperimentFlow(
         experiment, folder / "experiment.yaml", settings, host,
@@ -171,9 +176,9 @@ def test_pilot_runs_reference_and_profiles(tmp_path):
     assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
     res = flow.results_dir
     for run_id in submitted:
-        assert load_yaml(res / "run_records" / f"{run_id}.yaml", RunRecord).status == "completed"
-    assert not (res / "metric_records" / "toy-ref.yaml").exists()
-    rec = load_yaml(res / "metric_records" / "toy-r0000.yaml", MetricRecord)
+        assert load_yaml(res / "runs" / run_id / "run_record.yaml", RunRecord).status == "completed"
+    assert not (res / "runs" / "toy-ref" / "metric_record.yaml").exists()
+    rec = load_yaml(res / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord)
     assert rec.reference_run == "toy-ref"
     assert rec.values["car_share"].value == pytest.approx(toy_car(0.2, 0.3, 4.0))
     assert rec.money_flows is not None
@@ -216,17 +221,19 @@ def test_failed_run_and_unbuildable_profile(tmp_path):
     evs = flow.simulate([profile(0.2, 0.3, 4.0, 5), profile(0.3, 0.3, 4.0, 5), bad])
     assert [e.status for e in evs] == ["completed", "failed", "failed"]
     assert evs[1].objectives == [] and evs[2].objectives == []
-    msg = load_yaml(flow.results_dir / "run_records" / "toy-r0002.yaml", RunRecord).message
+    msg = load_yaml(flow.results_dir / "runs" / "toy-r0002" / "run_record.yaml", RunRecord).message
     assert "tax_rates" in msg
 
 
-def test_reference_record_is_reused(tmp_path):
+def test_reference_record_is_reused_and_run_ids_continue(tmp_path):
     host, submitted = make_host(tmp_path)
     flow = make_flow(tmp_path, host, {})
     flow.simulate([profile(0.2, 0.3, 4.0, 5)])
     flow2 = make_flow(tmp_path, host, {})
-    flow2.simulate([profile(0.3, 0.3, 4.0, 5)])
+    evs = flow2.simulate([profile(0.3, 0.3, 4.0, 5)])
     assert submitted.count("toy-ref") == 1
+    assert [e.run_id for e in evs] == ["toy-r0001"]          # an id is never used twice
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
 
 
 def test_reference_failure_stops(tmp_path):
@@ -269,3 +276,201 @@ def test_toy_search_budget_12(tmp_path):
     assert len(result.evaluations) == 12
     assert result.objective_names == ["car_share", "pt_share"]
     assert load_yaml(flow.results_dir / "search_result.yaml", SearchResult).experiment == "toy"
+
+
+# -- constraints ---------------------------------------------------------------------------------------
+
+def test_constraint_holds_value_minus_bound(tmp_path):
+    metrics = dict(METRICS)
+    metrics["metrics"] = METRICS["metrics"] + [
+        {"name": "car_cap", "provider": "toy:share", "quantity_params": {"mode": "car"},
+         "inner_aggregator": {"name": "sum"}, "outer_aggregator": {"name": "sum"},
+         "sense": "minimise", "role": "constraint", "bound": 0.1}]
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {}, metrics=metrics)
+    ev = flow.simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    car = toy_car(0.2, 0.3, 4.0)
+    assert ev.constraints == pytest.approx([car - 0.1])
+    assert ev.constraints[0] < 0                               # the constraint holds: G <= 0
+    bad = flow.simulate([profile(0.9, 0.9, 4.0, 5)])[0]
+    assert bad.constraints[0] == pytest.approx(toy_car(0.9, 0.9, 4.0) - 0.1) and bad.constraints[0] > 0
+
+
+# -- checkpoint and resume -----------------------------------------------------------------------------
+
+def test_evaluations_are_written_after_each_batch(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    first = load_yaml(flow.evaluations_path, EvaluationFile)
+    assert [e.run_id for e in first.evaluations] == ["toy-r0000"]
+    flow.simulate([profile(0.3, 0.3, 4.0, 5), profile(0.4, 0.3, 4.0, 5)])
+    assert len(load_yaml(flow.evaluations_path, EvaluationFile).evaluations) == 3
+
+
+def test_pilot_resume_skips_completed_profiles(tmp_path):
+    fail = {"toy-r0001"}
+    host, submitted = make_host(tmp_path, fail=fail)
+    profiles = [profile(0.2, 0.3, 4.0, 5), profile(0.5, 0.1, 6.0, 7)]
+    extra = {"profiles": [p.model_dump() for p in profiles]}
+    flow = make_flow(tmp_path, host, extra)
+    flow.run()
+    assert flow.failed == ["toy-r0001"]
+    fail.clear()
+    flow2 = make_flow(tmp_path, host, extra)
+    flow2.run()
+    assert flow2.failed == []
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001", "toy-r0002"]     # only the failed profile runs again
+    evs = load_yaml(flow2.evaluations_path, EvaluationFile).evaluations
+    assert [e.status for e in evs] == ["completed", "failed", "completed"]
+    flow3 = make_flow(tmp_path, host, extra)
+    flow3.run()
+    assert len(submitted) == 4                                                  # nothing is left to run
+
+
+def test_reference_is_reused_only_when_completed_with_its_outputs(tmp_path):
+    fail = {"toy-ref"}
+    host, submitted = make_host(tmp_path, fail=fail)
+    with pytest.raises(RuntimeError, match="did not complete"):
+        make_flow(tmp_path, host, {}).run()
+    fail.clear()
+    make_flow(tmp_path, host, {}).run()
+    assert submitted == ["toy-ref", "toy-ref"]            # the failed record is not reused
+    make_flow(tmp_path, host, {}).run()
+    assert submitted == ["toy-ref", "toy-ref"]            # the completed record is reused
+    import shutil
+    shutil.rmtree(tmp_path / "outputs" / "toy-ref", ignore_errors=True)
+    make_flow(tmp_path, host, {}).run()
+    assert submitted == ["toy-ref", "toy-ref", "toy-ref"]  # its outputs are gone: it runs again
+
+
+def test_build_exception_gives_a_failed_evaluation(tmp_path):
+    from zrt.hosts import HostError
+
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    real = flow.builder.build
+
+    def build(run, *a, **kw):
+        if run.run_id == "toy-r0001":
+            raise HostError("ssh failed")
+        return real(run, *a, **kw)
+
+    flow.builder.build = build
+    evs = flow.simulate([profile(0.2, 0.3, 4.0, 5), profile(0.3, 0.3, 4.0, 5), profile(0.4, 0.3, 4.0, 5)])
+    assert [e.status for e in evs] == ["completed", "failed", "completed"]
+    assert "ssh failed" in load_yaml(flow.results_dir / "runs" / "toy-r0001" / "run_record.yaml", RunRecord).message
+
+
+def test_search_resume_passes_the_prior_evaluations(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    pytest.importorskip("botorch")
+    import zrt.search.driver as driver_module
+
+    seen = {}
+
+    class FakeDriver:
+        def __init__(self, domains, settings, simulator, objectives, constraints, experiment):
+            self.simulator = simulator
+
+        def run(self, prior=None):
+            seen["prior"] = prior
+            new = self.simulator([profile(0.2, 0.3, 4.0, 5)])
+            return SearchResult(experiment="toy", epsilon=0.02, objective_names=["car_share", "pt_share"],
+                                evaluations=(prior or []) + new, policies=[], front=[])
+
+    monkeypatch.setattr(driver_module, "SearchDriver", FakeDriver)
+    search = {"epsilon": 0.02, "budget_runs": 12}
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {"search": search}).run()
+    assert seen["prior"] is None
+    flow2 = make_flow(tmp_path, host, {"search": search})
+    flow2.run()
+    assert [e.run_id for e in seen["prior"]] == ["toy-r0000"]
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+
+
+# -- pre-flight ----------------------------------------------------------------------------------------
+
+def test_preflight_lists_every_problem_in_one_message(tmp_path):
+    metrics = {k: v for k, v in METRICS.items() if k != "money_flows"}
+    metrics["metrics"] = [m for m in METRICS["metrics"] if m["role"] != "objective"]
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"search": {"epsilon": 0.1, "budget_runs": 5},
+                                      "run_settings": {**SETTINGS, "outputs_to_keep": ["other.csv"]}},
+                     metrics=metrics, registry=ApplierRegistry([Setter("tax_rates")]))
+    with pytest.raises(ValueError) as info:
+        flow.run()
+    msg = str(info.value)
+    assert "no applier for knob 'fare'" in msg and "no applier for knob 'fleet_size'" in msg
+    assert "no applier for knob 'tax_rates'" not in msg
+    assert "at least one metric with the role objective" in msg and "money_flows" in msg
+    assert submitted == []                                     # nothing ran
+
+
+def test_preflight_names_the_uncovered_output(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, "outputs_to_keep": ["modestats.csv"]}})
+    problems = flow.preflight()
+    assert len(problems) == 2 and all("money.csv" in p for p in problems)      # revenue and cost providers
+    covered = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, "outputs_to_keep": ["*.csv"]}})
+    assert covered.preflight() == []                           # fnmatch patterns count
+
+
+def test_example_experiment_fails_the_preflight_only_for_missing_appliers(tmp_path):
+    path = Path(__file__).resolve().parents[1] / "examples" / "experiment.yaml"
+    flow = ExperimentFlow(load_yaml(path, Experiment), path, fake_settings(), FakeHost(),
+                          results_dir=tmp_path / "r", cache_dir=tmp_path / "c")
+    problems = flow.preflight()
+    assert problems and all(p.startswith("no applier for knob") for p in problems)
+    names = {p.split("'")[1] for p in problems}
+    assert {"tax_rates", "fare", "fleet_size"} <= names
+
+
+# -- results folder, cache, entry ----------------------------------------------------------------------
+
+def test_default_results_dir_comes_from_the_settings(tmp_path):
+    path = tmp_path / "experiment.yaml"
+    experiment = Experiment.model_validate({
+        "experiment_id": "toy", "purpose": "t", "scenario": {"model_tag": "m"}, "reference_scenario": {"model_tag": "m"},
+        "knob_domains": "d.yaml", "metric_definitions": "m.yaml", "run_settings": SETTINGS})
+    flow = ExperimentFlow(experiment, path, fake_settings(results_store_dir=str(tmp_path / "store")), FakeHost())
+    assert flow.results_dir == tmp_path / "store" / "experiments" / "toy"
+    with pytest.raises(ValueError, match="results_store_dir"):
+        ExperimentFlow(experiment, path, fake_settings(), FakeHost())
+
+
+def test_outputs_cache_is_outside_the_repository(tmp_path):
+    from zrt.builder import RunFolder
+
+    host, _ = make_host(tmp_path)
+    host.files["/home/u/zrt_runs/toy/toy-r0000/outputs/modestats.csv"] = "iteration;car\n0;0.5\n"
+    flow = make_flow(tmp_path, host, {})
+    folder = RunFolder(root="/home/u/zrt_runs/toy/toy-r0000", experiment="toy", run_id="toy-r0000")
+    record = RunRecord(run_id="toy-r0000", status="completed", code_version="abcdef1")
+    out = ExperimentFlow._default_outputs(flow, folder, record)
+    assert out.root == tmp_path / "cache" / "outputs" / "toy" / "toy-r0000"
+    assert (out.root / "modestats.csv").read_text() == "iteration;car\n0;0.5\n"
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    bad = make_flow(tmp_path, host, {}, cache_dir=tmp_path / "repo" / "cache")
+    with pytest.raises(ValueError, match="inside a git repository"):
+        ExperimentFlow._default_outputs(bad, folder, record)
+
+
+def test_experiment_entry_is_written_at_start_and_end(tmp_path):
+    states = []
+
+    class Report:
+        def build(self, report_file, results_dir):
+            states.append(yaml.safe_load((results_dir / "experiment_entry.yaml").read_text(encoding="utf-8")))
+            return report_file
+
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]},
+                     report_builder=Report(), report_file=tmp_path / "report.yaml")
+    flow.run()
+    assert states[0]["status"] == "running" and states[0]["experiment_id"] == "toy"
+    final = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
+    assert final["status"] == "done" and final["runs"] == ["toy-r0000", "toy-ref"]
+    assert final["purpose"] == "test" and final["run_settings"]["sample_size"] == 0.1
+    assert final["epsilon"] is None and final["files"]["knob_domains"] == "domains.yaml"

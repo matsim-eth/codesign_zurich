@@ -19,8 +19,9 @@ from .report import load_report_builder
 
 KINDS = {"run": RunFile, "domains": KnobDomains, "metrics": MetricDefinitions, "experiment": Experiment}
 SETTING_KEYS = ("euler_user", "ssh_auth_sock", "euler_share", "runs_root", "scenario_dir", "results_store_dir",
-                "jar_path")
+                "local_cache_dir", "jar_path")
 SHOWN_VALUES = ("euler_share", "jar_path")      # the other values are personal and are never printed
+DEFAULTS = ("local_cache_dir",)                 # shown as "default" when the value is the default one
 
 HostFactory = Callable[[str, PersonalSettings], Host]
 
@@ -52,6 +53,8 @@ def cmd_settings(args: argparse.Namespace, settings: PersonalSettings, factory: 
         value = getattr(settings, key)
         if key in SHOWN_VALUES:
             _say(f"{key}: {value}")
+        elif key in DEFAULTS and value == type(settings).model_fields[key].default:
+            _say(f"{key}: default")
         else:
             _say(f"{key}: {'set' if value is not None else 'not set'}")
     return 0
@@ -86,9 +89,16 @@ def cmd_build(args: argparse.Namespace, settings: PersonalSettings, factory: Hos
     return 0
 
 
-def _folder_of(host: Host, root: str) -> RunFolder:
+def _folder_of(host: Host, root: str, settings: PersonalSettings) -> RunFolder:
+    """The run folder at `root`; it must be `<runs_root>/<experiment>/<run_id>`, as the builder makes it."""
+    settings.require("runs_root")
     root = host.expand(root).rstrip("/")
     run = from_yaml_text(host.read_text(f"{root}/run_file.yaml"), RunFile)
+    runs_root = host.expand(settings.runs_root).rstrip("/")  # type: ignore[arg-type]
+    expected = f"{runs_root}/{run.experiment}/{run.run_id}"
+    if root != expected:
+        raise ValueError(f"the run folder {root} is not {expected}: a run folder lies at "
+                         f"<runs_root>/<experiment>/<run_id>; build it again with 'zrt build'")
     return RunFolder(root=root, experiment=run.experiment, run_id=run.run_id)
 
 
@@ -100,7 +110,7 @@ def _say_record(record) -> int:
 def cmd_submit(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
     host = factory(args.host, settings)
     executor = RunExecutor(settings, host)
-    folder = _folder_of(host, args.run_folder)
+    folder = _folder_of(host, args.run_folder, settings)
     if args.wait:
         return _say_record(executor.run(folder))
     handle = executor.submit(folder)
@@ -123,11 +133,15 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     builder = RunBuilder(settings, host, _registry(args.applier))
     orchestrator = Orchestrator(RunExecutor(settings, host), max_parallel=experiment.max_parallel)
     flow = ExperimentFlow(experiment, path, settings, host, builder=builder, orchestrator=orchestrator,
-                          report_builder=report, report_file=Path(args.report_file) if args.report_file else None)
+                          report_builder=report, report_file=Path(args.report_file) if args.report_file else None,
+                          results_dir=Path(args.results_dir) if args.results_dir else None)
     result = flow.run()
     _say(f"experiment {experiment.experiment_id} done; results in {flow.results_dir}")
     if result is not None:
         _say(f"policies: {len(result.policies)}, in the front: {len(result.front)}")
+    if flow.failed:
+        _say(f"{len(flow.failed)} run(s) of the pilot failed: {', '.join(flow.failed)}")
+        return 1
     return 0
 
 
@@ -175,6 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("experiment_file")
     sp.add_argument("--report-builder", metavar="PACKAGE.MODULE:NAME", help="report builder to call at the end")
     sp.add_argument("--report-file", help="the report file given to the report builder")
+    sp.add_argument("--results-dir", help="the results folder (default: <results_store_dir>/experiments/<id>)")
     host_arg(sp)
     applier_arg(sp)
     return p

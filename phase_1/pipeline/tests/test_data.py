@@ -289,6 +289,19 @@ def test_settings_load_and_require(tmp_path):
         PersonalSettings.load(f)
 
 
+def test_settings_cache_dir_and_jar_path_and_template(tmp_path):
+    f = tmp_path / "settings.local.yaml"
+    f.write_text("local_cache_dir:\njar_path:\n", encoding="utf-8")
+    s = PersonalSettings.load(f)
+    assert s.local_cache_dir == "~/.cache/zrt" and s.jar_path.startswith("$HOME/")
+    f.write_text("local_cache_dir: /somewhere/cache\n", encoding="utf-8")
+    assert PersonalSettings.load(f).local_cache_dir == "/somewhere/cache"
+    template = Path(__file__).resolve().parents[2] / "settings.template.yaml"
+    keys = {line.split(":")[0] for line in template.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")}
+    assert keys == set(PersonalSettings.model_fields)
+
+
 def test_settings_load_default_path(tmp_path, monkeypatch):
     (tmp_path / "phase_1").mkdir()
     (tmp_path / "phase_1" / "settings.template.yaml").write_text("euler_user:\n", encoding="utf-8")

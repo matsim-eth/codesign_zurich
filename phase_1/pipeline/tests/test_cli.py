@@ -131,3 +131,64 @@ def test_make_host():
     assert isinstance(make_host("local", None), LocalHost)
     with pytest.raises(ValueError, match="unknown host"):
         make_host("moon", None)
+
+
+# -- examples, results folder, exit codes, run folder ---------------------------------------------------
+
+def test_every_example_file_validates(settings_file, host, capsys):
+    for kind, name in (("run", "run_file_robotaxi.yaml"), ("run", "run_file_reference.yaml"),
+                       ("domains", "knob_domains.yaml"), ("metrics", "metric_definitions.yaml"),
+                       ("experiment", "experiment.yaml")):
+        assert cli(settings_file, host, "validate", kind, str(EXAMPLES / name)) == 0, name
+    assert capsys.readouterr().out.count("OK") == 5
+
+
+def test_readme_build_examples_work_without_domains(settings_file, host, capsys):
+    host.files["/home/u/model/scenario/robotaxi_example/zurich_drt_config.xml"] = CONFIG
+    host.files["/home/u/model/scenario/zurich_config.xml"] = CONFIG
+    assert cli(settings_file, host, "build", str(EXAMPLES / "run_file_robotaxi.yaml")) == 0
+    assert cli(settings_file, host, "build", str(EXAMPLES / "run_file_reference.yaml")) == 0
+    assert "built /home/u/zrt_runs/example-pilot/example-r0001" in capsys.readouterr().out
+
+
+def test_settings_shows_the_cache_default(settings_file, host, capsys):
+    assert cli(settings_file, host, "settings") == 0
+    assert "local_cache_dir: default" in capsys.readouterr().out
+
+
+def test_experiment_without_results_folder_stops_with_a_clear_message(settings_file, host, capsys):
+    assert cli(settings_file, host, "experiment", str(EXAMPLES / "experiment.yaml")) == 1
+    assert "results_store_dir" in capsys.readouterr().err
+
+
+def test_experiment_exit_code_and_count_of_failed_runs(settings_file, host, tmp_path, monkeypatch, capsys):
+    import zrt.cli as cli_module
+
+    seen = {}
+
+    class FakeFlow:
+        failed = ["x-r0001", "x-r0003"]
+        results_dir = tmp_path
+
+        def __init__(self, *a, results_dir=None, **kw):
+            seen["results_dir"] = results_dir
+
+        def run(self):
+            return None
+
+    monkeypatch.setattr(cli_module, "ExperimentFlow", FakeFlow)
+    assert cli(settings_file, host, "experiment", str(EXAMPLES / "experiment.yaml"),
+               "--results-dir", str(tmp_path)) == 1
+    assert "2 run(s) of the pilot failed" in capsys.readouterr().out
+    assert seen["results_dir"] == tmp_path
+    FakeFlow.failed = []
+    assert cli(settings_file, host, "experiment", str(EXAMPLES / "experiment.yaml")) == 0
+
+
+def test_submit_refuses_a_folder_outside_runs_root(settings_file, host, tmp_path, capsys):
+    path = run_file_path(tmp_path)
+    assert cli(settings_file, host, "build", str(path)) == 0
+    for name in [n for n in host.files if n.startswith("/home/u/zrt_runs/exp1/r1/")]:
+        host.files[name.replace("/home/u/zrt_runs/exp1/r1", "/home/u/elsewhere/r1")] = host.files[name]
+    assert cli(settings_file, host, "submit", "/home/u/elsewhere/r1") == 1
+    assert "/home/u/zrt_runs/exp1/r1" in capsys.readouterr().err

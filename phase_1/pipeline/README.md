@@ -1,12 +1,12 @@
 # zrt: the pipeline of the Zurich robotaxi study (phase 1)
 
 `zrt` is a Python package. It takes an experiment from its files to its result. It builds the run folders of the
-simulation, submits the runs to Euler (the ETH cluster) with Slurm (its job scheduler), reads the outputs, computes
-the metrics, and searches for good policies. It also gives a command line, `zrt`. The package never contains a
-metric or a model value. The metric owners write small objects, and the package calls them.
+simulation. It sends the runs to Euler (the ETH cluster) with Slurm (the job scheduler of Euler). It reads the
+outputs, computes the metrics, and searches for good policies. It also gives a command line, `zrt`. The package
+never contains a metric or a model value. The metric owners write small objects, and the package calls them.
 
-Illustrative values in the examples are not decisions of the study. Run every command in this file from the folder
-`phase_1/pipeline` of the repository, unless it says otherwise.
+The values in the examples are made up. They are not decisions of the study. Run every command in this file from
+the folder `phase_1/pipeline` of the repository, unless the text says another place.
 
 ## The parts of the package
 
@@ -18,14 +18,17 @@ Illustrative values in the examples are not decisions of the study. Run every co
 | executor | `zrt.executor` | writes the Slurm job script, submits it, follows it, writes the run record; runs many jobs at once | Run executor |
 | metrics | `zrt.metrics` | calls the providers of the metric owners and applies the scheme of `scoping.tex` | Metric extraction |
 | search | `zrt.search` | the nested Bayesian search with BoTorch | Search driver |
-| flow | `zrt.flow`, `zrt.report` | drives one experiment: reference run, runs, metrics, search; calls the report builder | Experiment register, Report builder (the hook only) |
+| flow | `zrt.flow`, `zrt.report` | drives one experiment: checks, reference run, runs, metrics, search; calls the report builder | Experiment register, Report builder (the hook only) |
 | command line | `zrt.cli` | the command `zrt` | none (a tool of the pipeline) |
 
 ## 1. Set up
 
-### On a work computer (Git Bash)
+Every step below has three parts: the command, the place where you run it, and a check.
 
-Needs Python 3.10 or newer. Run in Git Bash, in the folder `phase_1/pipeline`:
+### 1.1 On a work computer (Git Bash)
+
+- Needs Python 3.10 or newer. Check: `python --version` prints 3.10 or higher.
+- Place: Git Bash, in the folder `phase_1/pipeline`.
 
 ```bash
 python -m venv .venv
@@ -33,31 +36,61 @@ source .venv/Scripts/activate
 pip install -e ".[search,dev]"
 ```
 
-On macOS or Linux, use `source .venv/bin/activate` as the second line.
+On macOS or Linux, use `source .venv/bin/activate` as the second line. Git ignores the folder `.venv`.
+
 Check: `zrt --help` prints the list of commands.
 
-The search needs PyTorch and BoTorch (the extra `search`). Without them, everything else works; only the search
+The search needs PyTorch and BoTorch (the extra `search`). Without them, everything else works. Only the search
 experiments need them.
 
-Next, make your personal settings, once, from the repository folder (`city_of_zurich`). Then fill in the keys
-(`phase_1/requirements.md`, sections 2 to 4):
+### 1.2 Your personal settings
+
+- Place: Git Bash, in the repository folder (`city_of_zurich`), once.
+- Then open `phase_1/settings.local.yaml` and fill in the keys. The file is never committed.
+  See `phase_1/requirements.md`, sections 2 to 4.
 
 ```bash
 cp phase_1/settings.template.yaml phase_1/settings.local.yaml
 ```
 
-Check, from `phase_1/pipeline`: `zrt settings` lists every key as `set` or `not set`. It never prints the values of
-your user name, your paths or your SSH socket.
+- On the computer that runs the experiment, set these keys:
+  - `euler_user`, `ssh_auth_sock`, `euler_share`: your access to Euler.
+  - `runs_root` and `scenario_dir`: folders **on Euler**, written as Euler sees them.
+  - `results_store_dir`: your clone of the private results store, **on the computer that runs the experiment**.
+    The results of an experiment go to `<results_store_dir>/experiments/<experiment_id>/`.
+  - `local_cache_dir` (optional): where the raw outputs of the runs are copied on this computer. The default is
+    `~/.cache/zrt`. The folder must not be inside a git repository: the raw outputs come from the confidential
+    model and must never be committed. `zrt experiment` refuses a folder inside a repository.
+  - `jar_path` (optional): the jar of the model, as a path on Euler. The clone of the repository on Euler may have
+    another name than `codesign_zurich`. Then set `jar_path` to match.
+- Check, from `phase_1/pipeline`: `zrt settings` lists each key as `set`, `not set` or `default`. It never prints
+  your user name, your paths or your SSH socket.
 
-### On Euler
+### 1.3 Check the connection to Euler
 
-Run in your own SSH session on Euler. The two `module load` commands are separate lines on purpose: a pipe or a
-combined line can lose the loaded modules (`phase_1/requirements.md`, *If a step fails*).
+- Place: Git Bash on your work computer. Your SSH agent must run and hold your key
+  (`phase_1/requirements.md`, section 4).
+- Step 1: `zrt settings`. Check: `euler_user` and `ssh_auth_sock` are `set`.
+- Step 2: run `hostname` on Euler through your SSH agent. Replace the two words in angle brackets with the values of
+  your settings file:
+
+```bash
+SSH_AUTH_SOCK=<your ssh_auth_sock> ssh -o BatchMode=yes <your euler_user>@euler.ethz.ch hostname
+```
+
+- Check: the command prints the name of an Euler login node and asks for no password. If it asks for a password or
+  prints an error, stop and fix the agent first (`phase_1/requirements.md`, *If a step fails*).
+
+### 1.4 On Euler
+
+Do this only when the flow itself runs on Euler (section 3.3). Place: your own SSH session on Euler. The two
+`module load` commands are separate lines on purpose. A pipe or a combined line can lose the loaded modules
+(`phase_1/requirements.md`, *If a step fails*).
 
 ```bash
 module load stack/2024-06 gcc/12.2.0
 module load python/3.11.6
-cd $HOME/codesign_zurich/phase_1/pipeline
+cd $HOME/codesign_zurich/phase_1/pipeline      # your clone may have another folder name
 python -m venv $HOME/zrt-venv
 source $HOME/zrt-venv/bin/activate
 pip install -e ".[search,dev]"
@@ -66,52 +99,144 @@ pip install -e ".[search,dev]"
 Check: `zrt --help` prints the list of commands. In every later login, run the two `module load` lines and the
 `source` line again.
 
+The flow reads your personal settings on Euler too, so make them there once. Place: the clone on Euler, in the
+repository folder:
+
+```bash
+cp phase_1/settings.template.yaml phase_1/settings.local.yaml
+```
+
+Fill in the keys. On Euler the paths are local paths: `runs_root`, `scenario_dir`, `jar_path` and
+`results_store_dir` (a clone of the results store on Euler) and `local_cache_dir` (outside every repository).
+`euler_user` and `ssh_auth_sock` are not needed, because you use `--host local` there. Check, from
+`phase_1/pipeline`: `zrt settings` lists the keys as `set`.
+
 ## 2. Run the tests
 
-The tests use a fake host and fake outputs. They need no Euler and no network. Run, in `phase_1/pipeline`:
+The tests use a fake host and fake outputs. They need no Euler and no network. The whole suite takes about two
+minutes. Place: `phase_1/pipeline`.
 
 ```bash
 python -m pytest -q
 ```
 
 Check: the last line says `passed`, with no failure. One file only: `python -m pytest -q tests/test_flow.py`.
-The search tests need PyTorch and BoTorch; without them, they are skipped.
+The search tests need PyTorch and BoTorch. Without them, they are skipped.
 
 ## 3. The commands
 
 Every command reads your personal settings. Give another file with `--settings FILE` before the command name.
-The option `--host` is `euler` (default) or `local`. Add `-v` before the command name to see progress messages.
-A command that fails prints `error: ...` and exits with code 1.
+The option `--host` is `euler` (default) or `local`. Write it after the command name. Add `-v` before the command
+name to see progress messages. A command that fails prints `error: ...` and exits with code 1.
 
 | Command | What it does | Example |
 |---|---|---|
 | `zrt settings` | shows which personal settings are set | `zrt settings` |
-| `zrt validate KIND FILE` | checks a file; KIND is `run`, `domains`, `metrics` or `experiment` | `zrt validate experiment examples/experiment.yaml` |
-| `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` checks the knob values; `--overwrite` replaces an old folder | `zrt build examples/run_file_robotaxi.yaml --domains examples/knob_domains.yaml` |
+| `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment` | `zrt validate experiment examples/experiment.yaml` |
+| `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` also checks the knob values against the domains; `--overwrite` replaces an old folder | `zrt build examples/run_file_robotaxi.yaml` |
 | `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
-| `zrt experiment EXPERIMENT_FILE` | runs the reference run, then the profiles (a pilot) or the search; writes the results next to the experiment file | `zrt experiment examples/experiment.yaml` |
+| `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
 
-Check for `zrt validate`: it prints `OK: <file> is a valid <kind> file`. For `build`: it prints `built <folder>`.
-For `run` and `submit --wait`: it prints `run <id>: completed`. The results of an experiment are in
-`results/<experiment_id>/`: `run_records/`, `metric_records/` and, for a search, `search_result.yaml`.
+- `zrt submit` needs a folder that `zrt build` made. Run `zrt build examples/run_file_robotaxi.yaml` first. The
+  folder must be `<runs_root>/<experiment>/<run id>`. Use your own `runs_root` in the example; `$HOME/zrt_runs` is
+  only an example. A folder at another place is refused.
+- Checks. `zrt validate` prints `OK: <file> is a valid <kind> file`. `zrt build` prints `built <folder>`. `zrt run`
+  and `zrt submit --wait` print `run <id>: completed`.
+- `zrt build`, `zrt run` and `zrt experiment` also take `--applier PACKAGE.MODULE:NAME`, once for each knob applier
+  (section 4). `zrt experiment` also takes `--report-builder PACKAGE.MODULE:NAME`, `--report-file FILE` and
+  `--results-dir FOLDER` (default: `<results_store_dir>/experiments/<experiment_id>`). Without a results folder, it
+  stops with a message.
+- `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
+  build them without `--domains`.
 
-`zrt build`, `zrt run` and `zrt experiment` also take `--applier PACKAGE.MODULE:NAME`, once for each knob applier
-(section 4). `zrt experiment` takes `--report-builder PACKAGE.MODULE:NAME` and `--report-file FILE`.
+### 3.1 What `zrt experiment` does
 
-A pilot runs the profiles listed in its file. A search experiment has a `search:` block (epsilon, budget of runs)
-and no profiles. The reference run is run once; its record in `results/<experiment_id>/run_records/` is reused in
-the next call.
+1. **Pre-flight check**, before any run. It stops with one message that lists every problem:
+   - a knob in a pilot profile (or a free knob of a search) has no applier. The message names the knob;
+   - an output that a metric provider needs is not matched by `outputs_to_keep` (patterns of `fnmatch`, for
+     example `*.csv`);
+   - a search has no objective metric, or no `money_flows` in the metric definitions (the profit would be
+     undefined);
+   - the cache folder is inside a git repository.
+2. **The reference run**, once. Its record is reused later only if its status is `completed` and its outputs exist.
+3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
+4. After each batch, it writes `evaluations.yaml` and the records of the runs. A constraint is stored as
+   `value - bound`: a value of 0 or less means that the constraint holds.
+5. At the start, it writes `experiment_entry.yaml` with the status `running`. At the end, it sets `done`.
+
+The results folder holds:
+
+| File | Content |
+|---|---|
+| `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far |
+| `evaluations.yaml` | every evaluation so far |
+| `search_result.yaml` | the result of a search |
+| `runs/<run id>/run_record.yaml` | the record of a run |
+| `runs/<run id>/metric_record.yaml` | the metrics of a completed run |
+
+The raw outputs of the runs are copied from Euler into `<local_cache_dir>/outputs/<experiment_id>/<run id>/`.
+They are never inside the repository.
+
+### 3.2 Stop and resume
+
+If the command stops (a crash, a closed laptop), run **the same command again**. The flow reads
+`evaluations.yaml`. A pilot skips the profiles that already completed. A search counts the earlier evaluations in
+its budget and uses them in its models. New runs get new identifiers: the numbers continue after the highest one
+in the results folder, and an identifier is never used twice. A profile that failed is run again under a new
+identifier. A run that cannot be built gives a failed run, not a crash.
+
+A pilot exits with code 1 when any of its runs failed. The last lines say how many.
+
+### 3.3 Run a long experiment
+
+A search takes many hours or days. Your terminal must not close. Two ways exist. **Neither is tested yet.** Try a
+small experiment first.
+
+- **On Euler, inside `tmux`, on a login node.** Place: your SSH session on Euler, after section 1.4.
+
+```bash
+tmux new -s zrt
+source $HOME/zrt-venv/bin/activate          # after the two module load lines
+zrt experiment my_experiment.yaml --host local
+```
+
+  Leave with `Ctrl-b` then `d`. Come back later with `tmux attach -t zrt`. Check: after you reattach, the
+  command still runs, and the results folder grows. BoTorch is heavy for a login node, so keep the search small
+  there.
+- **As a Slurm job** that runs `python -m zrt experiment ...`. Write a job script such as the one below, with the
+  time and memory that your search needs, and send it with `sbatch`. Check: `squeue -u $USER` shows the job, and
+  the results folder grows.
+
+```bash
+#!/bin/bash
+#SBATCH --time=24:00:00
+#SBATCH --cpus-per-task=4
+#SBATCH --mem-per-cpu=4000
+module load stack/2024-06 gcc/12.2.0
+module load python/3.11.6
+source $HOME/zrt-venv/bin/activate
+cd $HOME/codesign_zurich/phase_1/pipeline
+python -m zrt experiment my_experiment.yaml --host local
+```
+
+### 3.4 The example experiment
+
+`examples/experiment.yaml` passes `zrt validate experiment`. The pre-flight check of `zrt experiment` stops it with
+`no applier for knob ...` until the owners write the appliers of its knobs (section 4). Nothing else in it fails the
+check. This is expected.
 
 ## 4. Add your part without editing the core
 
 You add a file of your own. You never edit `flow.py`, `builder/` or `metrics/`. The core finds your object by its
 import path, written `package.module:Name`. A class is created without arguments. Your module must be importable:
-put it in the package folder `src/zrt/...` of your own branch, or anywhere on `PYTHONPATH`.
+put it in the package folder `src/zrt/...` of your own branch, or in a folder on `PYTHONPATH`.
+A file that names an import path is code: the core imports and runs it. Use only paths that you trust.
 
-### A knob applier (builder)
+### 4.1 A knob applier (builder)
 
 It turns one knob value into config overrides and extra files of the run folder. Its `name` is the knob it applies.
+The key `robotaxi.fleetSize` below is made up: use the real key of the model.
 
 ```python
 # my_appliers.py
@@ -135,11 +260,15 @@ builder = RunBuilder(settings, host, registry)
 A check across knobs (for example, the operator stays inside the service area) is a function
 `check(run) -> list[str]`, added with `registry.add_check(check)`. Each message names the knob.
 
-### A quantity provider (metrics)
+Check: build a run file that sets the knob, then read the overrides. Place: `phase_1/pipeline`, with
+`my_appliers.py` on `PYTHONPATH`. `zrt build` prints `built <folder>`, and the file `<folder>/overrides.yaml` on
+the host lists `robotaxi.fleetSize` with the source `fleet_size`.
+
+### 4.2 A quantity provider (metrics)
 
 It gives the elements of one quantity: a table with a column `element` (unique) and a column `value`, and
 optional columns `time` and attributes. Write its import path in the `provider` field of the metric in
-`metric_definitions.yaml`. `quantity_params` of the metric arrive as `params`.
+`metric_definitions.yaml`. The `quantity_params` of the metric arrive as `params`.
 
 ```python
 # my_metrics.py
@@ -164,9 +293,13 @@ metrics:
     role: objective
 ```
 
-The outputs a run keeps are the patterns in `outputs_to_keep` of the run settings: list your files there.
+The outputs a run keeps are the patterns in `outputs_to_keep` of the run settings. List your files there. The
+pre-flight check stops the experiment if a needed output is not listed.
 
-### A money-flow provider (metrics)
+Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_metrics:CarShare').needed_outputs)"`
+prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
+
+### 4.3 A money-flow provider (metrics)
 
 It gives the amount of one money flow (`tax`, `subsidy`, `incentives`, `revenue`, `operating_cost`) in the
 simulated run, before the division by the sample size. Revenue is the fares charged, with VAT.
@@ -189,7 +322,10 @@ money_flows:
   revenue: {provider: "my_money:FareRevenue"}
 ```
 
-### A report builder (report)
+Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_money:FareRevenue').needed_outputs)"`
+prints `['money.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
+
+### 4.4 A report builder (report)
 
 It reads the results folder of an experiment and writes the report. The flow only calls it.
 
@@ -206,10 +342,15 @@ class MyReport:
 
 Use it: `zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
 
+Check: `python -c "from zrt.report import load_report_builder; load_report_builder('my_report:MyReport'); print('OK')"`
+prints `OK`. After an experiment, the file `report.txt` is in the results folder.
+
 ## 5. Notes
 
 - Tests and examples hold only made-up values. No value of the confidential model goes into this folder.
-- On a host other than this computer, the flow copies the outputs of each run into
-  `results/<experiment_id>/outputs_cache/<run id>/` with `scp` before it extracts the metrics.
+- Results and raw outputs are written outside the repository: the results to the results store clone, the raw
+  outputs to `local_cache_dir`. The folders `.venv/`, `results/` and `outputs_cache/` of this folder are ignored by
+  git in any case.
 - A run whose metrics are missing counts as failed for the search. The metric record lists what was missing.
-- A rerun of an experiment builds its run folders again with `overwrite`, under the same run identifiers.
+- A rerun of an experiment does not overwrite earlier runs. It reuses the completed reference run and the
+  evaluations in the results folder (section 3.2).
