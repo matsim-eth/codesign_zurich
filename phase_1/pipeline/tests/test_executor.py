@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import posixpath
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import yaml
@@ -44,9 +44,9 @@ class SlurmFakeHost:
             return CommandResult(0, self.head + "\n", "")
         if "describe --tags --exact-match" in command:
             return CommandResult(0, self.tag + "\n", "")
-        if command.startswith("sacct") and self.sacct_errors:
+        if command.startswith("TZ=UTC sacct") and self.sacct_errors:
             raise self.sacct_errors.pop(0)
-        m_err = re.match(r"sacct -j (\d+)", command)
+        m_err = re.match(r"TZ=UTC sacct -j (\d+)", command)
         if m_err and self.job_errors.get(m_err.group(1)):
             raise self.job_errors[m_err.group(1)].pop(0)
         if command.startswith("sbatch --parsable "):
@@ -58,7 +58,7 @@ class SlurmFakeHost:
             self.next_id += 1
             self.jobs[job] = list(self.states.get(run_id, DEFAULT_STATES))
             return CommandResult(0, f"{job};cluster\n", "")
-        m = re.match(r"sacct -j (\d+) -X -n -P -o State,Start,End$", command)
+        m = re.match(r"TZ=UTC sacct -j (\d+) -X -n -P -o State,Start,End$", command)
         if m:
             seq = self.jobs[m.group(1)]
             state = seq.pop(0) if len(seq) > 1 else seq[0]
@@ -229,13 +229,32 @@ def test_script_rejects_bad_override_key_and_account():
 def test_parse_sacct():
     state, start, end = parse_sacct("COMPLETED|2026-12-21T10:00:00|2026-12-21T10:09:30\n")
     assert state == "COMPLETED"
-    assert start == datetime(2026, 12, 21, 10, 0, 0) and end == datetime(2026, 12, 21, 10, 9, 30)
+    assert start == datetime(2026, 12, 21, 10, 0, 0, tzinfo=timezone.utc)
+    assert end == datetime(2026, 12, 21, 10, 9, 30, tzinfo=timezone.utc)
+    assert start.utcoffset() == timedelta(0) and end.utcoffset() == timedelta(0)
+
+
+def test_parse_sacct_converts_an_aware_time_to_utc():
+    _, start, _ = parse_sacct("COMPLETED|2026-12-21T12:10:07+01:00|Unknown\n")
+    assert start == datetime(2026, 12, 21, 11, 10, 7, tzinfo=timezone.utc) and start.utcoffset() == timedelta(0)
+
+
+def test_run_record_times_keep_the_offset_in_yaml_and_old_records_load():
+    t = datetime(2026, 12, 21, 11, 10, 7, tzinfo=timezone.utc)
+    record = RunRecord(run_id="r", status="completed", code_version="abc1234", start_time=t, end_time=t)
+    text = to_yaml_text(record)
+    assert re.search(r"start_time: '?2026-12-21T11:10:07(Z|\+00:00)'?", text)
+    back = from_yaml_text(text, RunRecord)
+    assert back == record and back.start_time.utcoffset() == timedelta(0)
+    old = from_yaml_text("run_id: r\nstatus: completed\ncode_version: abc1234\nstart_time: 2026-12-21T12:10:07\n",
+                         RunRecord)
+    assert old.start_time == datetime(2026, 12, 21, 12, 10, 7) and old.start_time.tzinfo is None
 
 
 def test_parse_sacct_unknown_times_and_first_line_only():
     assert parse_sacct("PENDING|Unknown|Unknown\n") == ("PENDING", None, None)
     assert parse_sacct("RUNNING|2026-12-21T10:00:00|Unknown\nFAILED|x|y\n") == (
-        "RUNNING", datetime(2026, 12, 21, 10, 0, 0), None)
+        "RUNNING", datetime(2026, 12, 21, 10, 0, 0, tzinfo=timezone.utc), None)
     assert parse_sacct("CANCELLED by 123|None|None") == ("CANCELLED by 123", None, None)
 
 
@@ -305,7 +324,8 @@ def test_state_is_mapped_and_uses_login_shell():
     ex, _ = make_executor(host)
     handle = ex.submit(folder)
     assert [ex.state(handle) for _ in range(4)] == ["pending", "running", "completed", "completed"]
-    assert host.commands[-1] == ("sacct -j 1001 -X -n -P -o State,Start,End", True)
+    assert host.commands[-1] == ("TZ=UTC sacct -j 1001 -X -n -P -o State,Start,End", True)
+    assert host.commands[-1][0].startswith("TZ=UTC ")
 
 
 def test_wait_polls_until_the_end_and_finish_writes_completed_record():
@@ -319,8 +339,8 @@ def test_wait_polls_until_the_end_and_finish_writes_completed_record():
     assert record.outputs == "e1/e1-r0001/outputs"
     assert record.slurm_job_id == "1001"
     assert record.code_version == "abc1234" and record.model_version == "model-test"
-    assert record.start_time == datetime(2026, 12, 21, 10, 0, 0)
-    assert record.end_time == datetime(2026, 12, 21, 10, 9, 30)
+    assert record.start_time == datetime(2026, 12, 21, 10, 0, 0, tzinfo=timezone.utc)
+    assert record.end_time == datetime(2026, 12, 21, 10, 9, 30, tzinfo=timezone.utc)
     assert from_yaml_text(host.files[folder.record_file], RunRecord) == record
 
 

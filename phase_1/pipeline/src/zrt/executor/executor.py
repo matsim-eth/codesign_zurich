@@ -100,7 +100,9 @@ class RunExecutor:
         return JobHandle(run_id=folder.run_id, job_id=job_id, folder=folder)
 
     def _sacct(self, handle: JobHandle):
-        result = self.host.run(f"sacct -j {handle.job_id} -X -n -P -o State,Start,End", login_shell=True, check=False)
+        # TZ=UTC: sacct prints the cluster's local time without an offset; with it, the times are UTC
+        result = self.host.run(f"TZ=UTC sacct -j {handle.job_id} -X -n -P -o State,Start,End", login_shell=True,
+                               check=False)
         if result.returncode != 0:
             raise ExecutorError(f"sacct failed for job {handle.job_id}: {result.stderr.strip()}")
         return parse_sacct(result.stdout)

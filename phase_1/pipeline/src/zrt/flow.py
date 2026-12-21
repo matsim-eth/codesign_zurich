@@ -2,7 +2,10 @@
 
 Layout of the results folder (default `<results_store_dir>/experiments/<experiment_id>/`):
 
-    experiment_entry.yaml        the experiment's entry: id, purpose, settings, status, runs so far
+    experiment_entry.yaml        the experiment's entry: id, purpose, settings, status, runs so far, input copies
+    inputs/experiment.yaml       byte-for-byte copies of the experiment file, the knob domains and the metric
+    inputs/knob_domains.yaml     definitions, made before the first run
+    inputs/metric_definitions.yaml
     evaluations.yaml             every evaluation so far (the checkpoint of a resume)
     search_result.yaml           the result of a search
     runs/<run_id>/run_record.yaml
@@ -53,8 +56,11 @@ class ExperimentFlow:
                  extractor: MetricExtractor | None = None,
                  outputs_for: Callable[[RunFolder, RunRecord], RunOutputs] | None = None,
                  report_builder: ReportBuilder | None = None, report_file: Path | None = None,
-                 results_dir: Path | None = None, cache_dir: Path | None = None) -> None:
+                 results_dir: Path | None = None, cache_dir: Path | None = None,
+                 overwrite_inputs: bool = False) -> None:
         self.experiment = experiment
+        self.overwrite_inputs = overwrite_inputs
+        self._stored_inputs: dict[str, str] | None = None
         self.experiment_file = Path(experiment_file)
         self.settings = settings
         self.host = host
@@ -152,14 +158,46 @@ class ExperimentFlow:
         dump_yaml(EvaluationFile(experiment=self.experiment.experiment_id, evaluations=self.evaluations),
                   self.evaluations_path)
 
+    def _input_sources(self) -> dict[str, Path]:
+        """The three input files by their key, resolved as the flow resolves them to load them."""
+        folder = self.experiment_file.parent
+        return {"experiment": self.experiment_file, "knob_domains": folder / self.experiment.knob_domains,
+                "metric_definitions": folder / self.experiment.metric_definitions}
+
+    def _store_inputs(self) -> dict[str, str]:
+        """Copy the input files, byte for byte, to `<results_dir>/inputs/`; return their paths relative to it.
+
+        A copy that exists and differs from its source stops the experiment, unless `overwrite_inputs` is set:
+        then the copy is replaced.
+        """
+        if self._stored_inputs is not None:  # checked and copied at the first call only
+            return self._stored_inputs
+        sources = self._input_sources()
+        copies = {key: self.results_dir / "inputs" / f"{key}.yaml" for key in sources}
+        data = {key: path.read_bytes() for key, path in sources.items()}
+        if not self.overwrite_inputs:
+            for key, copy in copies.items():
+                if copy.is_file() and copy.read_bytes() != data[key]:
+                    raise ValueError(f"the inputs changed since the experiment started: {sources[key].name} differs "
+                                     f"from its stored copy {copy}. Restore the file, use a new experiment id, "
+                                     f"or pass --overwrite to replace the copies")
+        for key, copy in copies.items():
+            if not copy.is_file() or copy.read_bytes() != data[key]:
+                if copy.is_file():
+                    log.warning("the input %s differs from its stored copy and the copy is replaced; the "
+                                "evaluations already stored were computed with the old inputs", sources[key].name)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_bytes(data[key])
+        self._stored_inputs = {key: copy.relative_to(self.results_dir).as_posix() for key, copy in copies.items()}
+        return self._stored_inputs
+
     def _write_entry(self, status: str) -> None:
         exp = self.experiment
         runs = self.results_dir / "runs"
         entry = {
             "experiment_id": exp.experiment_id,
             "purpose": exp.purpose,
-            "files": {"experiment": self.experiment_file.name, "knob_domains": exp.knob_domains,
-                      "metric_definitions": exp.metric_definitions},
+            "files": self._store_inputs(),
             "run_settings": exp.run_settings.model_dump(mode="json"),
             "epsilon": exp.search.epsilon if exp.search is not None else None,
             "status": status,
@@ -271,6 +309,7 @@ class ExperimentFlow:
         """Build and run r0 once; reuse its record when it is completed and its outputs exist."""
         if self._ref_outputs is not None:
             return self._ref_outputs
+        self._store_inputs()  # the inputs are kept before the first run is submitted
         folder = self._folder(self.reference_id)
         path = self._record_path(self.reference_id)
         if path.is_file():

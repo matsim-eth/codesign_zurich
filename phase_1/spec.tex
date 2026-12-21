@@ -260,7 +260,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.executor.RunExecutor}. It writes the Slurm job
   script of the run folder, with the Java modules of subsection \emph{Euler facts} and the overrides. Before
   \texttt{sbatch}, it checks that the jar was built from the run's code version and that the scenario copy is at
-  the run's model tag. It follows the job with \texttt{sacct} and writes the run record. MATSim writes on
+  the run's model tag. It follows the job with \texttt{sacct} and writes the run record, with the start and the
+  end of the job in UTC. MATSim writes on
   Scratch, in a new folder for each job; the job copies the outputs to keep into the run folder.
   \texttt{zrt.executor.Orchestrator} runs many run folders with at most a given number of jobs at a time. Both
   call \texttt{sbatch} and \texttt{sacct} directly: the task is too simple for a library. They run on a work
@@ -348,7 +349,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Jira}: epic \emph{Pilot experiments}.
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the flow (\texttt{zrt.flow}) writes
   \path{experiment_entry.yaml} in the results folder of each experiment, with its status and its runs; this
-  section stays the register.
+  section stays the register. Before the first run, the flow copies the experiment file, the knob domains and
+  the metric definitions into the subfolder \path{inputs/}; a resume stops if one of them has changed.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -1101,6 +1103,7 @@ chooses the implementation and records it here.
 \tabstart{L{2.4cm}L{6.0cm}L{4.0cm}L{2.0cm}}{Date & Change & Files & Commit}
 \quadrow{12 Dec 2026}{Merge of the upstream commit \texttt{6e20d2348} (section \emph{Code base}); the conflict in \texttt{RunSimulation} is resolved with the supplier's \texttt{SimulationRunner}}{92 files, among them \path{ch_cmdp/RunSimulation.java} and \path{ch_cmdp/runtime/SimulationRunner.java}}{\texttt{07a29dec0}}
 \quadrow{21 Dec 2026}{The Python package \texttt{zrt} (section \emph{Architecture}): the data objects, the hosts, the run builder, the run executor and the orchestration, the core of the metric extraction, the search driver, the experiment flow and the command line; 282 tests}{\path{phase_1/pipeline/}}{\texttt{31727fca6} to \texttt{531da92b0}}
+\quadrow{21 Dec 2026}{The run records give the start and the end of a job in UTC; before the first run, the results folder of an experiment receives a copy of its three input files, and a resume stops if one of them has changed (sections \emph{Run executor} and \emph{Experiment register}); 290 tests}{\path{phase_1/pipeline/}}{\texttt{00f9a3aee}}
 \tabend
 
 \section{Experiments}
@@ -1110,6 +1113,8 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 \tabstart{L{2.0cm}L{2.9cm}L{3.2cm}L{1.9cm}L{2.1cm}L{1.5cm}}{Experiment & Purpose & Parameter values & Runs & Result & Status}
 {\raggedright Pilot: robotaxi example with the full population\par} & {\raggedright Check that the robotaxi works at full scale (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplier's robotaxi example, unchanged: 100 vehicles, 2 iterations; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13 Dec 2026: 28 min on 48 cores, peak memory 22 GiB\par} & {\raggedright Passes. Iteration 1: 3,361 rides; 3,039 requests rejected (47\,\%); wait 12.0 min on average, 27.7 min at the 95th percentile; 0.80 passenger km per vehicle km\par} & {\raggedright done\par} \\
 {\raggedright Pilot: reproduce the baseline on Euler\par} & {\raggedright Check that our build and Euler give the supplier's results (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config with the two settings of the stored run: network calibration of \texttt{agent} and \texttt{subpopulations}, iterations 0 to 40; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13--14 Dec 2026: 2~h~04~min on 48 cores, peak memory 29 GiB\par} & {\raggedright Passes. At iteration 40, each share differs from the stored run by 0.000 points. The files of mode shares, scores and travel distances equal those of the stored run (checksums), in all 41 iterations\par} & {\raggedright done\par} \\
+{\raggedright Test: one run of the package \texttt{zrt}\par} & {\raggedright Check that the package builds a run folder, submits the job and writes the run record (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, 2 iterations, seed 1; code \texttt{96250dfae}\par} & {\raggedright One run on the public share, 21 Dec 2026: 12 min on 48 cores\par} & {\raggedright Passes at the second submission. The first job script had Windows line ends, which \texttt{sbatch} refuses; commit \texttt{7271eb23f} fixes it\par} & {\raggedright done\par} \\
+{\raggedright Test: the whole flow of the package \texttt{zrt}\par} & {\raggedright Check that the package runs an experiment from its file to the metric records (section \emph{Acceptance of the pilots})\par} & {\raggedright The robotaxi example of \texttt{model-v2}, with the supplied config as reference run; no knob; 2 iterations, seed 1; two metrics: the sum of the shares of all modes in \path{modestats.csv}, and the change of the car share from the reference run; code \texttt{96250dfae}\par} & {\raggedright Two runs on the public share, 21 Dec 2026, on 48 cores: 11 min for the reference run, 24 min for the robotaxi run\par} & {\raggedright Passes. The shares sum to 1.000; after 2 iterations, the car share changes by $-0.36$ points. Two defects found: the run records gave local times without a time zone, and the results did not keep the input files; commit \texttt{00f9a3aee} fixes both\par} & {\raggedright done\par} \\
 \tabend
 
 \subsection{Acceptance of the pilots}
@@ -1126,6 +1131,8 @@ the noise pilot measures.
 \typerow{Robotaxi example with the full population}{the robotaxi works at full scale}{the run ends and records at least one ride}
 \typerow{Noise across random seeds}{how much the metrics vary by chance}{no rule: it measures the spread}
 \typerow{One knob at a time}{each knob acts on the metrics}{for each knob, some metric moves in the expected direction by more than twice its spread}
+\typerow{Test: one run of the package}{the package submits a run and records it}{the run record says completed, and the run folder holds the outputs to keep}
+\typerow{Test: the whole flow of the package}{the package runs an experiment from its file to the metric records}{both runs complete; the metric record of the robotaxi run holds both metrics; the shares of all modes sum to 1, up to rounding}
 \tabend
 
 Facts read on 11 Dec 2026: in its last 10 iterations, the stored run moved each share by at most 0.07 points.

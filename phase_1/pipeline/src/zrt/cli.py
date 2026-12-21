@@ -134,7 +134,8 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     orchestrator = Orchestrator(RunExecutor(settings, host), max_parallel=experiment.max_parallel)
     flow = ExperimentFlow(experiment, path, settings, host, builder=builder, orchestrator=orchestrator,
                           report_builder=report, report_file=Path(args.report_file) if args.report_file else None,
-                          results_dir=Path(args.results_dir) if args.results_dir else None)
+                          results_dir=Path(args.results_dir) if args.results_dir else None,
+                          overwrite_inputs=args.overwrite)
     result = flow.run()
     _say(f"experiment {experiment.experiment_id} done; results in {flow.results_dir}")
     if result is not None:
@@ -190,6 +191,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--report-builder", metavar="PACKAGE.MODULE:NAME", help="report builder to call at the end")
     sp.add_argument("--report-file", help="the report file given to the report builder")
     sp.add_argument("--results-dir", help="the results folder (default: <results_store_dir>/experiments/<id>)")
+    sp.add_argument("--overwrite", action="store_true",
+                    help="replace the stored copies of the input files when they differ from the current files")
     host_arg(sp)
     applier_arg(sp)
     return p
