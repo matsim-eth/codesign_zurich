@@ -1,0 +1,47 @@
+# Illustrative values: not a decision of the study.
+experiment: example-pilot
+knobs:
+  - knob: tax_rates
+    type: real
+    dimension: 2
+    lower: 0.0
+    upper: [0.5, 1.0]
+    unit: CHF per vehicle-km
+  - knob: subsidy_rates
+    type: real
+    dimension: 1
+    lower: 0.0
+    upper: 0.3
+    unit: CHF per vehicle-km
+  - knob: incentives
+    type: real
+    dimension: 2
+    lower: 0.0
+    upper: 2.0
+    unit: CHF per trip
+    form: flat_per_trip
+  - knob: service_area
+    type: zones
+    choices: [zone_a, zone_b, zone_c]
+    fixed_value: [zone_a, zone_b]
+  - knob: fleet_size
+    type: integer
+    lower: 0
+    upper: 500
+    unit: vehicles
+  - knob: start_points
+    type: placement
+    fixed_value:
+      rule: uniform_in_service_area
+      params: {}
+  - knob: vehicle_type
+    type: categorical
+    choices: [small_electric, large_electric]
+    fixed_value: small_electric
+  - knob: fare
+    type: real
+    dimension: 2
+    lower: [0.0, 0.0]
+    upper: [5.0, 3.0]
+    unit: CHF and CHF per km
+    form: base_plus_distance

@@ -1,0 +1,20 @@
+# Illustrative values: not a decision of the study.
+run_id: example-r0001
+experiment: example-pilot
+scenario:
+  model_tag: model-v2
+  config: robotaxi_example/zurich_drt_config.xml
+is_reference: false
+reference_run: example-ref
+settings:
+  sample_size: 0.01
+  iterations: 20
+  seed: 1
+  resources:
+    cpus: 48
+    mem_per_cpu_mb: 2560
+    java_heap_gb: 100
+    time: "04:00:00"
+  code_version: 96250dfae
+  outputs_to_keep:
+    - modestats.csv

@@ -1,0 +1,521 @@
+"""Tests of the data objects: validators, YAML round trips, error messages."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from zrt.data import (
+    AggregatorSpec,
+    Experiment,
+    KnobDomain,
+    KnobDomains,
+    MetricDefinition,
+    MetricDefinitions,
+    MetricRecord,
+    MetricValue,
+    MoneyFlows,
+    PersonalSettings,
+    Profile,
+    Resources,
+    RunFile,
+    RunRecord,
+    RunSettings,
+    ScenarioRef,
+    SearchResult,
+    Strategy,
+    TimeBins,
+    TimeWindow,
+    dump_yaml,
+    from_yaml_text,
+    knob_info,
+    load_yaml,
+    to_yaml_text,
+)
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+def settings(**kw) -> dict:
+    base = dict(sample_size=0.01, iterations=5, seed=1, code_version="96250dfae")
+    base.update(kw)
+    return base
+
+
+def run_dict(**kw) -> dict:
+    base = dict(
+        run_id="r1",
+        experiment="e1",
+        scenario={"model_tag": "model-v2"},
+        reference_run="r0",
+        settings=settings(),
+    )
+    base.update(kw)
+    return base
+
+
+def dom(**kw) -> KnobDomain:
+    base = dict(knob="fleet_size", type="integer", lower=0, upper=10)
+    base.update(kw)
+    return KnobDomain(**base)
+
+
+# ---------------------------------------------------------------- knobs
+
+
+def test_knob_info():
+    assert knob_info("fare").has_form
+    assert knob_info("fleet_size").owner == "operator"
+    with pytest.raises(KeyError, match="unknown knob 'nope'.*fleet_size"):
+        knob_info("nope")
+
+
+# ---------------------------------------------------------------- run file
+
+
+def test_run_file_ok():
+    run = RunFile(**run_dict())
+    assert run.settings.resources.cpus == 48
+
+
+def test_resources_heap_and_time():
+    with pytest.raises(ValidationError, match="java_heap_gb"):
+        Resources(cpus=1, mem_per_cpu_mb=1024, java_heap_gb=1)
+    Resources(cpus=1, mem_per_cpu_mb=2048, java_heap_gb=1)
+    assert Resources(time="1-12:00:00").time == "1-12:00:00"
+    with pytest.raises(ValidationError, match="HH:MM:SS"):
+        Resources(time="4h")
+    with pytest.raises(ValidationError):
+        Resources(cpus=0)
+    with pytest.raises(ValidationError):
+        Resources(mem_per_cpu_mb=100)
+
+
+@pytest.mark.parametrize("v", ["abc", "96250d", "g" * 8, "a" * 41, ""])
+def test_code_version_rejected(v):
+    with pytest.raises(ValidationError, match="code_version"):
+        RunSettings(**settings(code_version=v))
+
+
+@pytest.mark.parametrize("v", ["96250dfae", "A" * 40])
+def test_code_version_accepted(v):
+    RunSettings(**settings(code_version=v))
+
+
+@pytest.mark.parametrize("s", [0, -0.1, 1.5])
+def test_sample_size_rejected(s):
+    with pytest.raises(ValidationError):
+        RunSettings(**settings(sample_size=s))
+
+
+def test_sample_size_one_ok():
+    RunSettings(**settings(sample_size=1))
+
+
+def test_run_id_pattern():
+    with pytest.raises(ValidationError):
+        RunFile(**run_dict(run_id="-bad"))
+    with pytest.raises(ValidationError):
+        RunFile(**run_dict(run_id="a b"))
+
+
+def test_extra_keys_forbidden():
+    with pytest.raises(ValidationError):
+        RunFile(**run_dict(surprise=1))
+
+
+def test_reference_rules():
+    RunFile(**run_dict(is_reference=True, reference_run=None))
+    with pytest.raises(ValidationError, match="no reference_run"):
+        RunFile(**run_dict(is_reference=True))
+    with pytest.raises(ValidationError, match="no robotaxi.*fleet_size"):
+        RunFile(**run_dict(is_reference=True, reference_run=None, operator={"knobs": {"fleet_size": 3}}))
+    with pytest.raises(ValidationError, match="reference_run is required"):
+        RunFile(**run_dict(reference_run=None))
+
+
+def test_knob_owner_checks_name_the_knob():
+    with pytest.raises(ValidationError, match="knob 'fleet_size' in municipality.knobs has owner 'operator'"):
+        RunFile(**run_dict(municipality={"knobs": {"fleet_size": 3}}))
+    with pytest.raises(ValidationError, match="knob 'tax_rates' in operator.knobs"):
+        RunFile(**run_dict(operator={"knobs": {"tax_rates": [0.1]}}))
+    with pytest.raises(ValidationError, match="knob 'fare' in scenario.people_knobs"):
+        RunFile(**run_dict(scenario={"model_tag": "m", "people_knobs": {"fare": [1]}}))
+    with pytest.raises(ValidationError, match="knob 'bogus' in operator.knobs is unknown"):
+        RunFile(**run_dict(operator={"knobs": {"bogus": 1}}))
+    RunFile(**run_dict(scenario={"model_tag": "m", "people_knobs": {"utility_weights": [1.0]}}))
+
+
+def test_forms():
+    RunFile(**run_dict(operator={"knobs": {"fare": [1.0]}, "forms": {"fare": "flat"}}))
+    with pytest.raises(ValidationError, match="form given for knob 'fleet_size'"):
+        RunFile(**run_dict(operator={"knobs": {"fleet_size": 1}, "forms": {"fleet_size": "x"}}))
+    with pytest.raises(ValidationError, match="form given for knob 'fare'.*not set"):
+        RunFile(**run_dict(operator={"forms": {"fare": "flat"}}))
+
+
+# ---------------------------------------------------------------- knob domains
+
+
+def test_domain_validators():
+    dom()
+    with pytest.raises(ValidationError, match="knob 'zzz' is unknown"):
+        dom(knob="zzz")
+    with pytest.raises(ValidationError, match="knob 'fleet_size' has type 'real'"):
+        dom(type="real")
+    with pytest.raises(ValidationError, match="knob 'fleet_size' needs lower and upper"):
+        KnobDomain(knob="fleet_size", type="integer")
+    with pytest.raises(ValidationError, match="knob 'fleet_size' needs lower <= upper"):
+        dom(lower=5, upper=1)
+    with pytest.raises(ValidationError, match="needs choices"):
+        KnobDomain(knob="vehicle_type", type="categorical")
+    with pytest.raises(ValidationError, match="needs choices"):
+        KnobDomain(knob="service_area", type="zones", choices=[])
+    with pytest.raises(ValidationError, match="fixed_value 11 is outside"):
+        dom(fixed_value=11)
+    with pytest.raises(ValidationError, match="knob 'fleet_size' has no form"):
+        dom(form="f")
+    with pytest.raises(ValidationError, match="dimension"):
+        KnobDomain(knob="fare", type="real", dimension=2, lower=[0, 0, 0], upper=1)
+    with pytest.raises(ValidationError):
+        dom(dimension=0)
+    assert KnobDomain(knob="fare", type="real", lower=0, upper=1, form="f").owner == "operator"
+
+
+def test_contains_real_and_integer():
+    r = KnobDomain(knob="tax_rates", type="real", lower=0, upper=1)
+    assert r.contains(0) and r.contains(0.5) and r.contains(1.0)
+    assert not r.contains(-0.1) and not r.contains(1.1)
+    assert not r.contains(True) and not r.contains("a") and not r.contains([0.5])
+    v = KnobDomain(knob="tax_rates", type="real", dimension=2, lower=0, upper=[1, 2])
+    assert v.contains([0.5, 2]) and not v.contains([0.5, 2.1]) and not v.contains([0.5])
+    assert not v.contains(0.5) and not v.contains([0.5, "x"])
+    i = dom()
+    assert i.contains(0) and i.contains(10) and not i.contains(11) and not i.contains(2.5)
+    assert not i.contains(True) and not i.contains(2.0)
+
+
+def test_contains_categorical_zones_placement():
+    c = KnobDomain(knob="vehicle_type", type="categorical", choices=["a", "b"])
+    assert c.contains("a") and not c.contains("c") and not c.contains(["a"])
+    z = KnobDomain(knob="service_area", type="zones", choices=["z1", "z2"])
+    assert z.contains([]) and z.contains(["z1", "z2"])
+    assert not z.contains(["z1", "z1"]) and not z.contains(["z3"]) and not z.contains("z1")
+    p = KnobDomain(knob="start_points", type="placement")
+    assert p.contains({"rule": "grid"}) and p.contains({"rule": "grid", "params": {"n": 2}})
+    assert not p.contains({"params": {}}) and not p.contains({"rule": "g", "other": 1})
+    assert not p.contains("grid")
+
+
+def make_domains() -> KnobDomains:
+    return KnobDomains(
+        experiment="e1",
+        knobs=[
+            KnobDomain(knob="tax_rates", type="real", lower=0, upper=1),
+            KnobDomain(knob="incentives", type="real", lower=0, upper=2, form="flat"),
+            KnobDomain(knob="service_area", type="zones", choices=["z1", "z2"], fixed_value=["z1"]),
+            dom(),
+            KnobDomain(knob="utility_weights", type="real", lower=-1, upper=1),
+        ],
+    )
+
+
+def test_domains_unique_and_lookup():
+    with pytest.raises(ValidationError, match="knob 'fleet_size' appears more than once"):
+        KnobDomains(experiment="e", knobs=[dom(), dom()])
+    d = make_domains()
+    assert d.get("fleet_size") is not None and d.get("fare") is None
+    assert [k.knob for k in d.for_owner("municipality")] == ["tax_rates", "incentives", "service_area"]
+    assert [k.knob for k in d.free_knobs("municipality")] == ["tax_rates", "incentives"]
+    assert [k.knob for k in d.for_owner("people")] == ["utility_weights"]
+
+
+def test_check_strategy_ok():
+    d = make_domains()
+    s = Strategy(knobs={"tax_rates": 0.5, "incentives": 1.0, "service_area": ["z1"]}, forms={"incentives": "flat"})
+    assert d.check_strategy("municipality", s) == []
+    # a fixed knob may be omitted
+    s = Strategy(knobs={"tax_rates": 0.5, "incentives": 1.0}, forms={"incentives": "flat"})
+    assert d.check_strategy("municipality", s) == []
+    assert d.check_strategy("operator", Strategy(knobs={"fleet_size": 3})) == []
+
+
+def test_check_strategy_messages_name_the_knob():
+    d = make_domains()
+    msgs = d.check_strategy("municipality", Strategy(knobs={"tax_rates": 2.0, "service_area": ["z2"], "fare": 1}))
+    text = "\n".join(msgs)
+    assert "knob 'tax_rates': value 2.0 is outside the domain" in text
+    assert "knob 'incentives' is free but missing" in text
+    assert "knob 'service_area' is fixed to ['z1']" in text
+    assert "knob 'fare' is unknown to the domains" in text
+    assert all("knob '" in m for m in msgs)
+    msgs = d.check_strategy(
+        "municipality",
+        Strategy(knobs={"tax_rates": 0.1, "incentives": 1.0}, forms={"incentives": "other"}),
+    )
+    assert len(msgs) == 1 and "knob 'incentives'" in msgs[0] and "form" in msgs[0]
+    msgs = d.check_strategy("municipality", Strategy(knobs={"tax_rates": 0.1, "incentives": 1.0}))
+    assert len(msgs) == 1 and "knob 'incentives'" in msgs[0]
+    # a knob of another owner is unknown for this owner
+    assert any("'fleet_size'" in m for m in d.check_strategy("municipality", Strategy(knobs={"fleet_size": 1})))
+
+
+def test_check_people():
+    d = make_domains()
+    assert d.check_people({"utility_weights": 0.5}) == []
+    assert "knob 'utility_weights': value 5 is outside" in d.check_people({"utility_weights": 5})[0]
+    assert "knob 'utility_weights' is free but missing" in d.check_people({})[0]
+    assert "knob 'added_demand' is unknown" in d.check_people({"utility_weights": 0, "added_demand": "x"})[0]
+
+
+# ---------------------------------------------------------------- settings
+
+
+def test_settings_load_and_require(tmp_path):
+    f = tmp_path / "settings.local.yaml"
+    f.write_text("euler_user: u1\nssh_auth_sock:\neuler_share:\nruns_root: /r\n", encoding="utf-8")
+    s = PersonalSettings.load(f)
+    assert s.euler_user == "u1" and s.euler_share == "public" and s.ssh_auth_sock is None
+    s.require("euler_user", "runs_root")
+    with pytest.raises(ValueError, match="scenario_dir.*results_store_dir"):
+        s.require("runs_root", "scenario_dir", "results_store_dir")
+    with pytest.raises(FileNotFoundError, match="cp .*settings.template.yaml"):
+        PersonalSettings.load(tmp_path / "missing" / "settings.local.yaml")
+    f.write_text("", encoding="utf-8")
+    assert PersonalSettings.load(f).euler_user is None
+    f.write_text("unknown_key: 1\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        PersonalSettings.load(f)
+
+
+def test_settings_load_default_path(tmp_path, monkeypatch):
+    (tmp_path / "phase_1").mkdir()
+    (tmp_path / "phase_1" / "settings.template.yaml").write_text("euler_user:\n", encoding="utf-8")
+    (tmp_path / "phase_1" / "settings.local.yaml").write_text("euler_user: abc\n", encoding="utf-8")
+    sub = tmp_path / "phase_1" / "pipeline"
+    sub.mkdir()
+    monkeypatch.chdir(sub)
+    assert PersonalSettings.load().euler_user == "abc"
+
+
+# ---------------------------------------------------------------- records
+
+
+def test_run_record():
+    RunRecord(run_id="r", status="completed", code_version="abc1234")
+    with pytest.raises(ValidationError, match="message is required"):
+        RunRecord(run_id="r", status="failed", code_version="abc1234")
+    RunRecord(run_id="r", status="failed", code_version="abc1234", message="oom")
+    with pytest.raises(ValidationError):
+        RunRecord(run_id="r", status="pending", code_version="abc1234")
+
+
+def test_money_flows():
+    m = MoneyFlows.from_flows(T=1.0, S=0.5, I=0.25, R=10.0, C=4.0)
+    assert m.Pi == pytest.approx(5.5) and m.B == pytest.approx(0.25)
+    MoneyFlows(T=1, S=0.5, I=0.25, R=10, C=4, Pi=5.5, B=0.25)
+    with pytest.raises(ValidationError, match="Pi must equal"):
+        MoneyFlows(T=1, S=0.5, I=0.25, R=10, C=4, Pi=5.0, B=0.25)
+    with pytest.raises(ValidationError, match="B must equal"):
+        MoneyFlows(T=1, S=0.5, I=0.25, R=10, C=4, Pi=5.5, B=0.0)
+
+
+def test_metric_record_vector():
+    rec = MetricRecord(
+        run_id="r",
+        reference_run="r0",
+        definitions_version="v",
+        values={
+            "a": MetricValue(value=1.0, role="objective"),
+            "b": MetricValue(value=None, role="diagnostic"),
+        },
+    )
+    assert rec.vector(["b", "a"]) == [None, 1.0]
+    with pytest.raises(KeyError):
+        rec.vector(["c"])
+
+
+# ---------------------------------------------------------------- metric definitions
+
+
+def agg(name="sum", **params):
+    return AggregatorSpec(name=name, params=params)
+
+
+def test_aggregator_params():
+    agg("quantile", zeta=0.5)
+    agg("share_above", theta=3)
+    agg("power_mean", rho=0)
+    agg("kolm_pollak", alpha=-1)
+    agg("mean")
+    for name, params, msg in [
+        ("quantile", {}, "needs the parameter 'zeta'"),
+        ("quantile", {"zeta": 0}, "zeta in"),
+        ("quantile", {"zeta": 1}, "zeta in"),
+        ("share_above", {}, "'theta'"),
+        ("power_mean", {}, "'rho'"),
+        ("kolm_pollak", {}, "'alpha'"),
+        ("kolm_pollak", {"alpha": 0}, "alpha != 0"),
+        ("sum", {"zeta": 0.5}, "does not take"),
+        ("quantile", {"zeta": 0.5, "rho": 1}, "does not take"),
+    ]:
+        with pytest.raises(ValidationError, match=msg):
+            AggregatorSpec(name=name, params=params)
+    with pytest.raises(ValidationError):
+        AggregatorSpec(name="median")
+
+
+def test_time_bins_and_window():
+    TimeBins(width_s=3600)
+    TimeBins(width_s=3600, step_s=1800)
+    TimeBins(width_s=3600, step_s=3600)
+    with pytest.raises(ValidationError):
+        TimeBins(width_s=0)
+    with pytest.raises(ValidationError, match="step_s"):
+        TimeBins(width_s=3600, step_s=7200)
+    with pytest.raises(ValidationError, match="step_s"):
+        TimeBins(width_s=3600, step_s=0)
+    TimeWindow(start_s=0, end_s=1)
+    with pytest.raises(ValidationError, match="end_s"):
+        TimeWindow(start_s=1, end_s=1)
+
+
+def metric(**kw) -> dict:
+    base = dict(
+        name="m1",
+        provider="pkg.mod:Name",
+        inner_aggregator={"name": "sum"},
+        outer_aggregator={"name": "sum"},
+        sense="minimise",
+        role="objective",
+    )
+    base.update(kw)
+    return base
+
+
+def test_metric_definition_rules():
+    MetricDefinition(**metric())
+    MetricDefinition(**metric(role="constraint", bound=0.0))
+    with pytest.raises(ValidationError, match="metric 'm1' is a constraint and needs a bound"):
+        MetricDefinition(**metric(role="constraint"))
+    with pytest.raises(ValidationError, match="not a constraint"):
+        MetricDefinition(**metric(bound=1.0))
+    with pytest.raises(ValidationError, match="time_bins"):
+        MetricDefinition(**metric(partition_key="time_bin"))
+    MetricDefinition(**metric(partition_key="time_bin", time_bins={"width_s": 3600}))
+    MetricDefinition(**metric(partition_key="mode"))
+    with pytest.raises(ValidationError):
+        MetricDefinition(**metric(name="bad name"))
+    with pytest.raises(ValidationError):
+        MetricDefinition(**metric(comparison="sum"))
+
+
+def test_metric_definitions_collection():
+    defs = MetricDefinitions(
+        experiment="e",
+        version="1",
+        metrics=[
+            metric(name="a"),
+            metric(name="b", role="constraint", bound=1.0),
+            metric(name="c", role="diagnostic"),
+            metric(name="d"),
+        ],
+    )
+    assert [m.name for m in defs.objectives()] == ["a", "d"]
+    assert [m.name for m in defs.constraints()] == ["b"]
+    with pytest.raises(ValidationError, match="metric 'a' appears more than once"):
+        MetricDefinitions(experiment="e", version="1", metrics=[metric(name="a"), metric(name="a")])
+    MetricDefinitions(
+        experiment="e", version="1", metrics=[], money_flows={"vat_rate": 0.081, "tax": {"provider": "p:Q"}}
+    )
+    with pytest.raises(ValidationError):
+        MetricDefinitions(experiment="e", version="1", metrics=[], money_flows={"vat_rate": -1})
+
+
+# ---------------------------------------------------------------- search result, experiment
+
+
+def test_search_result_and_experiment():
+    prof = Profile(municipality=Strategy(knobs={"tax_rates": 0.1}), operator=Strategy(knobs={"fleet_size": 2}))
+    res = SearchResult(
+        experiment="e",
+        epsilon=0.0,
+        objective_names=["a"],
+        evaluations=[],
+        policies=[],
+        front=[],
+        method={"name": "x", "budget_runs": 3},
+    )
+    assert from_yaml_text(to_yaml_text(res), SearchResult) == res
+    with pytest.raises(ValidationError):
+        SearchResult(experiment="e", epsilon=-1, objective_names=[], evaluations=[], policies=[], front=[])
+    ref = ScenarioRef(model_tag="m")
+    exp = Experiment(
+        experiment_id="e1",
+        purpose="p",
+        scenario=ref,
+        reference_scenario=ref,
+        knob_domains="k.yaml",
+        metric_definitions="m.yaml",
+        run_settings=RunSettings(**settings()),
+        profiles=[prof],
+    )
+    assert exp.status == "planned" and exp.search is None and exp.max_parallel == 1
+    assert from_yaml_text(to_yaml_text(exp), Experiment) == exp
+    with pytest.raises(ValidationError):
+        Experiment(**{**exp.model_dump(), "max_parallel": 0})
+    with pytest.raises(ValidationError):
+        Experiment(**{**exp.model_dump(), "status": "paused"})
+
+
+# ---------------------------------------------------------------- YAML round trips of the examples
+
+
+@pytest.mark.parametrize(
+    "name, cls",
+    [
+        ("run_file_reference.yaml", RunFile),
+        ("run_file_robotaxi.yaml", RunFile),
+        ("knob_domains.yaml", KnobDomains),
+        ("metric_definitions.yaml", MetricDefinitions),
+    ],
+)
+def test_example_round_trip(name, cls, tmp_path):
+    first = load_yaml(EXAMPLES / name, cls)
+    out = tmp_path / "sub" / name
+    dump_yaml(first, out)
+    assert load_yaml(out, cls) == first
+    assert from_yaml_text(to_yaml_text(first), cls) == first
+    assert (EXAMPLES / name).read_text(encoding="utf-8").startswith(
+        "# Illustrative values: not a decision of the study."
+    )
+
+
+def test_examples_content():
+    ref = load_yaml(EXAMPLES / "run_file_reference.yaml", RunFile)
+    rob = load_yaml(EXAMPLES / "run_file_robotaxi.yaml", RunFile)
+    assert ref.is_reference and not rob.is_reference and rob.reference_run == ref.run_id
+    assert rob.scenario.config == "robotaxi_example/zurich_drt_config.xml"
+    assert ref.settings.code_version == "96250dfae" and ref.scenario.model_tag == "model-v2"
+    dom_ = load_yaml(EXAMPLES / "knob_domains.yaml", KnobDomains)
+    assert len(dom_.for_owner("municipality")) == 4 and len(dom_.for_owner("operator")) == 4
+    defs = load_yaml(EXAMPLES / "metric_definitions.yaml", MetricDefinitions)
+    assert defs.metrics[0].provider == "zrt.metrics.examples:ModeShares"
+    assert defs.metrics[0].role == "diagnostic"
+    # a strategy that follows the domains passes the check
+    s = Strategy(
+        knobs={"tax_rates": [0.1, 0.2], "subsidy_rates": 0.1, "incentives": [1.0, 1.0]},
+        forms={"incentives": "flat_per_trip"},
+    )
+    assert dom_.check_strategy("municipality", s) == []
+
+
+def test_dump_yaml_creates_parent_and_keeps_order(tmp_path):
+    run = RunFile(**run_dict())
+    p = tmp_path / "a" / "b" / "run.yaml"
+    dump_yaml(run, p)
+    assert p.read_text(encoding="utf-8").splitlines()[0] == "run_id: r1"
+    assert load_yaml(p, RunFile) == run
+    with pytest.raises(ValidationError):
+        from_yaml_text("run_id: x\n", RunFile)
