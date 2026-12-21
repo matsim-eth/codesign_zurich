@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -253,6 +254,11 @@ class ExperimentFlow:
         if not self._custom_outputs and not isinstance(self.host, LocalHost) and inside_git_repository(self.cache_dir):
             problems.append(f"the outputs cache folder {self.cache_dir} is inside a git repository; "
                             f"set local_cache_dir to a folder outside every repository")
+        cpus = exp.run_settings.resources.cpus
+        share = exp.run_settings.resources.share or self.settings.euler_share
+        if os.environ.get("SLURM_JOB_ID") and isinstance(self.host, LocalHost) and share == "public" and cpus > 47:
+            problems.append(f"a run asks for {cpus} cores, but on the public share one user's running jobs share 48 "
+                            f"cores and this flow job uses one: ask for at most 47")
         return problems
 
     def check(self) -> None:

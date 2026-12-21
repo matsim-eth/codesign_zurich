@@ -60,11 +60,11 @@ cp phase_1/settings.template.yaml phase_1/settings.local.yaml
     The results of an experiment go to `<results_store_dir>/experiments/<experiment_id>/`.
   - `local_cache_dir` (optional): where the raw outputs of the runs are copied on this computer. The default is
     `~/.cache/zrt`. The folder must not be inside a git repository: the raw outputs come from the confidential
-    model and must never be committed. `zrt experiment` refuses a folder inside a repository.
+    model and must never be committed. With `--host euler`, `zrt experiment` refuses a folder inside a repository.
   - `jar_path` (optional): the jar of the model, as a path on Euler. The clone of the repository on Euler may have
     another name than `codesign_zurich`. Then set `jar_path` to match.
-- Check, from `phase_1/pipeline`: `zrt settings` lists each key as `set`, `not set` or `default`. It never prints
-  your user name, your paths or your SSH socket.
+- Check, from `phase_1/pipeline`: `zrt settings` lists each key as `set`, `not set` or `default`; for
+  `euler_share` it prints the share itself. It never prints your user name, your paths or your SSH socket.
 
 ### 1.3 Check the connection to Euler
 
@@ -150,7 +150,7 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 |---|---|---|
 | `zrt settings` | shows which personal settings are set | `zrt settings` |
 | `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment` | `zrt validate experiment examples/experiment.yaml` |
-| `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` also checks the knob values against the domains; `--overwrite` replaces an old folder | `zrt build examples/run_file_robotaxi.yaml` |
+| `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` also checks the knob values against the domains; `--overwrite` moves an old folder to `<run id>.prev-<UTC time>` beside it and builds a new one | `zrt build examples/run_file_robotaxi.yaml` |
 | `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
@@ -173,12 +173,15 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 ### 3.1 What `zrt experiment` does
 
 1. **Pre-flight check**, before any run. It stops with one message that lists every problem:
-   - a knob in a pilot profile (or a free knob of a search) has no applier. The message names the knob;
+   - a knob in a pilot profile (or a free knob of a search) has no applier, or the run setting
+     `robotaxi_predictions` or `predicted_wait_limit_s` is set and no applier of that name is given. The message
+     names the knob or the setting;
    - an output that a metric provider needs is not matched by `outputs_to_keep` (patterns of `fnmatch`, for
      example `*.csv`);
    - a search has no objective metric, or no `money_flows` in the metric definitions (the profit would be
      undefined);
-   - the cache folder is inside a git repository.
+   - with `--host euler`, the cache folder is inside a git repository;
+   - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
 2. **The reference run**, once. Its record is reused later only if its status is `completed` and its outputs exist.
 3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
 4. After each batch, it writes `evaluations.yaml` and the records of the runs. A constraint is stored as
