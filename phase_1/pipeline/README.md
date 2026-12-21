@@ -83,33 +83,50 @@ SSH_AUTH_SOCK=<your ssh_auth_sock> ssh -o BatchMode=yes <your euler_user>@euler.
 
 ### 1.4 On Euler
 
-Do this only when the flow itself runs on Euler (section 3.3). Place: your own SSH session on Euler. The two
-`module load` commands are separate lines on purpose. A pipe or a combined line can lose the loaded modules
-(`phase_1/requirements.md`, *If a step fails*).
+Do this only when the flow itself runs on Euler (section 3.3). Place: your own SSH session on Euler.
+
+The package gets a clone of its own. The clone that built the jar must stay at the code version of the runs,
+because the run executor checks it before every job; the package may be newer. The commands below make a small
+clone that holds only the files directly in `phase_1` and the package (about 3 MB). They work with the git of Euler
+(2.34); keep the `init` line, because this version accepts `--cone` only there.
+
+```bash
+git clone --depth 1 --branch cmdp_codesign --filter=blob:none --sparse https://github.com/matsim-eth/codesign_zurich.git $HOME/zrt_code
+git -C $HOME/zrt_code sparse-checkout init --cone
+git -C $HOME/zrt_code sparse-checkout set phase_1/pipeline
+```
+
+Check: `ls $HOME/zrt_code/phase_1` lists `pipeline` and `settings.template.yaml`. Do not change the sparse checkout
+later: git then removes the ignored files of the folders that leave it, your settings file included.
+
+Then the Python environment. The two `module load` commands are separate lines on purpose. A pipe or a combined
+line can lose the loaded modules (`phase_1/requirements.md`, *If a step fails*). The first `pip` line installs the
+build of torch without GPU support; without it, pip installs the GPU build, several GB larger.
 
 ```bash
 module load stack/2024-06 gcc/12.2.0
 module load python/3.11.6
-cd $HOME/codesign_zurich/phase_1/pipeline      # your clone may have another folder name
 python -m venv $HOME/zrt-venv
 source $HOME/zrt-venv/bin/activate
-pip install -e ".[search,dev]"
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -e "$HOME/zrt_code/phase_1/pipeline[search,dev]"
 ```
 
-Check: `zrt --help` prints the list of commands. In every later login, run the two `module load` lines and the
-`source` line again.
+Check: `zrt --help` prints the list of commands. The environment takes about 1.5 GB and 35,000 files of your home
+quota (`quota -s` shows both). In every later login, run the two `module load` lines and the `source` line again.
+To update the package later: `git -C $HOME/zrt_code pull`.
 
-The flow reads your personal settings on Euler too, so make them there once. Place: the clone on Euler, in the
-repository folder:
+The flow reads your personal settings on Euler too, so make them there once, in the new clone:
 
 ```bash
-cp phase_1/settings.template.yaml phase_1/settings.local.yaml
+cp $HOME/zrt_code/phase_1/settings.template.yaml $HOME/zrt_code/phase_1/settings.local.yaml
 ```
 
-Fill in the keys. On Euler the paths are local paths: `runs_root`, `scenario_dir`, `jar_path` and
-`results_store_dir` (a clone of the results store on Euler) and `local_cache_dir` (outside every repository).
-`euler_user` and `ssh_auth_sock` are not needed, because you use `--host local` there. Check, from
-`phase_1/pipeline`: `zrt settings` lists the keys as `set`.
+Fill in the keys. On Euler the paths are local paths: `runs_root`, `scenario_dir`, `jar_path` (only if your jar is
+not at the default place), `results_store_dir` and `local_cache_dir`. `results_store_dir` is a folder outside every
+repository, for example `$HOME/zrt_results`, not a clone of the results store: the README of the results store says
+how a folder from Euler enters it. `euler_user` and `ssh_auth_sock` are not needed, because you use `--host local`
+there. Check, from `$HOME/zrt_code/phase_1/pipeline`: `zrt settings` lists the keys as `set`.
 
 ## 2. Run the tests
 
@@ -194,35 +211,53 @@ A pilot exits with code 1 when any of its runs failed. The last lines say how ma
 
 ### 3.3 Run a long experiment
 
-A search takes many hours or days. Your terminal must not close. Two ways exist. **Neither is tested yet.** Try a
-small experiment first.
+A search takes many hours or days, and the command must run all that time. Two ways exist. Try a small experiment
+first.
 
-- **On Euler, inside `tmux`, on a login node.** Place: your SSH session on Euler, after section 1.4.
+- **As a Slurm job on Euler** (tested on 21 Dec 2026 with a pilot of two runs). The flow runs as a job of one
+  core, and it submits the runs itself. Place: your SSH session on Euler, after section 1.4. Write a job script
+  such as the one below next to your experiment file. Its time covers the whole experiment, with the waits of the
+  runs in the queue.
+
+```bash
+#!/bin/bash
+#SBATCH --job-name=zrt-flow
+#SBATCH --account=public
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem-per-cpu=4000
+#SBATCH --time=24:00:00
+#SBATCH --output=flow-%j.log
+module load stack/2024-06 gcc/12.2.0
+module load python/3.11.6
+source $HOME/zrt-venv/bin/activate
+cd $HOME/zrt_code/phase_1/pipeline
+python -m zrt -v experiment $HOME/<your folder>/my_experiment.yaml --host local
+```
+
+  Send it from the folder of the script with `sbatch <script name>`. Check: `squeue -u $USER` shows the flow job,
+  then each run as `zrt-<run id>`; `flow-<job id>.log` names each run when it is built and submitted; the results
+  folder grows. The flow job of the test took 23 minutes for two runs of 2 iterations.
+  - **The public share allows 48 cores per user, for all your running jobs together**, and the flow job takes
+    one of them. So, on the public share, each run asks for at most 47 cores (`cpus` in the run settings). With
+    48, the first run waits forever: `squeue -u $USER -o "%i %j %T %r"` shows the reason
+    `QOSMaxCpuPerUserLimit`. Runs of 47 cores run one at a time; n runs at a time need at most 47/n cores each,
+    rounded down.
+- **On Euler, inside `tmux`, on a login node** (not tested). Place: your SSH session on Euler, after section 1.4.
 
 ```bash
 tmux new -s zrt
 source $HOME/zrt-venv/bin/activate          # after the two module load lines
+cd $HOME/zrt_code/phase_1/pipeline
 zrt experiment my_experiment.yaml --host local
 ```
 
   Leave with `Ctrl-b` then `d`. Come back later with `tmux attach -t zrt`. Check: after you reattach, the
   command still runs, and the results folder grows. BoTorch is heavy for a login node, so keep the search small
   there.
-- **As a Slurm job** that runs `python -m zrt experiment ...`. Write a job script such as the one below, with the
-  time and memory that your search needs, and send it with `sbatch`. Check: `squeue -u $USER` shows the job, and
-  the results folder grows.
 
-```bash
-#!/bin/bash
-#SBATCH --time=24:00:00
-#SBATCH --cpus-per-task=4
-#SBATCH --mem-per-cpu=4000
-module load stack/2024-06 gcc/12.2.0
-module load python/3.11.6
-source $HOME/zrt-venv/bin/activate
-cd $HOME/codesign_zurich/phase_1/pipeline
-python -m zrt experiment my_experiment.yaml --host local
-```
+The results of an experiment on Euler stay in `results_store_dir` on Euler. The README of the results store says
+how they enter the store.
 
 ### 3.4 The example experiment
 
