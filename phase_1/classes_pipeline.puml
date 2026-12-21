@@ -190,6 +190,7 @@ package "zrt.flow" as P_flow {
     +report_file: Path
     +results_dir: Path
     +cache_dir: Path
+    +overwrite_inputs: bool
     +evaluations: list[Evaluation]
     +failed: list[str]
     +domains: KnobDomains
