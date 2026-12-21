@@ -1,32 +1,10 @@
-@startuml classes_search_metrics
-!pragma layout smetana
-title Phase 1, level 2 (part 2 of 2): classes of zrt.search and zrt.metrics
-left to right direction
+@startuml classes_search
+!include uml_style.iuml
+title Phase 1, level 2 (view 4 of 5): classes of zrt.search
 
-hide empty members
-skinparam shadowing false
-skinparam defaultFontSize 11
-skinparam defaultFontName SansSerif
-skinparam ArrowThickness 1
-skinparam ArrowColor #444444
-skinparam ArrowFontSize 10
-skinparam nodesep 35
-skinparam ranksep 70
-skinparam PackageBorderColor #888888
-skinparam PackageBackgroundColor #FFFFFF
-skinparam ClassBackgroundColor #F7F9FC
-skinparam ClassBorderColor #666666
-skinparam ClassAttributeIconSize 0
-skinparam LegendBackgroundColor #FFFFFF
-skinparam class {
-  BackgroundColor<<Protocol>> #E8EEF7
-  BackgroundColor<<abstract>> #E8EEF7
-  BackgroundColor<<module>> #FFF8E1
-  BackgroundColor<<external>> #EEEEEE
-  BackgroundColor<<owner>> #FCE4D6
-}
+class ExperimentFlow << (X,#DDDDDD) >>
 
-package "zrt.search.driver" as P_drv {
+package "zrt.search.driver" as PD {
   class SearchDriver {
     +domains: KnobDomains
     +settings: SearchSettings
@@ -41,13 +19,13 @@ package "zrt.search.driver" as P_drv {
     +evaluations: list[Evaluation]
     +run(prior) : SearchResult
   }
-  class "Simulator" as T_sim <<type alias>> {
+  class Simulator << (T,#E0E0E0) >> {
     Callable[[list[Profile]], list[Evaluation]]
   }
 }
 
-package "zrt.search.players" as P_pl {
-  abstract class Player <<abstract>> {
+package "zrt.search.players" as PP {
+  abstract class Player {
     +name: str
     +space: StrategySpace
     +improve(profile, direction, t_max) : Strategy | None
@@ -83,7 +61,7 @@ package "zrt.search.players" as P_pl {
     +propose(q, X_m_seen) : Tensor
     +improve(profile, direction, t_max) : Strategy | None
   }
-  class Analysis <<dataclass>> {
+  class Analysis << (D,#C7E3F0) >> {
     +best: Tensor
     +worst: list[int]
     +outcomes: Tensor
@@ -93,7 +71,7 @@ package "zrt.search.players" as P_pl {
   }
 }
 
-package "zrt.search.space" as P_sp {
+package "zrt.search.space" as PS {
   class StrategySpace {
     +domains: list[KnobDomain]
     +dim: int
@@ -103,15 +81,15 @@ package "zrt.search.space" as P_sp {
   }
 }
 
-package "zrt.search.models" as P_mod {
-  class "model functions" as F_mod <<module>> {
+package "zrt.search.models" as PM {
+  class "model functions" as MF << (M,#FFF3B0) >> {
     +fit_gp(X, Y) : SingleTaskGP
     +fit_model_list(X, Y) : ModelListGP
   }
 }
 
-package "zrt.search.setorder" as P_so {
-  class "set-order functions" as F_so <<module>> {
+package "zrt.search.setorder" as PO {
+  class "set-order functions" as SO << (M,#FFF3B0) >> {
     +strictly_less(a, b) : bool
     +worst_indices(points) : list[int]
     +set_leq(A, B) : bool
@@ -120,14 +98,48 @@ package "zrt.search.setorder" as P_so {
   }
 }
 
-package "zrt.metrics.extractor" as P_ext {
+ExperimentFlow ..> SearchDriver
+SearchDriver -left-> Simulator
+SearchDriver -right-> StrategySpace
+SearchDriver --> Municipality
+Municipality --> Operator
+Municipality .up.> Analysis
+Municipality -left-|> Player
+Operator -left-|> Player
+Municipality .right.> SO
+Municipality .right.> MF
+Operator .right.> MF
+SearchDriver .right.> SO
+
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#C7E3F0> D </back> a dataclass
+<back:#A9DCDF> A </back> an abstract class
+<back:#FFF3B0> M </back> the functions of a module
+<back:#E0E0E0> T </back> a type alias
+<back:#DDDDDD> X </back> classes that another view draws
+<$sym_holds> holds (an attribute)
+<$sym_uses> creates, calls or reads
+<$sym_inherits> inherits
+endlegend
+@enduml
+
+@startuml classes_metrics
+!include uml_style.iuml
+skinparam nodesep 70
+title Phase 1, level 2 (view 5 of 5): classes of zrt.metrics and the owners' providers
+
+class ExperimentFlow << (X,#DDDDDD) >>
+class "MetricDefinitions, MetricDefinition,\nMetricRecord, MoneyFlows, RunFile" as XM << (X,#DDDDDD) >>
+
+package "zrt.metrics.extractor" as PE {
   class MetricExtractor {
     +definitions: MetricDefinitions
     +extract(run, outputs, reference) : MetricRecord
   }
 }
 
-package "zrt.metrics.providers" as P_prov {
+package "zrt.metrics.providers" as PR {
   class RunOutputs {
     +root: Path
     +run_id: str
@@ -136,88 +148,66 @@ package "zrt.metrics.providers" as P_prov {
     +exists(name) : bool
     +missing(names) : list[str]
   }
-  interface QuantityProvider <<Protocol>> {
+  interface QuantityProvider {
     +needed_outputs: list[str]
     +elements(outputs, params) : DataFrame
   }
-  interface MoneyFlowProvider <<Protocol>> {
+  interface MoneyFlowProvider {
     +needed_outputs: list[str]
     +amount(outputs, run, form, params) : float
   }
-  class "provider functions" as F_prov <<module>> {
+  class "provider functions" as PF << (M,#FFF3B0) >> {
     +load_object(import_path) : object
   }
 }
 
-package "zrt.metrics.scheme and aggregators" as P_sch {
-  class "scheme functions" as F_sch <<module>> {
+package "zrt.metrics.scheme and zrt.metrics.aggregators" as PA {
+  class "scheme functions" as SF << (M,#FFF3B0) >> {
     +evaluate_metric(defn, elements, reference, sample_size) : float
   }
-  class "aggregator functions" as F_agg <<module>> {
+  class "aggregator functions" as AF << (M,#FFF3B0) >> {
     +aggregate(spec, values, weights) : float
   }
 }
 
-package "zrt.metrics.examples" as P_ex {
+package "zrt.metrics.examples" as PX {
   class ModeShares {
     +needed_outputs: list[str]
     +elements(outputs, params) : DataFrame
   }
 }
 
-package "Written by the owners (not in zrt core)" as P_own {
-  class "Quantity providers\n(Ilia: social; Stef: congestion, emissions, PT)" as O_q <<owner>>
-  class "Money-flow providers\n(Kimia: revenue, operating cost;\nIlia: tax, subsidy, incentives)" as O_m <<owner>>
+package "Written by the owners" as PW {
+  class "Quantity providers\nIlia: social\nStef: congestion,\nemissions, PT" as OQ <<other>>
+  class "Money-flow providers\nKimia: revenue,\noperating cost\nIlia: tax, subsidy,\nincentives" as OM <<other>>
 }
 
-package "zrt.data and zrt.flow (part 1)" as P_ext1 {
-  class "KnobDomains, KnobDomain,\nSearchSettings, Evaluation,\nProfile, Strategy,\nSearchResult, PolicyEstimate" as X_search <<external>>
-  class "MetricDefinitions, MetricDefinition,\nMetricRecord, MoneyFlows,\nRunFile" as X_metric <<external>>
-  class ExperimentFlow <<external>>
-}
+ExperimentFlow --> MetricExtractor
+MetricExtractor .up.> XM
+XM -[hidden]right- ExperimentFlow
+MetricExtractor .right.> SF
+MetricExtractor --> RunOutputs
+MetricExtractor .left.> QuantityProvider
+MetricExtractor .right.> MoneyFlowProvider
+MetricExtractor ..> PF
+SF ..> AF
+QuantityProvider <|.. ModeShares
+QuantityProvider <|.. OQ
+MoneyFlowProvider <|.. OM
+ModeShares -[hidden]right- OQ
+OQ -[hidden]right- OM
+PF -[hidden]right- QuantityProvider
+QuantityProvider -[hidden]right- RunOutputs
+RunOutputs -[hidden]right- MoneyFlowProvider
 
-' search
-Operator --|> Player
-Municipality --|> Player
-Player --> StrategySpace : space
-SearchDriver --> Operator : owns
-SearchDriver --> Municipality : owns
-SearchDriver --> StrategySpace : two, one per owner
-SearchDriver ..> T_sim : calls
-SearchDriver ..> F_so : front_indices
-SearchDriver ..> X_search : reads and creates
-Municipality --> Operator : uses
-Municipality ..> Analysis : creates
-Operator ..> F_mod : fit_gp
-Municipality ..> F_mod : fit_model_list
-Municipality ..> F_so : worst_indices, set_lt
-StrategySpace ..> X_search : encodes
-ExperimentFlow ..> SearchDriver : creates
-ExperimentFlow ..> T_sim : passes simulate()
-
-' metrics
-ModeShares ..|> QuantityProvider
-O_q ..|> QuantityProvider
-O_m ..|> MoneyFlowProvider
-MetricExtractor ..> F_prov : load_object
-MetricExtractor ..> QuantityProvider : calls
-MetricExtractor ..> MoneyFlowProvider : calls
-MetricExtractor --> RunOutputs : reads
-MetricExtractor ..> F_sch : evaluate_metric
-MetricExtractor ..> X_metric : reads and creates
-F_sch ..> F_agg : aggregate
-ExperimentFlow --> MetricExtractor : uses
-
-legend left
-  | Box | Meaning |
-  | Package | One Python module of zrt |
-  | <<Protocol>> | A typing.Protocol: the interface that the owners implement |
-  | <<abstract>> | An abstract class: its subclasses give improve |
-  | <<module>> | Public functions of a module, drawn as one box |
-  | <<owner>> | Classes that the metric owners write; the core loads them by import path |
-  | <<external>> | Classes that part 1 draws |
-  | Dashed arrow with a hollow head | The class realises (implements) the Protocol, or inherits |
-  | Solid arrow | The class holds or uses the other class |
-  | Dashed arrow | The class creates, calls or reads the other |
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#B4A7E5> I </back> a Protocol
+<back:#FFF3B0> M </back> the functions of a module
+<back:#DDDDDD> X </back> classes that another view draws
+<$sym_fill,color=#EEEEEE> classes of several owners
+<$sym_holds> holds (an attribute)
+<$sym_uses> creates, calls or reads
+<$sym_offers> implements a Protocol
 endlegend
 @enduml

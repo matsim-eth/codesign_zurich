@@ -1,258 +1,9 @@
-@startuml classes_pipeline
-!pragma layout smetana
-title Phase 1, level 2 (part 1 of 2): classes of zrt.hosts, builder, executor, flow, report, cli and the main models of data
-left to right direction
+@startuml classes_data
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 1 of 5): the data objects of zrt.data
 
-hide empty members
-skinparam shadowing false
-skinparam defaultFontSize 11
-skinparam defaultFontName SansSerif
-skinparam ArrowThickness 1
-skinparam ArrowColor #444444
-skinparam ArrowFontSize 10
-skinparam nodesep 35
-skinparam ranksep 70
-skinparam PackageBorderColor #888888
-skinparam PackageBackgroundColor #FFFFFF
-skinparam ClassBackgroundColor #F7F9FC
-skinparam ClassBorderColor #666666
-skinparam ClassAttributeIconSize 0
-skinparam LegendBackgroundColor #FFFFFF
-skinparam class {
-  BackgroundColor<<Protocol>> #E8EEF7
-  BackgroundColor<<module>> #FFF8E1
-  BackgroundColor<<external>> #EEEEEE
-}
-
-package "zrt.hosts" as P_hosts {
-  class CommandResult <<dataclass>> {
-    +returncode: int
-    +stdout: str
-    +stderr: str
-  }
-  class HostError
-  interface Host <<Protocol>> {
-    +run(command, login_shell, check, timeout) : CommandResult
-    +write_text(path, text) : None
-    +read_text(path) : str
-    +exists(path) : bool
-    +mkdir(path) : None
-    +put(local, remote) : None
-    +get(remote, local) : None
-    +expand(path) : str
-  }
-  class LocalHost {
-    +bash: str
-    +run(command, login_shell, check, timeout) : CommandResult
-    +write_text(path, text) : None
-    +read_text(path) : str
-    +exists(path) : bool
-    +mkdir(path) : None
-    +put(local, remote) : None
-    +get(remote, local) : None
-    +expand(path) : str
-  }
-  class SshHost {
-    +user: str
-    +hostname: str
-    +ssh_auth_sock: str
-    +connect_timeout: int
-    +target: str
-    +from_settings(settings) : SshHost
-    +run(command, login_shell, check, timeout, input) : CommandResult
-    +write_text(path, text) : None
-    +read_text(path) : str
-    +exists(path) : bool
-    +mkdir(path) : None
-    +put(local, remote) : None
-    +get(remote, local) : None
-    +expand(path) : str
-  }
-  class "hosts functions" as F_hosts <<module>> {
-    +check_safe_path(path, what) : str
-  }
-}
-
-package "zrt.builder" as P_build {
-  class RunBuilder {
-    +settings: PersonalSettings
-    +host: Host
-    +registry: ApplierRegistry
-    +build(run, knob_domains, overwrite) : RunFolder
-  }
-  class RunFolder <<frozen dataclass>> {
-    +root: str
-    +experiment: str
-    +run_id: str
-    +run_file: str
-    +overrides_file: str
-    +build_info_file: str
-    +job_script: str
-    +outputs_dir: str
-    +record_file: str
-    +relative_outputs() : str
-  }
-  class BuildError
-  interface Applier <<Protocol>> {
-    +name: str
-    +apply(value, draft, context) : None
-  }
-  interface Check <<Protocol>> {
-    +__call__(run) : list[str]
-  }
-  class ApplierRegistry <<dataclass>> {
-    +appliers: list[Applier]
-    +checks: list[Check]
-    +register(applier) : None
-    +add_check(check) : None
-    +get(name) : Applier
-    +names() : list[str]
-    +run_checks(run) : list[str]
-    +load(import_path) : Applier
-  }
-  class RunFolderDraft {
-    +run: RunFile
-    +overrides: list[Override]
-    +files: dict[str, str]
-    +set(key, value, source) : None
-    +add_file(relative_path, text) : None
-  }
-  class BuildContext <<dataclass>> {
-    +settings: PersonalSettings
-    +host: Host
-    +scenario_dir: str
-    +clone_dir: str
-    +config: MatsimConfig
-  }
-  class Override <<dataclass>> {
-    +key: str
-    +value: str
-    +source: str
-  }
-  class MatsimConfig {
-    +from_text(text) : MatsimConfig
-    +get(module, param) : str
-    +modules() : list[str]
-    +file_params() : list[tuple]
-  }
-  class "builder functions" as F_build <<module>> {
-    +default_registry() : ApplierRegistry
-    +load_overrides(text) : list[Override]
-  }
-}
-
-package "zrt.executor" as P_exec {
-  class RunExecutor {
-    +settings: PersonalSettings
-    +host: Host
-    +poll_seconds: float
-    +sleep: Callable
-    +submit(folder) : JobHandle
-    +state(handle) : str
-    +finish(handle) : RunRecord
-    +failure_record(folder, message) : RunRecord
-    +wait(handle) : RunRecord
-    +cancel_quietly(handle) : None
-    +run(folder) : RunRecord
-  }
-  class Orchestrator {
-    +executor: RunExecutor
-    +max_parallel: int
-    +poll_seconds: float
-    +sleep: Callable
-    +max_poll_errors: int
-    +run_all(folders) : list[RunRecord]
-  }
-  class JobHandle <<dataclass>> {
-    +run_id: str
-    +job_id: str
-    +folder: RunFolder
-  }
-  class ExecutorError
-  class "slurm functions" as F_slurm <<module>> {
-    +JAVA_MODULES: tuple
-    +render_job_script(folder, run, overrides, settings, scenario_dir) : str
-    +parse_sacct(text) : tuple
-    +map_state(slurm_state) : str
-  }
-}
-
-package "zrt.flow" as P_flow {
-  class ExperimentFlow {
-    +experiment: Experiment
-    +experiment_file: Path
-    +settings: PersonalSettings
-    +host: Host
-    +builder: RunBuilder
-    +orchestrator: Orchestrator
-    +outputs_for: Callable
-    +report_builder: ReportBuilder
-    +report_file: Path
-    +results_dir: Path
-    +cache_dir: Path
-    +overwrite_inputs: bool
-    +evaluations: list[Evaluation]
-    +failed: list[str]
-    +domains: KnobDomains
-    +definitions: MetricDefinitions
-    +extractor: MetricExtractor
-    +reference_id: str
-    +evaluations_path: Path
-    +entry_path: Path
-    +preflight() : list[str]
-    +check() : None
-    +reference_run_file() : RunFile
-    +run_file_for(profile, index) : RunFile
-    +ensure_reference() : RunOutputs
-    +simulate(profiles) : list[Evaluation]
-    +run() : SearchResult
-  }
-  class EvaluationFile <<pydantic>> {
-    +experiment: str
-    +evaluations: list[Evaluation]
-  }
-  class "flow functions" as F_flow <<module>> {
-    +inside_git_repository(path) : bool
-  }
-}
-
-package "zrt.report" as P_rep {
-  interface ReportBuilder <<Protocol>> {
-    +build(report_file, results_dir) : Path
-  }
-  class "report functions" as F_rep <<module>> {
-    +load_report_builder(import_path) : ReportBuilder
-  }
-}
-
-package "zrt.cli" as P_cli {
-  class "cli functions" as F_cli <<module>> {
-    +main(argv, host_factory) : int
-    +make_host(name, settings) : Host
-    +build_parser() : ArgumentParser
-    +cmd_settings(args, settings, factory) : int
-    +cmd_validate(args, settings, factory) : int
-    +cmd_build(args, settings, factory) : int
-    +cmd_submit(args, settings, factory) : int
-    +cmd_run(args, settings, factory) : int
-    +cmd_experiment(args, settings, factory) : int
-  }
-}
-
-package "zrt.data (main models; the other classes are listed by name)" as P_data {
-  class Model <<pydantic>>
-  class PersonalSettings {
-    +euler_user: str
-    +ssh_auth_sock: str
-    +euler_share: str
-    +runs_root: str
-    +scenario_dir: str
-    +results_store_dir: str
-    +local_cache_dir: str
-    +jar_path: str
-    +load(path) : PersonalSettings
-    +require(names) : None
-  }
+package "zrt.data" as P_data {
   class RunFile {
     +run_id: str
     +experiment: str
@@ -289,7 +40,19 @@ package "zrt.data (main models; the other classes are listed by name)" as P_data
     +message: str
     +slurm_job_id: str
   }
-  class "other models" as D_other <<names only>> {
+  class PersonalSettings {
+    +euler_user: str
+    +ssh_auth_sock: str
+    +euler_share: str
+    +runs_root: str
+    +scenario_dir: str
+    +results_store_dir: str
+    +local_cache_dir: str
+    +jar_path: str
+    +load(path) : PersonalSettings
+    +require(names) : None
+  }
+  class "other models" as D_other << (X,#DDDDDD) >> {
     ScenarioRef
     Resources
     KnobDomains, KnobDomain
@@ -299,7 +62,7 @@ package "zrt.data (main models; the other classes are listed by name)" as P_data
     Evaluation, Profile
     Experiment, SearchSettings
   }
-  class "data functions" as F_data <<module>> {
+  class "data functions" as F_data << (M,#FFF3B0) >> {
     +load_yaml(path, cls) : Model
     +dump_yaml(obj, path) : None
     +from_yaml_text(text, cls) : Model
@@ -307,75 +70,321 @@ package "zrt.data (main models; the other classes are listed by name)" as P_data
   }
 }
 
-package "zrt.metrics and zrt.search (part 2)" as P_ext {
-  class MetricExtractor <<external>>
-  class RunOutputs <<external>>
-  class SearchDriver <<external>>
+RunFile -down-> RunSettings
+RunFile -down-> Strategy
+RunFile -down-> D_other
+PersonalSettings -[hidden]right- RunRecord
+RunRecord -[hidden]right- RunFile
+RunSettings -[hidden]right- Strategy
+Strategy -[hidden]right- D_other
+
+legend bottom left
+<back:#ADD1B2> C </back> a pydantic model (it extends Model)
+<back:#FFF3B0> M </back> the functions of a module
+<back:#DDDDDD> X </back> classes drawn by name only
+<$sym_holds> holds
+endlegend
+@enduml
+
+@startuml classes_hosts_builder
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 2 of 5): classes of zrt.hosts and zrt.builder
+
+package "zrt.builder" as P_build {
+  class RunBuilder {
+    +settings: PersonalSettings
+    +host: Host
+    +registry: ApplierRegistry
+    +build(run, knob_domains, overwrite) : RunFolder
+  }
+  class RunFolder << (D,#C7E3F0) >> {
+    +root: str
+    +experiment: str
+    +run_id: str
+    +run_file: str
+    +overrides_file: str
+    +build_info_file: str
+    +job_script: str
+    +outputs_dir: str
+    +record_file: str
+    +relative_outputs() : str
+  }
+  class BuildError
+  interface Applier {
+    +name: str
+    +apply(value, draft, context) : None
+  }
+  interface Check {
+    +__call__(run) : list[str]
+  }
+  class ApplierRegistry << (D,#C7E3F0) >> {
+    +appliers: list[Applier]
+    +checks: list[Check]
+    +register(applier) : None
+    +add_check(check) : None
+    +get(name) : Applier
+    +names() : list[str]
+    +run_checks(run) : list[str]
+    +load(import_path) : Applier
+  }
+  class RunFolderDraft {
+    +run: RunFile
+    +overrides: list[Override]
+    +files: dict[str, str]
+    +set(key, value, source) : None
+    +add_file(relative_path, text) : None
+  }
+  class BuildContext << (D,#C7E3F0) >> {
+    +settings: PersonalSettings
+    +host: Host
+    +scenario_dir: str
+    +clone_dir: str
+    +config: MatsimConfig
+  }
+  class Override << (D,#C7E3F0) >> {
+    +key: str
+    +value: str
+    +source: str
+  }
+  class MatsimConfig {
+    +from_text(text) : MatsimConfig
+    +get(module, param) : str
+    +modules() : list[str]
+    +file_params() : list[tuple]
+  }
+  class "builder functions" as F_build << (M,#FFF3B0) >> {
+    +default_registry() : ApplierRegistry
+    +load_overrides(text) : list[Override]
+  }
 }
 
-' realisation of protocols
+package "zrt.hosts" as P_hosts {
+  interface Host {
+    +run(command, login_shell, check, timeout) : CommandResult
+    +write_text(path, text) : None
+    +read_text(path) : str
+    +exists(path) : bool
+    +mkdir(path) : None
+    +put(local, remote) : None
+    +get(remote, local) : None
+    +expand(path) : str
+  }
+  class LocalHost {
+    +bash: str
+    +run(command, login_shell, check, timeout) : CommandResult
+    +write_text(path, text) : None
+    +read_text(path) : str
+    +exists(path) : bool
+    +mkdir(path) : None
+    +put(local, remote) : None
+    +get(remote, local) : None
+    +expand(path) : str
+  }
+  class SshHost {
+    +user: str
+    +hostname: str
+    +ssh_auth_sock: str
+    +connect_timeout: int
+    +target: str
+    +from_settings(settings) : SshHost
+    +run(command, login_shell, check, timeout, input) : CommandResult
+    +write_text(path, text) : None
+    +read_text(path) : str
+    +exists(path) : bool
+    +mkdir(path) : None
+    +put(local, remote) : None
+    +get(remote, local) : None
+    +expand(path) : str
+  }
+  class CommandResult << (D,#C7E3F0) >> {
+    +returncode: int
+    +stdout: str
+    +stderr: str
+  }
+  class HostError
+  class "hosts functions" as F_hosts << (M,#FFF3B0) >> {
+    +check_safe_path(path, what) : str
+  }
+}
+
+RunBuilder -down-> ApplierRegistry
+RunBuilder -down-> RunFolder
+RunBuilder ..> BuildError
+ApplierRegistry -down-> Applier
+ApplierRegistry -down-> Check
+Applier ..> RunFolderDraft
+Applier ..> BuildContext
+RunFolderDraft -down-> Override
+BuildContext -down-> MatsimConfig
+RunFolder -[hidden]right- BuildError
+BuildError -[hidden]right- ApplierRegistry
+RunBuilder -[hidden]right- F_build
+Check -[hidden]right- Applier
+
 LocalHost ..|> Host
 SshHost ..|> Host
-Host ..> HostError : raises
-SshHost ..> CommandResult : returns
-Host ..> CommandResult : returns
+Host ..> CommandResult
+Host ..> HostError
+LocalHost -[hidden]right- SshHost
+CommandResult -[hidden]right- HostError
+HostError -[hidden]right- F_hosts
 
-' uses and creates
-RunBuilder --> Host : uses
-RunBuilder --> ApplierRegistry : uses
-RunBuilder ..> RunFolder : creates
-RunBuilder ..> RunFolderDraft : creates
-RunBuilder ..> BuildContext : creates
-RunBuilder ..> MatsimConfig : creates
-RunBuilder ..> BuildError : raises
-ApplierRegistry o-- Applier : many
-ApplierRegistry o-- Check : many
-RunFolderDraft o-- Override : many
-BuildContext --> MatsimConfig
-Applier ..> RunFolderDraft : changes
-RunExecutor --> Host : uses
-RunExecutor ..> JobHandle : creates
-RunExecutor ..> RunRecord : creates
-RunExecutor ..> F_slurm : calls
-RunExecutor ..> ExecutorError : raises
-RunExecutor ..> RunFolder : reads
-JobHandle --> RunFolder
-Orchestrator --> RunExecutor : uses
-ExperimentFlow --> RunBuilder : uses
-ExperimentFlow --> Orchestrator : uses
-ExperimentFlow --> MetricExtractor : uses
-ExperimentFlow --> ReportBuilder : calls
-ExperimentFlow --> Host : uses
-ExperimentFlow ..> SearchDriver : creates
-ExperimentFlow ..> RunOutputs : creates
-ExperimentFlow ..> RunFile : creates
-ExperimentFlow ..> EvaluationFile : creates
-ExperimentFlow ..> F_flow : calls
-ExperimentFlow --> PersonalSettings : uses
-EvaluationFile --|> Model
-RunBuilder ..> F_hosts : calls
-F_slurm ..> F_hosts : calls
-F_rep ..> ReportBuilder : creates
-F_cli ..> ExperimentFlow : creates
-F_cli ..> RunBuilder : creates
-F_cli ..> RunExecutor : creates
-F_cli ..> Orchestrator : creates
-F_cli ..> Host : creates
-F_cli ..> F_rep : calls
-RunFile --|> Model
-RunRecord --|> Model
-RunFile *-- RunSettings
-RunFile *-- Strategy
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#C7E3F0> D </back> a dataclass
+<back:#B4A7E5> I </back> a Protocol
+<back:#FFF3B0> M </back> the functions of a module
+<$sym_holds> holds
+<$sym_uses> creates, calls or reads
+<$sym_offers> implements a Protocol
+endlegend
+@enduml
 
-legend left
-  | Box | Meaning |
-  | Package | One Python module (or folder) of zrt |
-  | <<Protocol>> | A typing.Protocol: the interface that other classes implement |
-  | <<module>> | Public functions of a module, drawn as one box |
-  | <<external>> | A class that part 2 draws |
-  | Dashed arrow with a hollow head | The class realises (implements) the Protocol |
-  | Solid arrow | The class holds or uses the other class |
-  | Dashed arrow | The class creates, calls, reads or raises the other |
-  | Diamond | The class holds many of the other |
+@startuml classes_executor_flow
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 3 of 5): classes of zrt.executor, zrt.flow, zrt.report and zrt.cli
+
+package "zrt.cli" as P_cli {
+  class "cli functions" as F_cli << (M,#FFF3B0) >> {
+    +main(argv, host_factory) : int
+    +make_host(name, settings) : Host
+    +build_parser() : ArgumentParser
+    +cmd_settings(args, settings, factory) : int
+    +cmd_validate(args, settings, factory) : int
+    +cmd_build(args, settings, factory) : int
+    +cmd_submit(args, settings, factory) : int
+    +cmd_run(args, settings, factory) : int
+    +cmd_experiment(args, settings, factory) : int
+  }
+}
+
+package "zrt.flow" as P_flow {
+  class ExperimentFlow {
+    +experiment: Experiment
+    +experiment_file: Path
+    +settings: PersonalSettings
+    +host: Host
+    +builder: RunBuilder
+    +orchestrator: Orchestrator
+    +outputs_for: Callable
+    +report_builder: ReportBuilder
+    +report_file: Path
+    +results_dir: Path
+    +cache_dir: Path
+    +overwrite_inputs: bool
+    +evaluations: list[Evaluation]
+    +failed: list[str]
+    +domains: KnobDomains
+    +definitions: MetricDefinitions
+    +extractor: MetricExtractor
+    +reference_id: str
+    +evaluations_path: Path
+    +entry_path: Path
+    +preflight() : list[str]
+    +check() : None
+    +reference_run_file() : RunFile
+    +run_file_for(profile, index) : RunFile<U+00A0><U+00A0><U+00A0><U+00A0><U+00A0><U+00A0>
+    +ensure_reference() : RunOutputs
+    +simulate(profiles) : list[Evaluation]
+    +run() : SearchResult | None
+  }
+  class EvaluationFile {
+    +experiment: str
+    +evaluations: list[Evaluation]
+  }
+  class "flow functions" as F_flow << (M,#FFF3B0) >> {
+    +inside_git_repository(path) : bool
+  }
+}
+
+package "zrt.report" as P_rep {
+  interface ReportBuilder {
+    +build(report_file, results_dir) : Path
+  }
+  class "report functions" as F_rep << (M,#FFF3B0) >> {
+    +load_report_builder(import_path) : ReportBuilder
+  }
+}
+
+package "zrt.executor" as P_exec {
+  class Orchestrator {
+    +executor: RunExecutor
+    +max_parallel: int
+    +poll_seconds: float
+    +sleep: Callable
+    +max_poll_errors: int
+    +run_all(folders) : list[RunRecord]
+  }
+  class RunExecutor {
+    +settings: PersonalSettings
+    +host: Host
+    +poll_seconds: float
+    +sleep: Callable
+    +submit(folder) : JobHandle
+    +state(handle) : str
+    +finish(handle) : RunRecord
+    +failure_record(folder, message) : RunRecord
+    +wait(handle) : RunRecord
+    +cancel_quietly(handle) : None
+    +run(folder) : RunRecord
+  }
+  class JobHandle << (D,#C7E3F0) >> {
+    +run_id: str
+    +job_id: str
+    +folder: RunFolder
+  }
+  class ExecutorError
+  class "slurm functions" as F_slurm << (M,#FFF3B0) >> {
+    +JAVA_MODULES: tuple
+    +render_job_script(folder, run, overrides, settings, scenario_dir) : str
+    +parse_sacct(text) : tuple
+    +map_state(slurm_state) : str
+  }
+}
+
+class RunBuilder << (X,#DDDDDD) >>
+class RunFolder << (X,#DDDDDD) >>
+class Host << (X,#DDDDDD) >>
+class RunRecord << (X,#DDDDDD) >>
+class MetricExtractor << (X,#DDDDDD) >>
+class SearchDriver << (X,#DDDDDD) >>
+
+F_cli .down.> ExperimentFlow
+F_cli .right.> F_rep
+F_rep .down.> ReportBuilder
+ExperimentFlow -right-> ReportBuilder
+ExperimentFlow -down-> EvaluationFile
+ExperimentFlow -down-> RunBuilder
+ExperimentFlow -down-> MetricExtractor
+ExperimentFlow .down.> SearchDriver
+ExperimentFlow .down.> F_flow
+ExperimentFlow -down-> Orchestrator
+Orchestrator -down-> RunExecutor
+RunExecutor -down-> Host
+RunExecutor .down.> JobHandle
+RunExecutor .down.> F_slurm
+RunExecutor .down.> ExecutorError
+RunExecutor .down.> RunRecord
+JobHandle -down-> RunFolder
+EvaluationFile -[hidden]right- F_flow
+F_flow -[hidden]right- Orchestrator
+Orchestrator -[hidden]right- SearchDriver
+SearchDriver -[hidden]right- MetricExtractor
+MetricExtractor -[hidden]right- RunBuilder
+JobHandle -[hidden]right- F_slurm
+F_slurm -[hidden]right- ExecutorError
+ExecutorError -[hidden]right- Host
+Host -[hidden]right- RunRecord
+
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#C7E3F0> D </back> a dataclass
+<back:#B4A7E5> I </back> a Protocol
+<back:#FFF3B0> M </back> the functions of a module
+<back:#DDDDDD> X </back> a class drawn in another view
+<$sym_holds> holds
+<$sym_uses> creates, calls or reads
 endlegend
 @enduml
