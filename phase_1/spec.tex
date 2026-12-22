@@ -789,8 +789,8 @@ with their own account; nothing in the repository depends on one person (Lorenzo
     the report.
     \item Large files use Git LFS.
     \item The report builder reads its clone, whose location is in the personal settings.
-    \item The raw outputs of the runs, which hold the synthetic population, stay on Euler (Jira task
-    \emph{Storage of the raw outputs}).
+    \item The raw outputs of the runs, which hold the synthetic population, stay on Euler (rule \emph{Raw
+    outputs}).
     \item A flow on a work computer copies the kept outputs of each run into the local folder of the personal
     settings, outside every git repository, to compute the metrics. Only authorised people run such a flow, and
     they delete the copies at the end of the project, as for the scenario data (Lorenzo, 21 Dec 2026).
@@ -801,6 +801,21 @@ with their own account; nothing in the repository depends on one person (Lorenzo
     which Lorenzo merges.
     \item A deploy token can only read, so Euler needs no clone of the store.
     \item The store's README gives the layout (Jira task \emph{Results store on GitLab}).
+  \end{itemize}
+  \item \textbf{Raw outputs} (Lorenzo, 22 Dec 2026; Jira task \emph{Storage of the raw outputs}):
+  \begin{itemize}
+    \item Each run keeps the files of its output folder after the last iteration (the events, the trips, the legs,
+    the activities, the plans, the link and PT counts, the utilities and the robotaxi files) and the two files of
+    intersection delays of its last iteration (section \emph{Data available for the metrics}).
+    \item The events allow any time bin and the emission tools, so a metric with a new definition needs no new run.
+    \item At the settings of the stored run, a run keeps about 1.0\,GiB, against 2.9\,GiB for its whole folder
+    (measured 22 Dec 2026); 600 runs keep about 0.6\,TiB.
+    \item The runs of the search campaign keep their outputs on the Work storage of a shareholder group (subsection
+    \emph{Storage on Euler}), in a folder \texttt{nobackup} that only the authorised people can read (Jira task
+    \emph{Group share with group storage}).
+    \item This folder has no backup, so deleting it at the end of the project deletes every copy, as the data
+    agreement asks. If the storage fails, the lost runs run again.
+    \item The pilots have only Home and Scratch (Lorenzo, 10 Dec 2026).
   \end{itemize}
   \item \textbf{Values of the calibrated model}: no value of the calibrated model goes into git; the documents
   give the rules, and the values are kept in the private notes of the shared model store (Lorenzo, 12 and 13
@@ -853,7 +868,7 @@ Shareholders can buy any amount of Project or Work storage; cluster support give
   \item \textbf{Size of a run}: the folder of the stored run (iterations 0 to 40) takes 2.9 GiB; the
   scenario inputs take 0.4 GiB (measured 10 Dec 2026 in \path{data/zurich_scenario/}).
   \item \textbf{Scratch is temporary}: outputs and records kept only on Scratch are deleted after two weeks
-  (Jira task \emph{Storage of the raw outputs}).
+  (rule \emph{Raw outputs}).
   \item \textbf{Scenario copy}: each person's copy of the scenario inputs (0.4 GiB) fits in their Home; Scratch
   deletes files after two weeks, so it keeps no copy that must last.
   \item \textbf{Public share}: it allows at most 48 cores and 128 GiB of memory; the baseline run set 48
