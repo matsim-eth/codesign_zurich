@@ -741,59 +741,45 @@ doi:10.5281/zenodo.3894549 (p. 47). The language of the loop is not stated.
 
 ## Leads not read
 
+Read in the second round (22 Dec 2026): Liu, Bansal, Daziano, Samaranayake 2019 (record A3, work 1, read in full);
+Huo et al. 2025 (record A3, work 2, read in full: the accepted manuscript); Xi, Aussel, Liu, Waller, Rey 2024 and Yao,
+Ma, Zhang 2026 (record B3, works 3 and 4, read in full: arXiv v2 and v1); Zardini et al. 2023, Gao and Li 2024,
+Zambrano et al. 2025 and Kadem et al. 2026 (record A5, works 1, 2, 3 and 4, read in full); Natterer, Engelhardt, Hörl,
+Bogenberger 2024 (record C3, work 3, read in full); *The potential of governmental regulation on shared
+mobility-on-demand systems* (record A5, work 9, read in full); *Agent-based analysis of competitive robotaxi
+operations* (record A5, work 10, read in full in its TRB 2026 version; the TR-A article not seen); Kaddoura,
+Kickhöfer, Neumann, Tirachini 2015 (record A4, work 5, read in full); Kaddoura, Bischoff, Nagel 2020 (record A4, work
+4, read in full as the VSP working paper of 10 Feb 2020; the TR-A version not read); Bösch, Ciari, Axhausen 2018
+(record A4, work 3, read in full: the submitted version). Read on 11 Dec 2026: Hörl, Becker, Axhausen 2021 (record E,
+entry 1, read in full; record A4, work 1, points to it).
+
 Metadata or a citing source only; nothing below is a finding.
 
-- **Liu, Bansal, Daziano, Samaranayake 2019**, *A framework to integrate mode choice in the design of mobility-on-demand
-  systems*, TR-C 105, 648–665, doi:10.1016/J.TRC.2018.09.022. Carried by Dandl et al. (§2.2): fleet size and fare at
-  the upper level, BO, a tax on MoD evaluated. The operator level of our problem, alone.
 - **Pinto, Hyland, Mahmassani, Verbas 2019**, *Joint design of multimodal transit networks and shared autonomous
   mobility fleets*, TR-C, doi:10.1016/j.trc.2019.06.010. Carried by Dandl et al. (§2.2): bilevel, with mode choice
-  and fleet service at the lower level.
-- **Hörl, Becker, Axhausen 2021**, *Simulation of price, customer behaviour and system impact for a cost-covering
-  automated taxi system in Zurich*, TR-C 123, 102974, doi:10.1016/j.trc.2021.102974 (Crossref). Title only: the price
-  of an automated taxi operator in a Zurich simulation. Which simulator it uses is not checked. A candidate precedent
-  for the operator level of our study.
+  and fleet service at the lower level. Record A3, work 7 (22 Dec 2026): not read, closed access; listed under its
+  *Needs a download*.
 - **Huo, Liu, Chen, Cheng, Meng 2023**, *Bayesian optimization for congestion pricing problems: A general framework
   and its instability*, TR-B 169, 1–28, doi:10.1016/j.trb.2023.01.003 (Crossref; cited by Natterer et al. [4]).
-- **Huo, Liu, Gu, Wang, Laporte 2025**, *A Heteroscedastic Robust Bayesian Optimization Method for Solving
-  Simulation-Based Transportation Problems*, Transportation Science, doi:10.1287/trsc.2024.0840 (OpenAlex); preprint
-  SSRN doi:10.2139/ssrn.4772850. Cites Dandl et al.; the title bears on noise (decision 2).
-- **Xi, Aussel, Liu, Waller, Rey 2024**, single-leader multi-follower regulation of a MaaS market, EJOR 317(3),
-  718–736; **Gu, Cai, Han, Wang 2019**, tri-level private road competition, EJOR 273(1), 190–197; **Yao, Ma, Zhang
-  2026**, MaaS as a multi-leader–multi-follower variational inequality, TR-C 188, 105703. Exact methods with explicit
-  follower models (He et al. 2026b, §I-A, refs. [17], [18], [20]).
-- **Zardini, Lanzetti, Belgioioso, Hartnik, Bolognani, Dörfler, Frazzoli 2023**, *Strategic interactions in
-  multi-modal mobility systems: a game-theoretic perspective*; **Gao and Li 2024**, *Regulating for-hire autonomous
-  vehicles for an equitable multimodal transportation network*; **Kadem et al. 2026**, dynamic multi-agent RL for
-  pricing and PT incentives, TR-C (Kügler et al. refs. [22], [5], [14]).
-- **Zambrano, Li, Fiorista, Zardini 2025**, arXiv:2502.04155: a graphical tool for municipality–provider–traveller
-  games (arXiv abstract only).
-- **Natterer, Engelhardt, Hörl, Bogenberger 2024**, arXiv:2408.06762: the GNN study of Paris capacity cuts (arXiv
-  abstract only); same line as entry 3.
-- **Other works that cite Dandl et al. 2021** (OpenAlex titles only): *The potential of governmental regulation on
-  shared mobility-on-demand systems*, TR-A 2024, doi:10.1016/j.tra.2024.104360; *Agent-based analysis of competitive
-  robotaxi operations: Variable pricing and multi-service strategies*, TR-A 2026, doi:10.1016/j.tra.2026.105232;
-  *Subsidy Allocation Problem with Bus Frequency Setting Game: A Trilevel Formulation and Exact Algorithm*,
-  Transportation Science 2024, doi:10.1287/trsc.2023.0037.
+  Record A3, work 3 (22 Dec 2026): not read, closed access and a CAPTCHA; listed under its *Needs a download*.
+- **Gu, Cai, Han, Wang 2019**, tri-level private road competition, EJOR 273(1), 190–197. An exact method with an
+  explicit follower model (He et al. 2026b, §I-A, one of refs. [17], [18], [20]). Record B3, work 5 (22 Dec 2026):
+  not read, closed access; listed under its *Needs a download*.
+- **Another work that cites Dandl et al. 2021** (OpenAlex title only): *Subsidy Allocation Problem with Bus Frequency
+  Setting Game: A Trilevel Formulation and Exact Algorithm*, Transportation Science 2024, doi:10.1287/trsc.2023.0037.
+  Record B3, work 6 (22 Dec 2026): not read, closed access; listed under its *Needs a download*.
 - **Leads from entries 5–7** (titles in their reference lists only):
   - **Zhou and Chow 2021**, *Surrogate-Based Optimization of Activity-Based Connected Subgraph Problem for Robotic Taxi
     Fleet Service Region Design*, 100th TRB Annual Meeting, paper TRBAM-21-01729 (Ma and Chow 2022, ref. 85). The
-    service area of a robotaxi fleet, our knob Z, by surrogate-based optimisation.
-  - **Kaddoura, Kickhöfer, Neumann, Tirachini 2015**, *Agent-Based Optimisation of Public Transport Supply and Pricing:
-    Impacts of Activity Scheduling Decisions and Simulation Randomness*, Transportation 42(6), 1039–1061 (Ma and Chow
-    2022, ref. 16). Optimisation over MATSim runs and their randomness: bears on noise.
-  - **Kaddoura, Bischoff, Nagel 2020**, *Towards welfare optimal operation of innovative mobility concepts: External cost
-    pricing in a world of shared autonomous vehicles*, TR-A 136, 48–63, doi:10.1016/j.tra.2020.03.032 (Shanahan 2025,
-    p. 30; Liu et al. 2024, p. 2).
+    service area of a robotaxi fleet, our knob Z, by surrogate-based optimisation. Record A4, work 6 (22 Dec 2026):
+    not located.
   - **Zhong, Gong, Zhou, Cheng, Xiao 2021**, *Active learning for multiobjective optimal road congestion pricing
     considering negative land use effect*, TR-C 125, 103002 (Liu et al. 2024, §2.2.1, §3.1). The same group's earlier
-    multi-objective Bayesian optimisation.
-  - **Bösch, Ciari, Axhausen 2018**, *Transport Policy Optimization with Autonomous Vehicles*, TRR 2672(8), 698–707,
-    doi:10.1177/0361198118791391 (Shanahan 2025, p. 17; Liu et al. 2024, §2.1).
+    multi-objective Bayesian optimisation. Record A3, work 4 (22 Dec 2026): not read, closed access and bot checks;
+    listed under its *Needs a download*.
 
 ## Needs a download
 
-| Work | URL | Size (HTTP HEAD, 11 Dec 2026) | Why it is needed |
-|---|---|---|---|
-| Cortina 2023, PhD thesis, *Fostering synergy between public transportation and autonomous mobility on demand: the prospects of regulation* | https://theses.hal.science/tel-04499874v2/file/Cortina_PhD_thesis_2023.pdf | 17,148,734 bytes, application/pdf | The French abstract (OpenAlex) asks how to regulate on-demand automated mobility so that it cooperates with transit, with an optimisation approach and pricing schemes for a metropolitan area. It may treat our leader's problem; lower priority. |
-| Hryhoryeva 2024, PhD thesis, *Fair cooperation schemes for urban mobility management in future multi-actor settings* | https://theses.hal.science/tel-05081231v1/file/Hryhoryeva_PhD_thesis_2024.pdf | 14,595,618 bytes, application/pdf | The abstract (OpenAlex) treats competition between on-demand operators and its effect on congestion; useful only if our study adds a second operator. Lowest priority. |
+Read on 11 Dec 2026: Cortina 2023, PhD thesis (record A2, entry 1, read in part from the local PDF: chapters 1 and
+3–6 in full, chapter 2 in part) and Hryhoryeva 2024, PhD thesis (record A2, entry 2, read in part from the local PDF:
+chapters 1 and 4–6 in full, chapter 2 in part). No download remains.

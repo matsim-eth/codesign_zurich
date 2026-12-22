@@ -649,29 +649,31 @@ Intel Xeon PC with 32 GB RAM. No run times are reported (searched).
 
 ## Leads not read
 
+Read in the second round (22 Dec 2026): Kanayama, Ito, Tamura, Karasuyama 2025 (record B2, work 2, read in full);
+Audet, Dijon, Diouane 2026 (record B2, work 4, read in full); Fu, He, Tian, Tao 2024 (record B2, work 5, read in
+full: the proceedings version); Beck, Ljubić, Schmidt 2023 (record B3, work 1, read in part: the preprint, pp. 1–29,
+32, 36–43); Kim, Pan, Hauser 2021 (record B2, work 1, read in full: the accepted manuscript); Wang, Singh, Ray 2021
+and Islam, Singh, Ray 2018 (record C3, works 6a and 6b, read in full); Dogan and Prestwich 2023, LOD 2023 (record
+B2, work 7a, read in full in the repository's plain-text rendition of the accepted manuscript); Marchesi, Trovò,
+Gatti 2020 (record B2, work 3, read in full); Borrero, Prokopyev, Sauré 2019 (record B3, work 2, read in full). Read
+on 11 Dec 2026: Alves, Antunes, Costa 2021 (record C, source 5, read in full); Sinha, Malo, Frantsev, Deb 2013 (record
+C, source 2, read in full: the arXiv version); Daulton, Balandat, Bakshy 2021 (record D, paper 1, read in full).
+
 Seen in search results or in the reference lists of the works read; titles and records only.
 
 | Lead | Where seen | Why it may matter | Access |
 |---|---|---|---|
-| Kanayama, Ito, Tamura, Karasuyama 2025, *Information-theoretic Bayesian optimization for bilevel optimization problems*, arXiv:2509.21725 | web search, 11 Dec 2026; authors from the arXiv record | expensive black boxes at both levels; one criterion for both levels (arXiv abstract) | arXiv HTML exists (HTTP 200) |
-| Audet, Dijon, Diouane 2026, *Benchmarking bilevel derivative-free optimization algorithms*, arXiv:2605.30531; GERAD G-2026-26 | web search; authors from the arXiv record | how to count the effort of both levels, and a "refereeing procedure" that discards non-admissible points (arXiv abstract) | arXiv HTML exists (HTTP 200) |
-| Fu, He, Tian, Tao 2024, *Convergence of Bayesian bilevel optimization*, ICLR 2024 | BILBO §2; Ekmekcioglu et al. §1.1 | guarantees for nested BO, but with gradients at the lower level | OpenReview PDF; HTTP 403 to a header request |
-| Beck, Ljubić, Schmidt 2023, *A survey on bilevel optimization under uncertainty*, EJOR 311(2), 401–426 | Ekmekcioglu et al., references | uncertainty and near-optimal followers: decision (1) | ScienceDirect; not tried |
-| Alves, Antunes, Costa 2021, *New concepts and an algorithm for multiobjective bilevel programming: optimistic, pessimistic and moderate solutions*, Operational Research 21 | Dogan and Prestwich, ref. [38] | tie rules when objectives are several: decision (1) | not tried |
-| Mejía-De-Dios et al. 2023, *Multiobjective bilevel optimization: a survey*, IEEE TSMC Systems 53, 5478–5490 | Dogan and Prestwich, ref. [29] | survey of multi-objective bilevel methods | not tried |
-| Kim, Pan, Hauser 2021, *MO-BBO*, ICRA 2021 | Dogan and Prestwich §1, ref. [30] | multi-objective bilevel BO in co-design | not tried |
-| Wang, Singh, Ray 2021 (CEC 2021); Islam, Singh, Ray 2018 (CEC 2018); Kieffer et al. 2017 (GECCO companion); Dogan and Prestwich 2023 (LOD 2023) | BILBO §2; Ekmekcioglu et al. §1.1 | the nested and conditional BO methods that works 2–3 compare against | not tried |
-| Marchesi, Trovò, Gatti 2020, PAC maximin strategies in simulation-based games with infinite strategy spaces, AAMAS 2020 | Bai et al. §1.1 | sample complexity for simulation-based games with continuous strategies | not tried |
-| Sinha, Malo, Frantsev, Deb 2013, regulator–mining-company Stackelberg game, CEC 2013; arXiv:1307.6250 | Dogan and Prestwich, ref. [46]; web search | the Kuusamo case: a regulator taxing a firm, two leader objectives | not tried |
-| Daulton, Balandat, Bakshy 2021, parallel BO of multiple noisy objectives (qNEHVI), NeurIPS 2021 | Dogan and Prestwich, ref. [39] | the acquisition for a noisy Pareto front in BoTorch: decision (3) | not tried |
-| Rodriguez-Roman and Ritchie 2018 | existing records (see *Starting facts*) | surrogate multi-objective toll design | see the existing records |
-| Mersha and Dempe 2006, *Linear bilevel programming with upper level constraints depending on the lower level solution*, Applied Mathematics and Computation 180(1), 247–254 | Zare et al., p. 6 and references | leader constraints that depend on the follower's answer, as our G: the target's constraint rule | not tried |
-| Cao and Leung 2002, *A partial cooperation model for non-unique linear two-level decision problems*, EJOR 140(1), 134–141 | Zare et al., pp. 4, 11 | between the optimistic and the pessimistic rule: decision (1) | not tried |
-| Borrero, Prokopyev, Sauré 2019, *Sequential interdiction with incomplete information and learning*, Operations Research (to appear in the source) | Zare et al., §6 | a leader who learns the follower's behaviour over repeated play | not tried |
+| Mejía-De-Dios et al. 2023, *Multiobjective bilevel optimization: a survey*, IEEE TSMC Systems 53, 5478–5490 | Dogan and Prestwich, ref. [29] | survey of multi-objective bilevel methods | not tried here; record C2, work 2 (22 Dec 2026): not read, IEEE Xplore refused automated access; listed under its *Needs a download* |
+| Kieffer et al. 2017 (GECCO companion) | BILBO §2; Ekmekcioglu et al. §1.1 | the nested BO method that works 2–3 compare against | not tried here; record C3, work 6c (22 Dec 2026): not read, a bot check and a restricted preprint; listed under its *Needs a download* |
+| Rodriguez-Roman and Ritchie 2018 | existing records (see *Starting facts*) | surrogate multi-objective toll design | see the existing records; record A3, work 6 (22 Dec 2026): not read, closed access (TR-A 137, 485–503, 2020, online 2018); listed under its *Needs a download* |
+| Mersha and Dempe 2006, *Linear bilevel programming with upper level constraints depending on the lower level solution*, Applied Mathematics and Computation 180(1), 247–254 | Zare et al., p. 6 and references | leader constraints that depend on the follower's answer, as our G: the target's constraint rule | not tried here; record C2, work 5 (22 Dec 2026): not read, not tried beyond the DOI (ScienceDirect); listed under its *Needs a download* |
+| Cao and Leung 2002, *A partial cooperation model for non-unique linear two-level decision problems*, EJOR 140(1), 134–141 | Zare et al., pp. 4, 11 | between the optimistic and the pessimistic rule: decision (1) | not tried here; record C2, work 6 (22 Dec 2026): not read (ScienceDirect); listed under its *Needs a download* |
 
 ## Needs a download
 
+Read in the second round (22 Dec 2026): Beck, Ljubić, Schmidt 2023 (record B3, work 1, read in part: the preprint,
+pp. 1–29, 32, 36–43).
+
 - Works 1–5 were read as HTML. Work 6 (Zare et al. 2020) was read from the local PDF in `data/literature/`.
-- No lead above is needed for the four decisions now. If decision (1) needs more theory of near-optimal
-  followers, Beck et al. 2023 is the first to obtain; it was not tried, so its size is not known.
+- No lead above is needed for the four decisions now.
 - Eichfelder 2010 (named under *Starting facts*) is read in record C, source 6.

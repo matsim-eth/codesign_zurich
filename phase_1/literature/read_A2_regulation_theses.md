@@ -382,39 +382,38 @@ set of Ameli et al. 2021, doi:10.25578/MLIDRM (p. 103; bibliography). No optimis
 
 ## Leads not read
 
+Read in the second round (22 Dec 2026): Mo, Cao, Zhang, Shen, Zhao 2021 (record A5, work 8, read in full); Picheny,
+Binois, Habbal 2019 (record B2, work 6, read in full); Wang, Xu, Zhang 2023 (record A3, work 5, read in part: all
+text, not the tables); Ke, Zhu, Yang, He 2021 (record A5, work 7, read in full: the accepted manuscript); Liu,
+Bansal, Daziano, Samaranayake 2019 (record A3, work 1, read in full); Gao and Li 2023 (record A5, work 2, read in
+full). Read on 11 Dec 2026: Hörl, Becker, Axhausen 2021 (record E, entry 1, read in full; record A4, work 1, points
+to it).
+
 Cited in the parts read; nothing below is a finding.
 
 - **Rüth, Balac, Hörl, Axhausen 2021**, *System level policies for automated transit on-demand services: A case
   study for Zurich, Switzerland*, ETH report, doi:10.3929/ethz-b-000474208 (Cortina, p. 30; Fig. 1.4b, p. 31). A
   Zurich service area that excludes zones with high PT accessibility, and a pick-up and drop-off tax that grows with
-  PT accessibility. Close to our knobs Z and γ. The simulator used is not stated in the thesis.
-- **Mo, Cao, Zhang, Shen, Zhao 2021**, *Competition between shared autonomous vehicles and public transit: A case
-  study in Singapore*, TR-C 127, 103058 (Cortina §2.1, p. 44; Table 2.1). A simulation with unregulated,
-  profit-oriented AVs.
-- **Picheny, Binois, Habbal 2019**, *A Bayesian optimization approach to find Nash equilibria*, Journal of Global
-  Optimization 73, 171–192 (Cortina §6.3, p. 190). Equilibria of expensive black-box games; relevant if a second
-  operator is added.
-- **Wang, Xu, Zhang 2023**, *High-dimensional multi-objective Bayesian optimization with block coordinate updates:
-  Case studies in intelligent transportation system*, IEEE Transactions on Intelligent Transportation Systems
-  (Cortina §6.1, p. 188). MOBO on simulation-based transport problems with many variables.
+  PT accessibility. Close to our knobs Z and γ. The simulator used is not stated in the thesis. Record A4, work 2
+  (22 Dec 2026): not read; listed under its *Needs a download* at low priority, because work 2b, a 2023 article of
+  the same authors (read in full), holds both policies. Record A4 gives the first author as Räth.
 - **Zhu, Xu, He, Yang 2021**, *Competition between the transportation network company and the government with
   subsidies to public transit riders*, TR-E 152, 102426 (Hryhoryeva, p. 31). A bilevel government–operator model with
-  subsidies for first- and last-mile rides.
-- **Ke, Zhu, Yang, He 2021**, *Equilibrium analyses and operational designs of a coupled market with substitutive
-  and complementary ride-sourcing services to public transits*, TR-E 148, 102236, and **Ke, Li, Yang, Yin 2021**,
-  *Pareto-efficient solutions and
-  regulations of congested ride-sourcing markets with heterogeneous demand and supply*, TR-E 154, 102483
-  (Hryhoryeva §2.4.4, p. 25; p. 71). Analytical equilibria: a "second-best" regulation with a floor on the operator's
-  profit, and Pareto-efficient regulation.
+  subsidies for first- and last-mile rides. Record A5, work 5 (22 Dec 2026): not read, no open copy found; listed
+  under its *Needs a download*.
+- **Ke, Li, Yang, Yin 2021**, *Pareto-efficient solutions and regulations of congested ride-sourcing markets with
+  heterogeneous demand and supply*, TR-E 154, 102483 (Hryhoryeva §2.4.4, p. 25; p. 71). Analytical equilibria: a
+  "second-best" regulation with a floor on the operator's profit, and Pareto-efficient regulation. Record A5, work 6
+  (22 Dec 2026): not read, the repository copy could not be opened; listed under its *Needs a download*.
 - **Galuzio, de Vasconcelos Segundo, Coelho, Mariani 2020**, *MOBOpt – multi-objective Bayesian optimization*,
-  SoftwareX 12, 100520 (Cortina, p. 152). The library behind Cortina's search.
+  SoftwareX 12, 100520 (Cortina, p. 152). The library behind Cortina's search. Record D2, work 7 (22 Dec 2026): the
+  paper not read, ScienceDirect closed the connection; listed under its *Needs a download*; the library's code was
+  read instead.
 - **DIT4TraM Deliverable D5.2** (2024), *Short-term and long-term fair cooperation schemes towards social optimum*,
   dit4tram.eu/downloads (Hryhoryeva, pp. 5, 71, 101). The source of Hryhoryeva's chapters 4–5; its author list
-  includes Cortina and Geroliminis.
+  includes Cortina and Geroliminis. Record C3, work 8 (22 Dec 2026): not read, the project website is closed; listed
+  under its *Needs a download*.
 - **Cortina, Khalesian, Leclercq 2024**, TRB 103rd Annual Meeting poster, *Multi-modal Traffic Management
   Optimization Using Gaussian Process and Pareto-based Multi-Objective Evolutionary Approach* (Cortina, pp. 40,
-  137). A later version of chapter 5's method.
-- Already listed in record A: Liu, Bansal, Daziano, Samaranayake 2019 (Cortina §5.1, pp. 137–138: Bayesian
-  optimisation of an MoD operator's fleet sizes and fares); Hörl, Becker, Axhausen 2021 (Cortina, p. 28); Gao and Li
-  (Cortina, pp. 30, 32: 2023, arXiv:2301.05798; record A: 2024). Daulton, Balandat, Bakshy 2021 has an entry in
-  record D (`read_D_mobo_libraries.md`).
+  137). A later version of chapter 5's method. Record C3, work 7 (22 Dec 2026): not read, no full text found.
+- Daulton, Balandat, Bakshy 2021 has an entry in record D (`read_D_mobo_libraries.md`).

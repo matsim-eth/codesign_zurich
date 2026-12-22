@@ -359,22 +359,13 @@ Study context read first: `phase_1/scoping.tex`, *Target* (k = 4 objectives, con
 
 ## Leads not read
 
-- S. Daulton, M. Balandat, E. Bakshy (2020). *Differentiable Expected Hypervolume Improvement for Parallel
-  Multi-Objective Bayesian Optimization*, NeurIPS 2020 (Paper 1, ref. [11]): origin of qEHVI, qParEGO and qNParEGO.
-- S. Daulton, X. Wan, D. Eriksson, M. Balandat, M. A. Osborne, E. Bakshy (2022). *Bayesian optimization over
-  discrete and mixed spaces via probabilistic reparameterization*, NeurIPS 2022 (Paper 2, ref. [15]): for the
-  vehicle type, the fleet size and the zone subsets.
-- B. Letham, B. Karrer, G. Ottoni, E. Bakshy (2019). *Constrained Bayesian optimization with noisy experiments*,
-  Bayesian Analysis 14(2), DOI 10.1214/18-BA1110 (BoTorch, *Constraints*, footnote 2; Paper 1, ref. [37]).
-- D. Eriksson, M. Poloczek (2021). *Scalable constrained Bayesian optimization* (SCBO), AISTATS 2021 (Paper 2,
-  ref. [22]).
-- D. Horn, M. Dagge, X. Sun, B. Bischl (2017). *First investigations on noisy model-based multi-objective
-  optimization*, DOI 10.1007/978-3-319-54157-0_21 (Paper 1, ref. [26]): the simulation community's view on noise.
-- E. C. Garrido-Merchán, D. Hernández-Lobato (2019, 2020). Predictive entropy search with constraints, and its
-  parallel version (Paper 1, refs. [20, 21]).
-- Ax tutorial *Automating Orchestration* (https://ax.dev/docs/tutorials/automating/): how to write `IRunner`
-  and `IMetric`.
-- BoTorch tutorials *multi_objective_bo* and *constrained_multi_objective_bo* (botorch.org/docs/tutorials/).
+Read in the second round (22 Dec 2026), all in record D2: Daulton, Balandat, Bakshy 2020 (work 3, read in full);
+Daulton, Wan, Eriksson, Balandat, Osborne, Bakshy 2022 (work 2, read in full); Letham, Karrer, Ottoni, Bakshy 2019
+(work 1, read in full); Eriksson, Poloczek 2021 (work 4, read in full); Horn, Dagge, Sun, Bischl 2017 (work 5, read
+in full); Garrido-Merchán, Hernández-Lobato 2019 and 2020 (work 6: the first read in full in its 2016 arXiv version,
+its 2019 journal version not read; the second read in part, arXiv v2); the Ax tutorial *Automating Orchestration*
+(work 8a, read in full); the BoTorch tutorials *multi_objective_bo* and *constrained_multi_objective_bo* (works 8b and
+8c, read in full). Record D2 names the exceptions of each full reading in its entries. No lead of this list remains.
 
 ## Needs a download
 
