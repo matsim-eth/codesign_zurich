@@ -77,7 +77,12 @@ class Operator(Player):
         self.num_restarts, self.raw_samples = num_restarts, raw_samples
         self.model = None
         self._X_o: torch.Tensor | None = None
+        self._round_seed = seed
         self._calls = 0
+
+    def begin_round(self, seed: int) -> None:
+        """Start a round of proposals: the samplers of its calls are seeded from `seed` and the call index."""
+        self._round_seed, self._calls = seed, 0
 
     def update(self, X_m: torch.Tensor, X_o: torch.Tensor, profit: torch.Tensor) -> None:
         """Fit the shared GP of the profit on [x_M, x_O]."""
@@ -139,7 +144,7 @@ class Operator(Player):
         known = torch.unique(self._X_o, dim=0)
         baseline = torch.cat([x_m.expand(len(known), -1), known], dim=-1)
         self._calls += 1
-        acq = qLogNoisyExpectedImprovement(model, X_baseline=baseline, sampler=_sampler(self.seed + self._calls))
+        acq = qLogNoisyExpectedImprovement(model, X_baseline=baseline, sampler=_sampler(self._round_seed + self._calls))
         fixed = {i: float(x_m[0, i]) for i in range(dim_m)}
         cand = maximise(acq, dim_m + dim_o, [(dim_m, self.space_o)], q=q, num_restarts=self.num_restarts,
                         raw_samples=self.raw_samples, fixed=fixed)
@@ -196,7 +201,12 @@ class Municipality(Player):
         self.k, self.h = n_objectives, n_constraints
         self.num_restarts, self.raw_samples, self.seed = num_restarts, raw_samples, seed
         self.model = None
+        self._round_seed = seed
         self._calls = 0
+
+    def begin_round(self, seed: int) -> None:
+        """Start a round of proposals: the samplers of its calls are seeded from `seed` and the call index."""
+        self._round_seed, self._calls = seed, 0
 
     def update(self, X_m: torch.Tensor, X_o: torch.Tensor, F: torch.Tensor, G: torch.Tensor | None) -> None:
         """Fit a ModelListGP of F (and G) on [x_M, x_O]."""
@@ -280,7 +290,7 @@ class Municipality(Player):
         model = fit_model_list(X, Y)
         self._calls += 1
         acq = qLogNoisyExpectedHypervolumeImprovement(model, ref_point=ref_point, X_baseline=X, alpha=self.alpha(),
-                                                      sampler=_sampler(self.seed + self._calls), **kwargs)
+                                                      sampler=_sampler(self._round_seed + self._calls), **kwargs)
         return maximise(acq, dim_m, [(0, self.space_m)], q=q, num_restarts=self.num_restarts,
                         raw_samples=self.raw_samples)
 
@@ -291,7 +301,7 @@ class Municipality(Player):
         model = fit_model_list(X, gw)
         self._calls += 1
         objective = GenericMCObjective(lambda Z, X=None: -Z.clamp_min(0.0).sum(dim=-1))
-        acq = qSimpleRegret(model, sampler=_sampler(self.seed + self._calls), objective=objective)
+        acq = qSimpleRegret(model, sampler=_sampler(self._round_seed + self._calls), objective=objective)
         return maximise(acq, self.space_m.dim, [(0, self.space_m)], q=q, num_restarts=self.num_restarts,
                         raw_samples=self.raw_samples)
 

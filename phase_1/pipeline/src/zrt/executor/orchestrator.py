@@ -24,12 +24,30 @@ class Orchestrator:
         self.poll_seconds = poll_seconds
         self.sleep = sleep
 
-    def run_all(self, folders: list[RunFolder]) -> list[RunRecord]:
-        """Run every folder; the records come in the order of the folders."""
+    def run_all(self, folders: list[RunFolder], *, on_record: Callable[[RunFolder, RunRecord], None] | None = None,
+                on_submit: Callable[[RunFolder, JobHandle], None] | None = None,
+                handles: dict[int, JobHandle] | None = None) -> list[RunRecord]:
+        """Run every folder; the records come in the order of the folders.
+
+        `on_record(folder, record)` is called once per run, as soon as its record is final: the job ended, the
+        submission failed, or the polling failed too often. `on_submit(folder, handle)` is called once per job,
+        as soon as it is submitted. An error in a callback is logged and does not stop the other runs.
+        `handles` maps the index of a folder to the handle of its job, submitted by an earlier call (a resume):
+        the job is polled and not submitted again.
+        """
         records: dict[int, RunRecord] = {}
-        active: dict[int, JobHandle] = {}
+        active: dict[int, JobHandle] = dict(handles or {})
         errors: dict[int, int] = {}  # consecutive polling errors per run
-        queue = list(range(len(folders)))
+        queue = [i for i in range(len(folders)) if i not in active]
+
+        def final(i: int, record: RunRecord) -> None:
+            records[i] = record
+            if on_record is not None:
+                try:
+                    on_record(folders[i], record)
+                except Exception as exc:
+                    log.warning("the record of run %s could not be passed on: %s", folders[i].run_id, exc)
+
         while queue or active:
             while queue and len(active) < self.max_parallel:
                 i = queue.pop(0)
@@ -37,13 +55,19 @@ class Orchestrator:
                     active[i] = self.executor.submit(folders[i])
                 except Exception as exc:
                     log.warning("submission of run %s failed: %s", folders[i].run_id, exc)
-                    records[i] = self.executor.failure_record(folders[i], str(exc))
+                    final(i, self.executor.failure_record(folders[i], str(exc)))
+                    continue
+                if on_submit is not None:
+                    try:
+                        on_submit(folders[i], active[i])
+                    except Exception as exc:
+                        log.warning("the job of run %s could not be passed on: %s", folders[i].run_id, exc)
             for i, handle in list(active.items()):
                 try:
                     if self.executor.state(handle) in ("pending", "running"):
                         errors[i] = 0
                         continue
-                    records[i] = self.executor.finish(handle)
+                    record = self.executor.finish(handle)
                 except Exception as exc:
                     # the job may still run on the cluster: retry at the next poll, give up after many errors
                     errors[i] = errors.get(i, 0) + 1
@@ -52,9 +76,10 @@ class Orchestrator:
                     if errors[i] < self.max_poll_errors:
                         continue
                     self.executor.cancel_quietly(handle)
-                    records[i] = self.executor.failure_record(
+                    record = self.executor.failure_record(
                         handle.folder, f"polling failed {errors[i]} times: {exc}")
                 del active[i]
+                final(i, record)
             if active or (queue and len(active) >= self.max_parallel):
                 self.sleep(self.poll_seconds)
         return [records[i] for i in range(len(folders))]

@@ -1,5 +1,5 @@
 """Data objects of the study: the YAML file formats."""
-from .common import ID, KnobValue, Model, dump_yaml, from_yaml_text, load_yaml, to_yaml_text
+from .common import ID, KnobValue, Model, dump_yaml, from_yaml_text, load_yaml, to_yaml_text, write_text_atomic
 from .experiment import Experiment, SearchSettings
 from .knob_domains import KnobDomain, KnobDomains
 from .knobs import KNOBS, KnobInfo, KnobKind, Owner, knob_info
@@ -20,7 +20,7 @@ from .settings import PersonalSettings
 
 __all__ = [
     "ID", "KnobValue", "Model", "dump_yaml", "from_yaml_text", "load_yaml", "to_yaml_text",
-    "Experiment", "SearchSettings", "KnobDomain", "KnobDomains",
+    "write_text_atomic", "Experiment", "SearchSettings", "KnobDomain", "KnobDomains",
     "KNOBS", "KnobInfo", "KnobKind", "Owner", "knob_info",
     "AggregatorSpec", "MetricDefinition", "MetricDefinitions", "MetricFilter", "MoneyFlowDefinition",
     "MoneyFlowsDefinition", "TimeBins", "TimeWindow",

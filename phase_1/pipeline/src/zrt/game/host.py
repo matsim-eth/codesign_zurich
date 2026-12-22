@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from zrt.builder.matsim_config import MatsimConfig
-from zrt.data import PersonalSettings, RunFile, from_yaml_text
+from zrt.data import PersonalSettings, RunFile, from_yaml_text, write_text_atomic
 from zrt.flow import inside_git_repository
 from zrt.hosts import CommandResult, LocalHost
 
@@ -42,21 +42,41 @@ _CONFIG_TEXT = f"""<?xml version="1.0" ?>
 class GameHost(LocalHost):
     """Plays Euler for the game.
 
-    `fail_fraction` makes that fraction of the jobs end in the state FAILED, chosen at random from `seed`; the
-    reference run never fails unless `fail_reference` is set (without it, no experiment can start).
+    `fail_fraction` makes that fraction of the jobs end in the state FAILED. Whether a job fails is a fixed function
+    of `seed` and the run id, so that a stopped and resumed experiment fails the same runs as an uninterrupted one;
+    the reference run never fails unless `fail_reference` is set (without it, no experiment can start).
+
+    `stop_after=N` is an option of this test tool, to test a stop and a resume: after N jobs have been submitted,
+    the next submission raises `KeyboardInterrupt`, as a crash or Ctrl-C would. The reference run counts as one job
+    (the first), so `stop_after=1` stops at the first run of the first batch and `stop_after=0` at the reference
+    run. The job that raises is not run.
+
+    `state_dir`, if given, keeps the job table in files `<job id>.yaml` there, written atomically. A new host with the
+    same folder (the resumed process) then answers `sacct` for the jobs of the earlier one and continues the job
+    numbers. Each experiment needs its own folder (the command line uses `<local_cache_dir>/game/jobs/<experiment
+    id>`): two hosts that share a folder number their jobs alike and overwrite each other's files. Without
+    `state_dir`, the table lives in memory only.
     """
 
     def __init__(self, *, fail_fraction: float = 0.0, seed: int = 0, fail_reference: bool = False,
-                 code_version: str = GAME_CODE_VERSION, model_tag: str = GAME_MODEL_TAG) -> None:
+                 code_version: str = GAME_CODE_VERSION, model_tag: str = GAME_MODEL_TAG,
+                 stop_after: int | None = None, state_dir: Path | None = None) -> None:
         super().__init__()
         if not 0.0 <= fail_fraction <= 1.0:
             raise ValueError("fail_fraction must be in [0, 1]")
+        if stop_after is not None and stop_after < 0:
+            raise ValueError("stop_after must be at least 0")
         self.fail_fraction = fail_fraction
         self.fail_reference = fail_reference
         self.code_version = code_version
         self.model_tag = model_tag
-        self._rng = random.Random(seed)
-        self._jobs = itertools.count(1000)
+        self.seed = seed
+        self.stop_after = stop_after
+        self.state_dir = Path(state_dir) if state_dir is not None else None
+        first_job = 1000
+        if self.state_dir is not None and self.state_dir.is_dir():
+            first_job = max([int(p.stem) for p in self.state_dir.glob("*.yaml") if p.stem.isdigit()] + [999]) + 1
+        self._jobs = itertools.count(first_job)
         self._states: dict[str, tuple[str, datetime, datetime]] = {}
         self._games: dict[tuple[str, int], GameFile] = {}
         self.submitted: list[str] = []          # the run ids, in the order of submission
@@ -106,11 +126,14 @@ class GameHost(LocalHost):
     def _sbatch(self, script: str) -> CommandResult:
         root = Path(script).parent
         run = from_yaml_text(self.read_text(f"{root.as_posix()}/run_file.yaml"), RunFile)
+        if self.stop_after is not None and len(self.submitted) >= self.stop_after:
+            raise KeyboardInterrupt(f"the game host stops after {self.stop_after} jobs (stop_after)")
         job = str(next(self._jobs))
         self.submitted.append(run.run_id)
         start = datetime.now(timezone.utc)
         error = None
-        if self._rng.random() < self.fail_fraction and (self.fail_reference or not run.is_reference):
+        draw = random.Random(f"{self.seed}:{run.run_id}").random()       # a function of the seed and the run id
+        if draw < self.fail_fraction and (self.fail_reference or not run.is_reference):
             error = "the game host made this job fail (fail_fraction)"
         else:
             try:
@@ -121,7 +144,20 @@ class GameHost(LocalHost):
             log.warning("game job %s of run %s failed: %s", job, run.run_id, error)
             self.write_text(f"{root.as_posix()}/slurm-{job}.err", error + "\n")
         self._states[job] = ("FAILED" if error else "COMPLETED", start, datetime.now(timezone.utc))
+        self._save_job(job)
         return CommandResult(0, job + "\n", "")
+
+    def _save_job(self, job: str) -> None:
+        if self.state_dir is not None:
+            state, start, end = self._states[job]
+            write_text_atomic(self.state_dir / f"{job}.yaml",
+                              yaml.safe_dump({"state": state, "start": start.isoformat(), "end": end.isoformat()}))
+
+    def _load_job(self, job: str) -> None:
+        path = None if self.state_dir is None else self.state_dir / f"{job}.yaml"
+        if path is not None and path.is_file():
+            d = yaml.safe_load(path.read_text(encoding="utf-8"))
+            self._states[job] = (d["state"], datetime.fromisoformat(d["start"]), datetime.fromisoformat(d["end"]))
 
     def _play(self, root: Path, run: RunFile) -> None:
         """Run the game on a run folder; write the kept output files into `<run folder>/outputs/`."""
@@ -134,6 +170,8 @@ class GameHost(LocalHost):
                 table.to_csv(out / name, index=False, lineterminator="\n")
 
     def _sacct(self, job: str) -> CommandResult:
+        if job not in self._states:
+            self._load_job(job)
         if job not in self._states:
             return CommandResult(1, "", f"sacct: error: Invalid job id specified: {job}")
         state, start, end = self._states[job]
@@ -166,11 +204,12 @@ def prepare_game(settings: PersonalSettings, experiment_file: Path) -> PersonalS
         raise FileNotFoundError(f"the game file {source} is missing: it must lie beside the experiment file")
     target = scenario / GAME_FILE
     if not target.is_file() or target.read_bytes() != source.read_bytes():
-        shutil.copyfile(source, target)
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")       # atomic: parallel experiments share it
+        shutil.copyfile(source, tmp)
+        os.replace(tmp, target)
     config = scenario / GAME_CONFIG
     if not config.is_file() or config.read_text(encoding="utf-8") != _CONFIG_TEXT:
-        with config.open("w", encoding="utf-8", newline="\n") as f:
-            f.write(_CONFIG_TEXT)
+        write_text_atomic(config, _CONFIG_TEXT)
     return settings.model_copy(update={
         "runs_root": (root / "runs").as_posix(),
         "scenario_dir": scenario.as_posix(),

@@ -13,7 +13,7 @@ from zrt.cli import main
 from zrt.data import (Experiment, KnobDomains, MetricDefinitions, PersonalSettings, Profile, RunFile, RunRecord,
                       SearchResult, Strategy, dump_yaml, from_yaml_text, load_yaml)
 from zrt.executor import Orchestrator, RunExecutor
-from zrt.flow import EvaluationFile, ExperimentFlow
+from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch
 from zrt.game import FLEET_FILE, PERSONS_FILE, GameRun, expected, load_game, sample_counts, simulate, stream_seed, systematic
 from zrt.game.appliers import game_registry
 from zrt.game.host import GAME_CODE_VERSION, GAME_MODEL_TAG, GameHost, prepare_game
@@ -379,3 +379,89 @@ def test_expected_agrees_with_truth_module():
                   **{k: float(out.flows[k][0]) for k in ("R", "C", "T", "I")}}
         for k, v in theirs.items():
             assert mine[k] == pytest.approx(v, rel=1e-9, abs=1e-12), (d, k)
+
+
+# -- a stop and a resume of the experiment ----------------------------------------------------------------------
+
+def small_game_experiment(base: Path, max_parallel: int) -> Path:
+    """A copy of the example game with a budget of 10 runs (a design of 6, then a batch of 4), in `base`."""
+    folder = base / "files"
+    folder.mkdir(parents=True)
+    for name in ("game.yaml", "knob_domains.yaml", "metric_definitions.yaml"):
+        (folder / name).write_bytes((EXAMPLES / name).read_bytes())
+    text = (EXAMPLES / "experiment.yaml").read_text(encoding="utf-8")
+    for old, new in (("budget_runs: 24", "budget_runs: 10"), ("initial_policies: 6", "initial_policies: 3"),
+                     ("initial_responses: 3", "initial_responses: 2"), ("batch_policies: 3", "batch_policies: 2"),
+                     ("max_parallel: 1", f"max_parallel: {max_parallel}")):
+        assert old in text
+        text = text.replace(old, new)
+    (folder / "experiment.yaml").write_text(text, encoding="utf-8")
+    return folder / "experiment.yaml"
+
+
+def game_experiment(base: Path, experiment_file: Path, **host_options) -> tuple[ExperimentFlow, GameHost]:
+    """A flow with a new game host (a new process) on the folders of `base`."""
+    pytest.importorskip("botorch")
+    settings = prepare_game(PersonalSettings(local_cache_dir=str(base / "cache")), experiment_file)
+    host = GameHost(state_dir=Path(settings.runs_root).parent / "jobs", **host_options)
+    exp = load_yaml(experiment_file, Experiment)
+    executor = RunExecutor(settings, host, poll_seconds=0, sleep=lambda s: None)
+    flow = ExperimentFlow(exp, experiment_file, settings, host,
+                          builder=RunBuilder(settings, host, game_registry()),
+                          orchestrator=Orchestrator(executor, max_parallel=exp.max_parallel, poll_seconds=0,
+                                                    sleep=lambda s: None),
+                          results_dir=base / "results")
+    return flow, host
+
+
+@pytest.mark.parametrize("max_parallel, fail_fraction, stop_after", [
+    (1, 0.0, 3),      # inside the first design: the reference and two runs are done
+    (3, 0.25, 9),     # inside the second batch, with failing jobs; two jobs of the batch have ended, unrecorded
+    (3, 0.0, 1),      # right after the reference run, before the first run is submitted
+])
+def test_a_stopped_and_resumed_experiment_gives_the_result_of_an_uninterrupted_one(
+        tmp_path, max_parallel, fail_fraction, stop_after):
+    options = {"fail_fraction": fail_fraction, "seed": 0}
+    whole_file = small_game_experiment(tmp_path / "whole", max_parallel)
+    flow, host = game_experiment(tmp_path / "whole", whole_file, **options)
+    expected = flow.run()
+    assert expected is not None and len(expected.evaluations) == 10
+
+    cut_file = small_game_experiment(tmp_path / "cut", max_parallel)
+    flow1, host1 = game_experiment(tmp_path / "cut", cut_file, stop_after=stop_after, **options)
+    with pytest.raises(KeyboardInterrupt):
+        flow1.run()
+    assert len(host1.submitted) == stop_after
+    pending = load_yaml(flow1.pending_path, PendingBatch)
+    assert not pending.done and pending.runs                     # the batch in progress is on disk
+    done_before = [r.run_id for r in pending.runs if r.evaluation is not None]
+    flow2, host2 = game_experiment(tmp_path / "cut", cut_file, **options)
+    result = flow2.run()
+
+    assert result == expected
+    assert load_yaml(flow2.results_dir / "search_result.yaml", SearchResult) == \
+        load_yaml(flow.results_dir / "search_result.yaml", SearchResult)
+    evals = load_yaml(flow2.evaluations_path, EvaluationFile).evaluations
+    assert evals == load_yaml(flow.evaluations_path, EvaluationFile).evaluations
+    ids = [e.run_id for e in evals]
+    assert ids == [f"game-quick-r{i:04d}" for i in range(10)]    # no index used twice, none skipped
+    assert load_yaml(flow2.pending_path, PendingBatch).done
+    # a job that was submitted before the stop is not submitted again, and the reference is not run again
+    assert not set(host1.submitted) & set(host2.submitted)
+    assert len(host1.submitted) + len(host2.submitted) == len(host.submitted)
+    assert all(i in ids for i in done_before)
+
+
+def test_a_resumed_flow_polls_a_job_that_the_first_process_submitted(tmp_path):
+    """Three jobs in parallel: the stop comes at the third run, two jobs of the batch are submitted and unrecorded."""
+    cut_file = small_game_experiment(tmp_path, 3)
+    flow1, host1 = game_experiment(tmp_path, cut_file, stop_after=3)      # the reference, then two runs
+    with pytest.raises(KeyboardInterrupt):
+        flow1.run()
+    pending = load_yaml(flow1.pending_path, PendingBatch)
+    assert [r.job_id is not None for r in pending.runs][:3] == [True, True, False]
+    assert all(r.evaluation is None for r in pending.runs)                # none was recorded before the stop
+    flow2, host2 = game_experiment(tmp_path, cut_file)
+    flow2.run()
+    assert not set(host1.submitted) & set(host2.submitted)
+    assert set(host1.submitted) | set(host2.submitted) == {f"game-quick-r{i:04d}" for i in range(10)} | {"game-quick-ref"}

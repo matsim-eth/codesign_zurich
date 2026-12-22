@@ -555,3 +555,123 @@ def test_delta_is_checked():
     s = SearchSettings(epsilon=0.1, budget_runs=5, delta=[0.1])
     with pytest.raises(ValueError, match="delta has 1 entries"):
         SearchDriver(toy_domains(), s, toy_simulator()[1], ["F1", "F2"], [], "toy")
+
+
+# ----- the first design runs once, whatever its runs gave -----
+
+def _failing_simulator(fail_runs: set[int], batches: list[list[Profile]]):
+    """A toy simulator: the runs with these numbers (from 0) fail; the sizes and profiles of the batches are kept."""
+    count = [0]
+
+    def simulate(profiles: list[Profile]) -> list[Evaluation]:
+        batches.append(list(profiles))
+        out = []
+        for p in profiles:
+            n, count[0] = count[0], count[0] + 1
+            if n in fail_runs:
+                out.append(Evaluation(run_id=f"toy-r{n:04d}", profile=p, status="failed"))
+            else:
+                profit, f, g = toy_eval(*toy_values(p))
+                out.append(Evaluation(run_id=f"toy-r{n:04d}", profile=p, status="completed", objectives=f,
+                                      constraints=g, profit=profit))
+        return out
+
+    return simulate
+
+
+def test_failed_runs_of_the_first_design_are_not_run_again():
+    batches: list[list[Profile]] = []
+    result = _driver(_failing_simulator({1, 4}, batches), budget=14).run()
+    assert [len(b) for b in batches] == [6, 4, 4]               # the design once, then regular batches
+    assert len(result.evaluations) == 14
+    keys = [SearchDriver._key(p) for b in batches for p in b]
+    assert len(set(keys)) == 14                                 # no point twice
+    assert result.policies
+
+
+def test_all_runs_of_the_first_design_fail():
+    batches: list[list[Profile]] = []
+    result = _driver(_failing_simulator(set(range(6)), batches), budget=14).run()
+    assert [len(b) for b in batches] == [6, 4, 4]               # no model after the design: space-filling batches
+    assert len(result.evaluations) == 14 and [e.status for e in result.evaluations[:6]] == ["failed"] * 6
+    assert len({SearchDriver._key(e.profile) for e in result.evaluations}) == 14
+
+
+def test_a_prior_with_part_of_the_design_gets_the_remaining_points_only():
+    batches: list[list[Profile]] = []
+    _driver(_failing_simulator(set(), batches), budget=6).run()
+    design = batches[0]
+    prior = [Evaluation(run_id=f"toy-r{i:04d}", profile=p, status="completed", objectives=toy_eval(*toy_values(p))[1],
+                        constraints=toy_eval(*toy_values(p))[2], profit=true_profit(p)) for i, p in enumerate(design[:4])]
+    rest: list[list[Profile]] = []
+    _driver(_failing_simulator(set(), rest), budget=6).run(prior=prior)
+    assert rest == [design[4:]]                                 # the two missing points, and nothing else
+
+
+# ----- a stop and a resume equal one uninterrupted search -----
+
+def _recording_simulator(store: list[Evaluation], stop_at_call: int | None = None, offset: int = 0):
+    """A toy simulator that records every evaluation in `store` and raises KeyboardInterrupt after a batch.
+
+    The stop comes on call number `stop_at_call` (from 1), after the whole batch is recorded, as a crash between
+    two batches would come. The run ids count from `offset`, the number of runs made before.
+    """
+    calls = [0]
+
+    def simulate(profiles: list[Profile]) -> list[Evaluation]:
+        calls[0] += 1
+        out = []
+        for p in profiles:
+            profit, f, g = toy_eval(*toy_values(p))
+            out.append(Evaluation(run_id=f"toy-r{offset + len(store) + len(out):04d}", profile=p, status="completed",
+                                  objectives=f, constraints=g, profit=profit))
+        store.extend(out)
+        if calls[0] == stop_at_call:
+            raise KeyboardInterrupt
+        return out
+
+    return simulate
+
+
+def _resume_driver(simulate, budget: int, reserve: int):
+    settings = SearchSettings(epsilon=0.02, budget_runs=budget, initial_policies=3, initial_responses=2,
+                              batch_policies=2, batch_responses=2, seed=1, reserve=reserve)
+    return SearchDriver(toy_domains(), settings, simulate, ["F1", "F2"], ["G1"], "toy",
+                        num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128)
+
+
+@pytest.mark.parametrize("stop_call", [1, 2, 3])
+def test_stop_and_resume_equal_one_search(stop_call):
+    """Budget 14, reserve 4: the batches are the design (6), one of 4 and the reserve (4); stop after each."""
+    whole: list[Evaluation] = []
+    expected = _resume_driver(_recording_simulator(whole), 14, 4).run()
+    assert len(whole) == 14
+    first: list[Evaluation] = []
+    with pytest.raises(KeyboardInterrupt):
+        _resume_driver(_recording_simulator(first, stop_call), 14, 4).run()
+    assert len(first) == [6, 10, 14][stop_call - 1]
+    second: list[Evaluation] = []
+    resumed = _resume_driver(_recording_simulator(second, offset=len(first)), 14, 4).run(prior=list(first))
+    assert len(first) + len(second) == 14
+    assert resumed.evaluations == expected.evaluations
+    assert [(e.profile, e.objectives, e.profit) for e in resumed.evaluations] == \
+        [(e.profile, e.objectives, e.profit) for e in expected.evaluations]
+    assert resumed.policies == expected.policies and resumed.front == expected.front
+    assert resumed.method == expected.method
+
+
+def test_stop_and_resume_twice_equal_one_search():
+    whole: list[Evaluation] = []
+    expected = _resume_driver(_recording_simulator(whole), 14, 4).run()
+    store: list[Evaluation] = []
+    for stop in (1, 1, None):
+        prior = list(store)
+        sim = _recording_simulator(store, stop)                    # one store: the run ids go on from its length
+        driver = _resume_driver(sim, 14, 4)
+        if stop is None:
+            result = driver.run(prior=prior)
+        else:
+            with pytest.raises(KeyboardInterrupt):
+                driver.run(prior=prior)
+    assert result.evaluations == expected.evaluations and result.policies == expected.policies
+    assert result.front == expected.front

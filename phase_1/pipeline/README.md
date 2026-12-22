@@ -210,6 +210,16 @@ its budget and uses them in its models. New runs get new identifiers: the number
 in the results folder, and an identifier is never used twice. A profile that failed is run again under a new
 identifier. A run that cannot be built gives a failed run, not a crash.
 
+The flow writes `pending.yaml` before it runs a batch: the run identifiers and profiles of the batch, the job
+identifier of each run once it is submitted, and the evaluation of each run once it has ended. A run that ended
+is never run again. One stop is an exception: a stop between the submission of a job and the record of its
+identifier makes the next call submit that run again. When the command stops inside a batch, the next call finishes
+that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits the runs that were
+not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then the search goes
+on. The search draws its random numbers from its seed and the number of evaluations so far, so a stopped and
+resumed search gives the result of an uninterrupted one with the same seed. Every checkpoint file is written to a
+temporary file and renamed, so a stop during a write leaves the old file or the new one.
+
 A pilot exits with code 1 when any of its runs failed. The last lines say how many.
 
 ### 3.3 Run a long experiment
@@ -285,15 +295,31 @@ zrt experiment examples/game/experiment.yaml --host game
   the experiment file; it is copied into a stand-in of the model folder.
 - Where the files go: everything under `<local_cache_dir>/game` (default `~/.cache/zrt/game`), outside every git
   repository: `runs/` (the run folders and their outputs), `model/scenario/` (the stand-in of the model clone),
-  `results/experiments/game-quick/` (the results, as in section 3.1). The command stops if this folder is inside a
-  git repository. It ignores `runs_root`, `scenario_dir` and `results_store_dir` of your settings, so it never writes
-  into the results store. `--results-dir` still sets another results folder. A run again of the same command resumes
-  (section 3.2); use another `experiment_id` for a new game.
+  `jobs/<experiment_id>/` (the job table of the game host, one folder per experiment, so that experiments that run
+  at the same time do not share job numbers), `results/experiments/game-quick/` (the results, as in section 3.1).
+  The command stops if this folder is inside a git repository. It ignores `runs_root`, `scenario_dir` and
+  `results_store_dir` of your settings, so it never writes into the results store. `--results-dir` still sets
+  another results folder. A run again of the same command resumes (section 3.2); use another `experiment_id` for a
+  new game.
 - Check: the command prints `experiment game-quick done; results in ...` and a line `policies: N, in the front: M`.
   `search_result.yaml` is in the results folder, and `runs/` holds 25 run records.
 - The closed form: `zrt.game.expected(load_game(path), GameRun(...))` gives the expected outcome of one run over the
-  seed, for the tests. The failure option for the robustness test is `GameHost(fail_fraction=0.1, seed=0)`. The
-  reference run never fails.
+  seed, for the tests.
+- The figure of `python -m zrt.game.compare` needs the extra `game` (it installs matplotlib). Place: Git Bash, in the
+  folder `phase_1/pipeline`, with the virtual environment active. Command: `pip install -e ".[search,game,dev]"`.
+  Check: `python -c "import matplotlib"` prints nothing.
+- Two options of the command exist for the robustness tests. They work only with `--host game`; with another host
+  the command stops with an error.
+  - `--fail-fraction F` makes each job fail with probability F (the reference run never fails). Which runs fail is
+    fixed by the search seed and the run identifier, so a resumed experiment fails the same runs. Example:
+    `zrt experiment examples/game/experiment.yaml --host game --fail-fraction 0.1`. Check: the output has
+    failed runs in `runs/<run id>/run_record.yaml` (status `failed`), and the search still ends.
+  - `--stop-after N` makes the host raise `KeyboardInterrupt` (as Ctrl-C does) at the submission that comes after N
+    jobs; the reference run counts as job 1. Example, to stop inside the first design:
+    `zrt experiment examples/game/experiment.yaml --host game --stop-after 5`. Then run the command again without the
+    option: the experiment finishes the interrupted batch first (section 3.2) and ends with the search result of an
+    experiment that was not stopped, apart from the experiment identifier in the run identifiers. Check:
+    `evaluations.yaml` holds 24 evaluations and no run identifier appears twice.
 
 ## 4. Add your part without editing the core
 
