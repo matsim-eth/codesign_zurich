@@ -371,8 +371,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
 
 \subsection{Search driver}
 \begin{itemize}
-  \item \textbf{Responsibility}: choose the runs to evaluate, and estimate $P_\varepsilon$, the Pareto front of
-  policies under the pessimistic $\varepsilon$-rule (\texttt{scoping.tex}, \emph{Target}).
+  \item \textbf{Responsibility}: choose the runs to evaluate, and estimate $P_{\varepsilon,\delta}$, the Pareto front
+  of policies under the pessimistic $\varepsilon$-rule with the tolerance $\delta$ (\texttt{scoping.tex},
+  \emph{Target}).
   \item \textbf{Method} (Lorenzo, 11 Dec 2026): a nested search with one shared profit model. A space-filling
   design comes first: points spread evenly over the strategies (a scrambled Sobol sequence). Then
   multi-objective Bayesian optimisation, with the acquisition function qLogNEHVI (the logarithm of the noisy
@@ -388,8 +389,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
   response becomes the best evaluated operator point, and the search switches to a simpler method, chosen in the
   Jira task \emph{Computation time of the search: estimate, with fallbacks}.
   \item \textbf{Inputs}: the knob domains; the names of the objectives and of the constraints, from the
-  metric definitions; the search settings of the experiment file: $\varepsilon$, the budget of runs, the sizes
-  of the first design and of the batches, and the seed; the evaluations of the runs.
+  metric definitions; the search settings of the experiment file: $\varepsilon$, the tolerances $\delta$, the budget
+  of runs and its reserve, the sizes of the first design and of the batches, the settings of the approximate
+  hypervolume, and the seed; the evaluations of the runs.
   \item \textbf{Outputs}: the profiles to evaluate, which the experiment flow turns into run files; the
   search result.
   \item \textbf{Depends on}: the simulator of the experiment flow only:
@@ -406,13 +408,28 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item \texttt{SearchDriver} chooses the policies with qLogNEHVI on the componentwise maximum of
     $O_\varepsilon(x_M)$, under the constraints, and the operator's responses with qLogNEI (the logarithm of the
     noisy expected improvement) on $\Pi$ at fixed $x_M$.
-    \item A search resumes from the evaluations already recorded.
+    \item A search resumes from the evaluations already recorded. Each step that draws random numbers (a fit of the
+    models, a round of proposals, the estimates of the search result) seeds them from the settings' seed, the
+    number of evaluations recorded and the step. A resumed search therefore makes the choices of an uninterrupted
+    one.
     \item It assumes $X_O(x_M) = X_O$. This holds when the knob domains fix the start points by a placement rule
     relative to the service area, for example uniform in $Z$. A free knob of start points is not supported.
-    \item Each free knob becomes coordinates of the unit cube: a real or integer knob one per component, scaled to
-    its bounds (an integer is rounded); a categorical knob one per choice, the largest chosen; the service area
-    one per zone, a zone kept when its coordinate is 0.5 or more.
-    \item The first design is a scrambled Sobol sequence.
+    \item Each free knob becomes coordinates of the unit cube: a real knob one per component, scaled to its bounds;
+    an integer knob one per component, on its grid; a categorical knob one coordinate, the index of the choice; the
+    service area one binary coordinate per zone.
+    \item The acquisition is optimised over valid designs only, with BoTorch's
+    \texttt{optimize\_acqf\_mixed\_alternating}; no point is rounded afterwards.
+    \item A proposal that repeats an evaluated design, or another proposal of its batch, is replaced by the next
+    candidate or by a space-filling point.
+    \item While no evaluated policy is estimated feasible, the policies minimise the expected total violation
+    $\sum_j \mathbb{E}[\max(G_j, 0)]$; afterwards qLogNEHVI chooses them.
+    \item With 4 or more objectives, qLogNEHVI uses an approximate box decomposition of the hypervolume.
+    \item The last runs of the budget, the reserve, re-evaluate with new seeds the worst $\varepsilon$-best responses
+    of the policies of the current front.
+    \item For each estimated $\varepsilon$-best response, the search result gives the probability that it is one,
+    from joint posterior draws of the profit model.
+    \item The first design is a scrambled Sobol sequence. It runs once: a failed run of it is not run again, and a
+    search resumed with part of it runs only the missing points.
     \item The best responses are the candidate points (a Sobol sample and the evaluated points) whose estimated
     profit is within $\varepsilon$ of the best.
     \item If a model cannot be fitted, the batch is space-filling.
@@ -424,6 +441,104 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item The search result lists every evaluation it uses.
   \item For each policy evaluated, the search result gives the estimated $\mathrm{BR}_\varepsilon(x_M)$ and
   $W_\varepsilon(x_M)$, with their uncertainty.
+\end{itemize}
+
+\subsection{Test game}
+\begin{itemize}
+  \item \textbf{Responsibility}: replace the MATSim run by a synthetic game whose expected outcomes have a closed
+  form, so that the search driver and the experiment flow are tested through the real data objects (Lorenzo,
+  22 Dec 2026; Jira task \emph{Search driver: choose the runs and estimate the front}).
+  \item \textbf{Inputs}: the run folder; the game parameters, a YAML file that the scenario's config names.
+  \item \textbf{Outputs}: in \path{outputs/} of the run folder, \path{game_persons.csv} (one row per sampled person:
+  class, income group, chosen mode, trip length, money utility of the choice) and \path{game_fleet.csv} (fleet
+  size, vehicle type, rides, ride and empty vehicle-km).
+  \item \textbf{Real parts}: the experiment file, the knob domains and the metric definitions in their formats; the
+  experiment flow; the run builder and its checks; the job script; the run records; the reference run; the metric
+  extraction core, with the comparison and the division by $s$; the search driver and the search result.
+  \item \textbf{Replaced parts}:
+  \begin{itemize}
+    \item A game host implements \texttt{zrt.hosts.Host} on the work computer. It answers \texttt{sbatch},
+    \texttt{sacct} and the version checks, and runs the game on the run folder. Its job table lies in
+    \path{<local_cache_dir>/game/jobs/<experiment_id>}, so that a resumed process finds the jobs of the
+    stopped one.
+    \item Game providers implement the provider interfaces of \texttt{zrt.metrics} on the game's outputs.
+    \item Command: \texttt{zrt experiment} \path{phase_1/pipeline/examples/game/experiment.yaml}
+    \texttt{-{}-host game}. Two options test the robustness. With \texttt{-{}-fail-fraction}~$F$, each job fails with
+    probability $F$; whether it fails is a fixed function of the search's seed and the run identifier. With
+    \texttt{-{}-stop-after}~$N$, the host stops the process at the submission after $N$ jobs, as a crash would;
+    the reference run is the first job.
+  \end{itemize}
+  \item \textbf{Not tested}: MATSim, the owners' appliers and providers, congestion, run times on Euler.
+  \item \textbf{Build order}: 5, with the search driver.
+\end{itemize}
+
+\blockhead{Model}
+Let $\mathcal{Z} = \{\text{centre}, \text{inner}, \text{outer}\}$, with areas $A_z$. A class is
+$c = (i, j, g, \kappa)$: origin and destination zones, income group $g \in \{\text{low}, \text{high}\}$, and
+car availability $\kappa$. The population holds $n_c$ persons of class $c$; a run with sample size $s$ keeps
+$\lceil s\, n_c \rceil$ of them, the same ones for every seed. Each person makes one trip of length
+$\ell_{ij}$ by car (if $\kappa$), PT or robotaxi (RT), and the robotaxi is available when $i, j \in Z$ and
+$N > 0$. Let $A(Z) = \sum_{z \in Z} A_z$. The systematic utilities are
+\begin{align*}
+V_{\text{car}} &= -\beta_c(g)\, k\, \ell_{ij} - \beta_t\, \ell_{ij}/u_{\text{car}}, \\
+V_{\text{PT}} &= \alpha_{\text{PT}} - \beta_c(g) \bigl(\phi_0 + \phi_1 \ell_{ij} - d_{\text{PT}}\bigr)
+- \beta_t \bigl(t_0 + \ell_{ij}/u_{\text{PT}}\bigr), \\
+V_{\text{RT}} &= \alpha_{\text{RT}} + \alpha_{\text{type}} - \beta_c(g) \bigl(f_1 + f_2 \ell_{ij} - d_{\text{RT}}\bigr)
+- \beta_t \bigl(\ell_{ij}/u_{\text{car}} + w_0 \sqrt{A(Z)/N}\bigr).
+\end{align*}
+Each person chooses the mode $m$ of largest $V_m + \xi_m$, with $\xi_m$ independent Gumbel draws from the run's seed;
+the money utility of the choice is $(V_m + \xi_m)/\beta_c(g)$. The reference run has no robotaxi and $d = 0$. With
+$r$ rides, $L$ ride kilometres, $\eta L$ empty kilometres, $n_{\text{PT}}$ PT trips and $s N$ simulated vehicles, the
+money flows of the simulated run, before the division by $s$, are
+\begin{align*}
+R &= \textstyle\sum_{\text{rides}} (f_1 + f_2 \ell)/(1 + v), &
+C &= c_{\text{veh}}\, s N + c_{\text{km}} (1 + \eta) L, &
+T &= \gamma (1 + \eta) L, \\
+S &= 0, &
+I &= d_{\text{PT}}\, n_{\text{PT}} + d_{\text{RT}}\, r. & &
+\end{align*}
+$\alpha_{\text{type}}$, $c_{\text{veh}}$ and $c_{\text{km}}$ depend on the vehicle type.
+
+\tabstart{L{3.0cm}L{6.6cm}L{5.1cm}}{Part & Game & Knob or metric}
+\typerow{Municipality}{$\gamma$ per vehicle-km; $d = (d_{\text{PT}}, d_{\text{RT}})$ per trip; $Z \subseteq \mathcal{Z}$; $\psi = 0$}{\texttt{tax\_rates}; \texttt{incentives} (\texttt{flat\_per\_trip}); \texttt{service\_area}; \texttt{subsidy\_rates} fixed}
+\typerow{Operator}{$N$; vehicle type small or large; $f = (f_1, f_2)$; start points uniform in $Z$}{\texttt{fleet\_size}; \texttt{vehicle\_type}; \texttt{fare} (\texttt{base\_plus\_distance}); \texttt{start\_points} fixed}
+\typerow{Objectives}{$F_1$: car vehicle-km; $F_2$: mean money utility of the low-income persons}{extensive, difference with $r_0$, minimise; mean, difference with $r_0$, maximise}
+\typerow{Constraint}{the net spending $-B$ at most $\bar B$}{money flow $B$, role constraint}
+\tabend
+
+The values of $A_z$, $n_c$, $\ell_{ij}$, $\alpha$, $\beta$, $k$, $\phi$, $t_0$, $u$, $w_0$, $c_{\text{veh}}$,
+$c_{\text{km}}$, $\eta$, $v$ and $\bar B$ are inputs of the game file. They are invented, never taken from the
+calibrated model, and recorded in section \emph{Experiments} with each run of the game.
+
+\blockhead{True answer}
+For a class $c$, the logit probabilities $P_c(m)$ give the expected number of choices of $m$, and
+$\ln \sum_m e^{V_m} + \gamma_{\mathrm{E}}$, with $\gamma_{\mathrm{E}}$ the Euler--Mascheroni constant, is the
+expected utility of the choice. Every metric and money flow above is a sum or a mean of such terms over fixed persons,
+so its expected value over the seed has a closed form. A separate program, \texttt{zrt.game.truth}, which does not
+import \texttt{zrt.search}, evaluates it on a grid of the knob domains and computes $\mathrm{BR}_\varepsilon$,
+$W_\varepsilon$, $O_\varepsilon$, $Q_\varepsilon$, $P_\varepsilon$ and $P_{\varepsilon,\delta}$ (\texttt{scoping.tex},
+\emph{Target}) by enumeration.
+
+\blockhead{Measures of the search}
+The module \texttt{zrt.game.compare} compares a search result with the true answer. It reports:
+\begin{itemize}
+  \item the share of the policies evaluated whose estimated $\varepsilon$-best responses all have a true profit
+  within $\varepsilon + \delta_\Pi$ of the true best, with $\delta_\Pi$ 1\,\% of the range of the true profit;
+  \item whether every policy of the estimated front lies in the true $Q_\varepsilon$;
+  \item the hypervolume of the true worst outcomes of the estimated front, as a share of that of the true
+  $P_{\varepsilon,\delta}$, from the componentwise worst point of the true $O_\varepsilon$.
+\end{itemize}
+The targets of the first and the third measure, at least 90\,\% each, belong to the Jira task \emph{Budget of runs},
+which fixes the budget (Lorenzo, 22 Dec 2026).
+
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every run file proposed lies in the knob domains; the reference run runs once; every completed run has a
+  metric record; the search result lists every evaluation that it uses.
+  \item Every policy of the estimated front lies in the true $Q_\varepsilon$.
+  \item With 10\,\% of the runs failing at random, the search completes. A stop and a resume give the search result
+  of one uninterrupted search with the same seed.
+  \item Budgets: 24 runs in the quick test, 150 runs in the full game, each at $s = 1$ and $s = 0.1$.
 \end{itemize}
 
 \subsection{Experiment register}
@@ -439,6 +554,13 @@ test the interfaces only; how a component meets them is the choice of its owner.
   section stays the register. Before the first run, the flow copies the experiment file, the knob domains and
   the metric definitions into the subfolder \path{inputs/}; a resume stops if one of them has changed, unless
   the person asks for the copies to be replaced (\texttt{-{}-overwrite}).
+  \item \textbf{Checkpoint} (Lorenzo, 22 Dec 2026): before a batch of runs, the flow writes \path{pending.yaml} in
+  the results folder, with the run identifiers and the profiles of the batch. It adds each job identifier when the
+  job is submitted, and each evaluation when the run ends. After the whole batch, it appends the evaluations to
+  \path{evaluations.yaml}, in the order of the profiles, and marks the batch as done. A resume first finishes an
+  interrupted batch: it keeps the evaluations recorded, evaluates the runs whose record is final, polls the jobs
+  submitted, and submits the other runs. These files are written whole or not at all (a temporary file, then a
+  replace). A stop between the submission of a job and the record of its identifier submits that run again.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -577,7 +699,7 @@ One per experiment: the input of the experiment flow (Lorenzo, 21 Dec 2026).
 \typerow{scenarios}{the scenario of the runs and the scenario of the reference run}{as in section \emph{Run file}}
 \typerow{knob domains, metric definitions}{the locations of the two files, relative to the experiment file}{---}
 \typerow{run settings}{the settings of every run}{as in section \emph{Run file}}
-\typerow{search or profiles}{the search settings ($\varepsilon$, budget of runs, sizes of the first design and of the batches, seed), or the profiles of a pilot}{one of the two}
+\typerow{search or profiles}{the search settings ($\varepsilon$, tolerances $\delta$, budget of runs and its reserve, sizes of the first design and of the batches, settings of the approximate hypervolume, seed), or the profiles of a pilot}{one of the two}
 \typerow{parallel jobs}{the largest number of jobs at a time}{at least 1}
 \tabend
 
@@ -590,9 +712,9 @@ One per experiment: the input of the experiment flow (Lorenzo, 21 Dec 2026).
 \tabend
 
 Layout (Lorenzo, 21 Dec 2026): \path{run_file.yaml}, \path{overrides.yaml}, \path{files/}, \path{build_info.yaml},
-\path{job.sbatch}, \path{work/} (the working folder of the job), the Slurm logs \path{slurm-<job id>.out} and
-\path{slurm-<job id>.err}, \path{outputs/} (the kept outputs) and \path{run_record.yaml}, in
-\path{<root folder>/<experiment>/<run identifier>/}.
+\path{job.sbatch}, \path{work/} (the working folder of the job), the Slurm logs \path{slurm-<job_id>.out} and
+\path{slurm-<job_id>.err}, \path{outputs/} (the kept outputs) and \path{run_record.yaml}, in
+\path{<runs_root>/<experiment_id>/<run_id>/}.
 
 \subsection{Run record}
 
@@ -666,9 +788,10 @@ One per experiment.
 \typerow{experiment}{the experiment of the search}{---}
 \typerow{evaluations}{every profile evaluated, with its run identifier, status, objective values, constraint values ($F_m$ minus the bound; at most 0 means that it holds) and profit; the run file and the metric record are in the results folder under the run identifier}{---}
 \typerow{epsilon}{the value of $\varepsilon$ used}{chosen when the experiment is designed}
-\typerow{best responses}{for each policy, the estimated $\mathrm{BR}_\varepsilon$ points and $W_\varepsilon$ points, and the standard deviation of the worst outcomes}{---}
+\typerow{delta}{the tolerances $\delta$ used}{chosen when the experiment is designed; each $\delta_i > 0$}
+\typerow{best responses}{for each policy, the estimated $\mathrm{BR}_\varepsilon$ points with the probability that each is an $\varepsilon$-best response, the $W_\varepsilon$ points, and the standard deviation of the worst outcomes}{---}
 \typerow{feasible policies}{for each policy, whether the estimated constraints hold on all its estimated $\varepsilon$-best responses (the estimated set $Q_\varepsilon$)}{---}
-\typerow{front}{the indices of the policies of the estimated front $P_\varepsilon$}{---}
+\typerow{front}{the indices of the policies of the estimated front $P_{\varepsilon,\delta}$}{---}
 \typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
 \tabend
 
@@ -676,8 +799,9 @@ One per experiment.
 
 One per experiment, in the results store (section \emph{Using Euler}, rule \emph{Results store}). Layout
 (Lorenzo, 21 Dec 2026): \path{experiment_entry.yaml}, \path{inputs/} (copies of the experiment file, the knob
-domains and the metric definitions), \path{evaluations.yaml}, \path{search_result.yaml}, and
-\path{runs/<run identifier>/} with \path{run_record.yaml} and \path{metric_record.yaml}.
+domains and the metric definitions), \path{evaluations.yaml}, \path{pending.yaml} (the batch being run, section
+\emph{Experiment register}), \path{search_result.yaml}, and
+\path{runs/<run_id>/} with \path{run_record.yaml} and \path{metric_record.yaml}.
 
 \subsection{Experiment entry}
 
@@ -1312,6 +1436,8 @@ chooses the implementation and records it here.
 \quadrow{21 Dec 2026}{The Python package \texttt{zrt} (section \emph{Architecture}): the data objects, the hosts, the run builder, the run executor and the orchestration, the core of the metric extraction, the search driver, the experiment flow and the command line; 282 tests}{\path{phase_1/pipeline/}}{\texttt{31727fca6} to \texttt{531da92b0}}
 \quadrow{21 Dec 2026}{The run records give the start and the end of a job in UTC; before the first run, the results folder of an experiment receives a copy of its three input files, and a resume stops if one of them has changed (sections \emph{Run executor} and \emph{Experiment register}); 290 tests}{\path{phase_1/pipeline/}}{\texttt{00f9a3aee}}
 \quadrow{21 Dec 2026}{\texttt{zrt settings} prints the share, never the jar path; when the flow runs as a job on the public share, its pre-flight check stops a run of more than 47 cores (section \emph{Run file}); the help of \texttt{-{}-overwrite} says that the old run folder is moved aside; the knob \texttt{utility\_weights} has no symbol, because $\omega$ names all the people's knobs; 293 tests}{\path{phase_1/pipeline/}}{\texttt{f92454928}}
+\quadrow{22 Dec 2026}{The test game (section \emph{Test game}): the package \texttt{zrt.game}, its true answer and the comparison with a search result. The search (section \emph{Search driver}): acquisition over valid mixed designs, no repeated design, the violation rule before the first feasible policy, an approximate hypervolume for 4 or more objectives, the probability of each estimated best response, the reserve of runs with new seeds, and the front $P_{\varepsilon,\delta}$. The flow gives a profile's seed to its run; 351 tests}{\path{phase_1/pipeline/}}{\texttt{f592b0d98}}
+\quadrow{22 Dec 2026}{An exact resume (sections \emph{Search driver} and \emph{Experiment register}): every random choice of the search is seeded from its seed, the number of evaluations and the step; \path{pending.yaml} records each run of a batch as it ends, and a resume first finishes the interrupted batch; the checkpoint files are written atomically. The first design runs once. The game host has the options \texttt{-{}-fail-fraction} and \texttt{-{}-stop-after}, and one job folder per experiment (section \emph{Test game}); 373 tests}{\path{phase_1/pipeline/}}{\texttt{d87e2c1f6}}
 \tabend
 
 \section{Experiments}
@@ -1324,6 +1450,10 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 {\raggedright Test: one run of the package \texttt{zrt}\par} & {\raggedright Check that the package builds a run folder, submits the job and writes the run record (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, 2 iterations, seed 1; code \texttt{96250dfae}\par} & {\raggedright One run on the public share, 21 Dec 2026: 12 min on 48 cores\par} & {\raggedright Passes at the second submission. The first job script had Windows line ends, which \texttt{sbatch} refuses; commit \texttt{7271eb23f} fixes it\par} & {\raggedright done\par} \\
 {\raggedright Test: the whole flow of the package \texttt{zrt}\par} & {\raggedright Check that the package runs an experiment from its file to the metric records (section \emph{Acceptance of the pilots})\par} & {\raggedright The robotaxi example of \texttt{model-v2}, with the supplied config as reference run; no knob; 2 iterations, seed 1; two metrics: the sum of the shares of all modes in \path{modestats.csv}, and the change of the car share from the reference run; code \texttt{96250dfae}\par} & {\raggedright Two runs on the public share, 21 Dec 2026, on 48 cores: 11 min for the reference run, 24 min for the robotaxi run\par} & {\raggedright Passes. The mode shares sum to 1.000; after 2 iterations, the car share changes by $-0.36$ points. Two defects found: the run records gave local times without a time zone, and the results did not keep the input files; commit \texttt{00f9a3aee} fixes both\par} & {\raggedright done\par} \\
 {\raggedright Test: the flow as a Slurm job on Euler\par} & {\raggedright Check that the flow runs as a job on Euler and submits the runs itself (section \emph{Acceptance of the pilots})\par} & {\raggedright As the test of the whole flow, with the flow in a job of one core on the public share: first with runs of 48 cores (\texttt{flowtest-2}), then of 47 (\texttt{flowtest-3}); package at commit \texttt{9bbfe44b9}\par} & {\raggedright 21 Dec 2026: \texttt{flowtest-2} cancelled before its first run; \texttt{flowtest-3}: two runs of 7 and 14 min on 47 cores, flow job 23 min\par} & {\raggedright \texttt{flowtest-2} fails: the public share allows 48 cores per user, so the flow job and a run of 48 cores block each other (subsection \emph{What the Euler facts mean for the study}). \texttt{flowtest-3} passes: the mode shares sum to 1.000; the car share changes by $-0.36$ points; the run records give UTC; \texttt{scp} copies the results folder\par} & {\raggedright done\par} \\
+{\raggedright Test game: full search at $s = 1$\par} & {\raggedright Measure the search against the true answer (section \emph{Test game}, \emph{Measures of the search})\par} & {\raggedright \path{examples/game/experiment_full_s1.yaml}: $\varepsilon = 25$, $\delta = (20, 0.01)$, 150 runs with a reserve of 10, first design 10 policies $\times$ 4 responses, batches 4 $\times$ 3, seed 0; game file \path{examples/game/game.yaml}; code \texttt{f592b0d98}. True answer on a grid of 9 values per real knob and a fleet step of 5: 5,832 policies, 3,402 operator strategies\par} & {\raggedright 150 game runs on the work computer, 22 Dec 2026: 35 min\par} & {\raggedright Front of 3 policies, all in the true $Q_\varepsilon$ (2,099 policies; $P_{\varepsilon,\delta}$ has 12). Best-response share 80\,\% (35 of 44): right at all 26 policies with the full service area, wrong at 9 of the 18 with a smaller one. Hypervolume share 0.898. One run's profit differs from its expected value by 64 CHF on average. On a grid of 5 values per real knob, the estimated front beats the grid's front (share 1.07): that grid is too coarse\par} & {\raggedright done\par} \\
+{\raggedright Test game: full search at $s = 0.1$\par} & {\raggedright As the row above\par} & {\raggedright As the row above, with $s = 0.1$: \path{examples/game/experiment_full_s01.yaml}\par} & {\raggedright 150 game runs on the work computer, 22 Dec 2026: 37 min\par} & {\raggedright Front of 2 policies, both in the true $Q_\varepsilon$. Best-response share 75\,\% (33 of 44). Hypervolume share 0.741: the front misses both ends of the true front. One run's profit differs from its expected value by 202 CHF on average\par} & {\raggedright done\par} \\
+{\raggedright Test game: a stop and a resume\par} & {\raggedright Check that a stopped and resumed search gives the result of one uninterrupted search (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$, under two identifiers: \path{examples/game/experiment_robust_whole.yaml}, without a stop, and \path{examples/game/experiment_robust_resume.yaml}, stopped by \texttt{-{}-stop-after 47} at the 48th job, inside the first batch after the first design, then resumed. Code \texttt{d87e2c1f6}, except its rule of the first design, which differs only when a run fails\par} & {\raggedright $2 \times 150$ game runs on the work computer, 22 Dec 2026, beside other work: 1~h~44~min without a stop; 6~min before the stop and 1~h~39~min after it\par} & {\raggedright Passes. The resumed search equals the uninterrupted one in every evaluation (profile, status, objectives, constraints, profit, run number), in the 44 policy estimates, the front and the method. Each used 151 jobs, the reference run and 150 runs: no run ran twice\par} & {\raggedright done\par} \\
+{\raggedright Test game: runs that fail\par} & {\raggedright Check that the search completes when runs fail (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$: \path{examples/game/experiment_robust_fail10.yaml}, with \texttt{-{}-fail-fraction 0.1}; code \texttt{d87e2c1f6}\par} & {\raggedright 150 game runs on the work computer, 22 Dec 2026: 21 min. 8 runs failed, as the rule of the game host draws them: runs 3, 33, 41, 45, 67, 78, 91 and 101\par} & {\raggedright Passes: the search completes with 142 completed runs, 44 policies and a front of 2 policies. A first run, before the rule of the first design changed, found a defect: after the 2 failed runs of the first design, the search ran 40 space-filling runs as a second design. Commit \texttt{d87e2c1f6} fixes it: the first design runs once\par} & {\raggedright done\par} \\
 \tabend
 
 \subsection{Acceptance of the pilots}

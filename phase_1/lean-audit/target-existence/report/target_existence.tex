@@ -1,0 +1,16 @@
+\documentclass[10pt,a4paper]{article}
+\input{preamble.tex}
+\begin{document}
+\audittitle{The front of policies with a tolerance: definitions, proposition and proof}{Machine-Checked Formalization in Lean 4 (\texttt{v4.36.0-rc2}) and Mathlib (\texttt{9d581df}) --- \texttt{PaperFormalization.lean}}
+\section{Introduction and Executive Summary}
+\begin{conclusionbox}
+\textbf{Conclusion: All results in the audited scope hold as stated.}\par
+The audit formalized the whole source: the definitions of the target (D1), the standing assumption (A1), the tolerance order and the set $P_{\varepsilon,\delta}$ (D2), Proposition P1 (a), (b) and (c), and steps 1 to 7 of its proof. Each item holds as printed, from the assumptions of the paper: A1, the condition $\varepsilon \ge 0$ of D1, $\delta_i > 0$, and the two hypotheses of P1. Lean found no finding, so no fix is needed. The proof needs no property of the topology of $X_O$ beyond compactness and continuity: no separation axiom is used. The maximum in $\mathrm{BR}_\varepsilon$ exists under A1 (\leanname{Assumption1.isGreatest\_maxProfit}), and the condition $\varepsilon \ge 0$ cannot be dropped (\leanname{eps\_nonneg\_needed}). The edge case $k = 0$ holds (\leanname{PDelta\_eq\_Q\_of\_k\_zero}). A small instance satisfies all hypotheses of P1 (\leanname{witness\_prop\_1}). No result of another work was taken as a hypothesis. Lean found no shorter proof of P1. Part (c) holds without the hypotheses $Q_\varepsilon \ne \emptyset$ and $\inf_{\mathcal{D}} F_j > -\infty$ (\leanname{prop\_1c\_short}, Part 4 of the Lean file). An independent check compared the Lean statements with the paper and found no difference that changes truth. It made two cosmetic notes: $\Pi$, $F$ and $G$ are total functions whose values outside $\mathcal{D}$ are never used, and the bound on $N$ in step 5 is not stated in Lean.
+\end{conclusionbox}
+\subsection{Short Summary of Findings}
+Lean found no inconsistency in the audited scope.
+\clearpage
+\section{Appendix: Complete Lean 4 Formalization (\leanfile{PaperFormalization.lean})}\label{sec:appendix}
+\lstset{emph={Assumption1,BR,BR_nonempty,BR_subset,D,Data,O,O_le_s,O_nonempty,P,PDelta,PDelta_eq_Q_of_k_zero,P_eq_Q_of_k_zero,Prec,Q,SetLe,SetLt,SetLtDelta,W,W_subset,bddBelow_iff,continuousOn_F_coord,eps_nonneg_needed,exists_W_above,exists_maximal_above,infF,isCompact_BR,isCompact_F_BR,isGreatest_maxProfit,maxProfit,mem_BR_iff,phi,prec_iff_lt,prop_1a,prop_1b,prop_1c,prop_1c_short,s,shift,single_nonneg,step1_isGreatest,step2_isGreatest,step2_sSup,step3_ineq,step4_decrease,step4_lower,step5_6_exists,step6_trans,step7_strict,trans,witnessData,witness_assumption1,witness_prop_1}}
+\leanlisting{target_existence_listing.lean}
+\end{document}

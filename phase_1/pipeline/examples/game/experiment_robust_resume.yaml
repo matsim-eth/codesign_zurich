@@ -1,0 +1,41 @@
+# The test game (phase_1/spec.tex, Test game): robustness test, a stop inside a batch and a resume. Invented values.
+# The settings of experiment_robust_whole.yaml under another id. The first command stops at the 48th job (the reference
+# run, the 40 runs of the first design, then 6 runs of the first batch of 12); the second command resumes:
+#   zrt experiment examples/game/experiment_robust_resume.yaml --host game --stop-after 47
+#   zrt experiment examples/game/experiment_robust_resume.yaml --host game
+# The search result must equal that of experiment_robust_whole.yaml, apart from the experiment id and the run ids.
+experiment_id: game-robust-resume
+purpose: Robustness test of the search driver on the synthetic game, a stop inside a batch and a resume, 150 runs.
+scenario:
+  model_tag: game-v1
+  config: game_config.xml
+reference_scenario:
+  model_tag: game-v1
+  config: game_config.xml
+knob_domains: knob_domains.yaml
+metric_definitions: metric_definitions.yaml
+run_settings:
+  sample_size: 1.0
+  iterations: 1
+  seed: 1
+  resources:
+    cpus: 1
+    mem_per_cpu_mb: 2560
+    java_heap_gb: 1
+    time: "00:10:00"
+  code_version: 9a3e5c1
+  outputs_to_keep:
+    - game_persons.csv
+    - game_fleet.csv
+search:
+  epsilon: 25.0
+  delta: [20.0, 0.01]        # car vehicle-km; CHF of money utility
+  budget_runs: 150           # 10 policies x 4 responses in the first design, then batches of 4 x 3
+  reserve: 10                # the last 10 runs re-evaluate the worst eps-best responses of the front
+  initial_policies: 10
+  initial_responses: 4
+  batch_policies: 4
+  batch_responses: 3
+  seed: 0
+max_parallel: 1
+status: planned

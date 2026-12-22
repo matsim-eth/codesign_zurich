@@ -131,6 +131,88 @@ def test_make_host():
     assert isinstance(make_host("local", None), LocalHost)
     with pytest.raises(ValueError, match="unknown host"):
         make_host("moon", None)
+    with pytest.raises(ValueError, match="need --host game"):
+        make_host("local", None, stop_after=3)
+
+
+def _game_experiment_cli(tmp_path, monkeypatch, *options):
+    """Run `zrt experiment --host game` with the flow replaced by a stub; return (exit code, the hosts made)."""
+    from zrt import cli as cli_module
+
+    class StubFlow:
+        failed: list[str] = []
+        results_dir = tmp_path / "results"
+
+        def __init__(self, *a, **k):
+            pass
+
+        def run(self):
+            return None
+
+    monkeypatch.setattr(cli_module, "ExperimentFlow", StubFlow)
+    hosts = []
+
+    def factory(name, settings, **opts):
+        hosts.append(make_host(name, settings, **opts))
+        return hosts[-1]
+
+    settings = tmp_path / "settings.yaml"
+    settings.write_text(f"local_cache_dir: {(tmp_path / 'cache').as_posix()}\n", encoding="utf-8")
+    code = main(["--settings", str(settings), "experiment", str(EXAMPLES / "game" / "experiment.yaml"), *options],
+                host_factory=factory)
+    return code, hosts
+
+
+def test_experiment_game_host_accepts_fail_fraction_and_stop_after(tmp_path, monkeypatch):
+    from zrt.game.host import GameHost
+
+    code, hosts = _game_experiment_cli(tmp_path, monkeypatch, "--host", "game", "--fail-fraction", "0.2",
+                                       "--stop-after", "5")
+    assert code == 0 and isinstance(hosts[0], GameHost)
+    assert (hosts[0].fail_fraction, hosts[0].stop_after, hosts[0].seed) == (0.2, 5, 0)    # seed: the search seed
+    code, hosts = _game_experiment_cli(tmp_path, monkeypatch, "--host", "game")
+    assert code == 0 and (hosts[0].fail_fraction, hosts[0].stop_after) == (0.0, None)
+
+
+def test_each_game_experiment_has_its_own_job_folder(tmp_path, monkeypatch):
+    import shutil
+
+    other = tmp_path / "other"
+    shutil.copytree(EXAMPLES / "game", other)
+    text = (other / "experiment.yaml").read_text(encoding="utf-8").replace("experiment_id: game-quick",
+                                                                           "experiment_id: game-other")
+    (other / "experiment.yaml").write_text(text, encoding="utf-8")
+    _, first = _game_experiment_cli(tmp_path, monkeypatch, "--host", "game")
+    jobs = tmp_path / "cache" / "game" / "jobs"
+    assert first[0].state_dir == jobs / "game-quick"
+    from zrt import cli as cli_module
+    hosts = []
+    settings = tmp_path / "settings.yaml"
+    code = cli_module.main(["--settings", str(settings), "experiment", str(other / "experiment.yaml"), "--host",
+                            "game"], host_factory=lambda n, s, **o: hosts.append(make_host(n, s, **o)) or hosts[-1])
+    assert code == 0 and hosts[0].state_dir == jobs / "game-other"
+
+
+def test_a_resumed_game_host_does_not_see_the_jobs_of_another_folder(tmp_path):
+    from zrt.game.host import GameHost
+    from datetime import datetime, timezone
+
+    a, b = GameHost(state_dir=tmp_path / "a"), GameHost(state_dir=tmp_path / "b")
+    now = datetime.now(timezone.utc)
+    a._states["1000"] = ("COMPLETED", now, now)
+    a._save_job("1000")
+    assert GameHost(state_dir=tmp_path / "a").run("sacct -j 1000 -X -n -P -o State,Start,End").returncode == 0
+    assert GameHost(state_dir=tmp_path / "b").run("sacct -j 1000 -X -n -P -o State,Start,End",
+                                                  check=False).returncode == 1
+    assert next(GameHost(state_dir=tmp_path / "a")._jobs) == 1001 and next(b._jobs) == 1000
+
+
+@pytest.mark.parametrize("option", [("--stop-after", "5"), ("--fail-fraction", "0.1")])
+@pytest.mark.parametrize("host_name", ["local", "euler"])
+def test_experiment_game_options_are_refused_with_another_host(tmp_path, monkeypatch, capsys, host_name, option):
+    code, hosts = _game_experiment_cli(tmp_path, monkeypatch, "--host", host_name, *option)
+    assert code == 1 and hosts == []
+    assert "need --host game" in capsys.readouterr().err
 
 
 # -- examples, results folder, exit codes, run folder ---------------------------------------------------

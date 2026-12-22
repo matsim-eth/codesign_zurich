@@ -1,0 +1,37 @@
+# The test game (phase_1/spec.tex, Test game): a quick search of 24 runs on the synthetic game. Invented values.
+# Run it with the game host (README, Test game):
+#   zrt experiment examples/game/experiment.yaml --host game
+# The file game.yaml beside this file is the game; the runs and the results go to <local_cache_dir>/game.
+experiment_id: game-quick
+purpose: Test of the search driver and the experiment flow on the synthetic game.
+scenario:
+  model_tag: game-v1
+  config: game_config.xml
+reference_scenario:
+  model_tag: game-v1
+  config: game_config.xml
+knob_domains: knob_domains.yaml
+metric_definitions: metric_definitions.yaml
+run_settings:
+  sample_size: 1.0
+  iterations: 1
+  seed: 1
+  resources:
+    cpus: 1
+    mem_per_cpu_mb: 2560
+    java_heap_gb: 1
+    time: "00:10:00"
+  code_version: 9a3e5c1
+  outputs_to_keep:
+    - game_persons.csv
+    - game_fleet.csv
+search:
+  epsilon: 25.0
+  budget_runs: 24            # 6 policies x 3 responses in the first design, then one batch of 3 x 2
+  initial_policies: 6
+  initial_responses: 3
+  batch_policies: 3
+  batch_responses: 2
+  seed: 0
+max_parallel: 1
+status: planned

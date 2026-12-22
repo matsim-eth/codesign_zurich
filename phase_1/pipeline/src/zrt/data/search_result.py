@@ -11,6 +11,7 @@ from .run_file import Strategy
 class Profile(Model):
     municipality: Strategy
     operator: Strategy
+    seed: int | None = None   # the random seed of a repeated run; None: the seed of the run settings
 
 
 class Evaluation(Model):
@@ -29,11 +30,13 @@ class PolicyEstimate(Model):
     worst_outcomes: list[list[float]]
     outcome_std: list[list[float]] = []
     feasible: bool
+    best_response_probability: list[float] = []   # per best response: P(it is an eps-best response)
 
 
 class SearchResult(Model):
     experiment: str
     epsilon: float = Field(ge=0)
+    delta: list[float] | None = None   # the tolerances of the front; None: the front P_eps
     objective_names: list[str]
     constraint_names: list[str] = []
     evaluations: list[Evaluation]

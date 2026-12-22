@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 search = ["torch", "botorch"]
+game = ["matplotlib"]
 dev = ["pytest"]
 
 [project.scripts]

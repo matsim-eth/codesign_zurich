@@ -23,16 +23,29 @@ SETTING_KEYS = ("euler_user", "ssh_auth_sock", "euler_share", "runs_root", "scen
 SHOWN_VALUES = ("euler_share",)                 # the other values are personal and are never printed
 DEFAULTS = ("local_cache_dir", "jar_path")      # shown as "default" when the value is the default one
 
-HostFactory = Callable[[str, PersonalSettings], Host]
+HostFactory = Callable[..., Host]      # (host name, settings), and the game options of `make_host` when given
 
 
-def make_host(name: str, settings: PersonalSettings) -> Host:
-    """The host of a command: "local" is this computer, "euler" is the cluster over SSH."""
+def make_host(name: str, settings: PersonalSettings, *, state_dir: Path | None = None, **game_options) -> Host:
+    """The host of a command: "local" is this computer, "euler" is the cluster over SSH, "game" plays the cluster
+    for the test game (spec.tex, Test game).
+
+    `game_options` (`fail_fraction`, `stop_after`, `seed`) go to the game host and are refused for any other host.
+    The job table of a game host lies in `state_dir`, so that a resumed process finds it; the default is
+    `<local_cache_dir>/game/jobs`. An experiment gives its own folder (`cmd_experiment`: `.../jobs/<experiment id>`).
+    """
+    if (game_options or state_dir is not None) and name != "game":
+        raise ValueError("--fail-fraction and --stop-after need --host game")
     if name == "local":
         return LocalHost()
     if name == "euler":
         return SshHost.from_settings(settings)
-    raise ValueError(f"unknown host '{name}' (use local or euler)")
+    if name == "game":
+        from .game.host import GameHost, game_root
+
+        return GameHost(state_dir=state_dir if state_dir is not None else game_root(settings) / "jobs",
+                        **game_options)
+    raise ValueError(f"unknown host '{name}' (use local, euler or game)")
 
 
 def _registry(appliers: list[str]) -> ApplierRegistry:
@@ -126,11 +139,28 @@ def cmd_run(args: argparse.Namespace, settings: PersonalSettings, factory: HostF
 
 
 def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
-    host = factory(args.host, settings)
     path = Path(args.experiment_file)
+    registry = _registry(args.applier)
+    options = {k: v for k, v in (("fail_fraction", args.fail_fraction), ("stop_after", args.stop_after))
+               if v is not None}
+    if options and args.host != "game":
+        raise ValueError("--fail-fraction and --stop-after need --host game")
     experiment = load_yaml(path, Experiment)
+    if options:
+        options["seed"] = experiment.search.seed if experiment.search is not None else 0
+    if args.host == "game":
+        # the runs, the model stand-in and the results go under <local_cache_dir>/game, outside every repository
+        from .game.appliers import GAME_KNOBS, GameKnob
+        from .game.host import game_root, prepare_game
+
+        settings = prepare_game(settings, path)
+        options["state_dir"] = game_root(settings) / "jobs" / experiment.experiment_id    # one job table per experiment
+        for knob in GAME_KNOBS:
+            if registry.get(knob) is None:
+                registry.register(GameKnob(knob))
+    host = factory(args.host, settings, **options)
     report = load_report_builder(args.report_builder) if args.report_builder else None
-    builder = RunBuilder(settings, host, _registry(args.applier))
+    builder = RunBuilder(settings, host, registry)
     orchestrator = Orchestrator(RunExecutor(settings, host), max_parallel=experiment.max_parallel)
     flow = ExperimentFlow(experiment, path, settings, host, builder=builder, orchestrator=orchestrator,
                           report_builder=report, report_file=Path(args.report_file) if args.report_file else None,
@@ -193,7 +223,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--results-dir", help="the results folder (default: <results_store_dir>/experiments/<id>)")
     sp.add_argument("--overwrite", action="store_true",
                     help="replace the stored copies of the input files when they differ from the current files")
-    host_arg(sp)
+    sp.add_argument("--host", choices=["local", "euler", "game"], default="euler",
+                    help="where the runs live; game plays the cluster for the test game (README, Test game)")
+    sp.add_argument("--fail-fraction", type=float, metavar="F",
+                    help="with --host game: that fraction of the jobs fails, as a test of the failure handling")
+    sp.add_argument("--stop-after", type=int, metavar="N",
+                    help="with --host game: the host raises KeyboardInterrupt at the submission after N jobs "
+                         "(the reference run counts as one), as a test of the stop and resume")
     applier_arg(sp)
     return p
 
