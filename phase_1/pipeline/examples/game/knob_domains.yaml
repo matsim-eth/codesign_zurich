@@ -1,0 +1,46 @@
+# The test game (phase_1/spec.tex, Test game): the knobs of the game and their domains. Invented values.
+experiment: game-quick
+knobs:
+  - knob: tax_rates               # gamma
+    type: real
+    dimension: 1
+    lower: 0.0
+    upper: 0.4
+    unit: CHF per vehicle-km
+  - knob: subsidy_rates           # psi, fixed
+    type: real
+    dimension: 1
+    lower: 0.0
+    upper: 0.0
+    fixed_value: 0.0
+    unit: CHF per vehicle-km
+  - knob: incentives              # d = (d_PT, d_RT)
+    type: real
+    dimension: 2
+    lower: 0.0
+    upper: 2.0
+    unit: CHF per trip
+    form: flat_per_trip
+  - knob: service_area            # Z
+    type: zones
+    choices: [centre, inner, outer]
+  - knob: fleet_size              # N
+    type: integer
+    lower: 0
+    upper: 100
+    unit: vehicles
+  - knob: vehicle_type
+    type: categorical
+    choices: [small, large]
+  - knob: fare                    # f = (f_1, f_2)
+    type: real
+    dimension: 2
+    lower: [0.0, 0.0]
+    upper: [8.0, 2.0]
+    unit: CHF and CHF per km
+    form: base_plus_distance
+  - knob: start_points
+    type: placement
+    fixed_value:
+      rule: uniform_in_service_area
+      params: {}

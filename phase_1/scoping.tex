@@ -38,7 +38,7 @@
 \begin{document}
 \maketitle
 
-Status (21 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
+Status (22 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
 and the metrics. A template is a definition whose parameter values stay open. A knob is an input of the
 simulation that the municipality, the operator or the scenario sets. The file fixes no parameter value and no
 implementation. The person who designs an experiment chooses the parameter values. The person in charge of a
@@ -64,8 +64,15 @@ O_\varepsilon(x_M) &= F(x_M, W_\varepsilon(x_M)), \\
 Q_\varepsilon &= \{x_M \in X_M : G(x_M, x_O) \le 0\ \forall x_O \in \mathrm{BR}_\varepsilon(x_M)\}, \\
 P_\varepsilon &= \{x_M \in Q_\varepsilon : \nexists\, x'_M \in Q_\varepsilon,\ O_\varepsilon(x'_M) \sqsubset O_\varepsilon(x_M)\}.
 \end{align*}
-The target is $P_\varepsilon$, the Pareto front of policies under the pessimistic
-$\varepsilon$-rule (Lorenzo, 11 Dec 2026).
+Let $\delta \in \mathbb{R}^k$ with $\delta_i > 0$ for every $i$, and $e_i$ the $i$-th unit vector. For
+$\mathcal{A}, \mathcal{B} \subseteq \mathbb{R}^k$, let $\mathcal{A} \sqsubset_\delta \mathcal{B}$ if
+$\exists\, i : \mathcal{A} + \delta_i e_i \sqsubseteq \mathcal{B}$, with
+$\mathcal{A} + v = \{a + v : a \in \mathcal{A}\}$. Then
+\begin{equation*}
+P_{\varepsilon,\delta} = \{x_M \in Q_\varepsilon : \nexists\, x'_M \in Q_\varepsilon,\ O_\varepsilon(x'_M) \sqsubset_\delta O_\varepsilon(x_M)\}.
+\end{equation*}
+The target is $P_{\varepsilon,\delta}$, the Pareto front of policies under the pessimistic $\varepsilon$-rule with the
+tolerance $\delta$ on the objectives (Lorenzo, 11 and 22 Dec 2026).
 
 \begin{itemize}
   \item $F$ holds the metrics $F_m$ with the role \emph{objective} (section \emph{Metrics}), and $k$ is their
@@ -83,7 +90,14 @@ $\varepsilon$-rule (Lorenzo, 11 Dec 2026).
   through the mode choice of MATSim, the agent-based transport simulator of the study.
   \item $\Pi$, $F$ and $G$ are expected values over the random seed of a run. One MATSim run at $(x_M, x_O)$, with
   its reference run, gives one noisy sample of them: the money flows and the metrics below.
-  \item The method that estimates $P_\varepsilon$ is in \texttt{spec.tex}, section \emph{Search driver}.
+  \item $\delta_i$ is the smallest improvement of $F_i$ that counts. The person who designs an experiment chooses
+  $\delta$, for example from the spread of $F_i$ across seeds.
+  \item $P_\varepsilon$ can be empty under the assumption above. If $Q_\varepsilon \ne \emptyset$ and every $F_j$ is
+  bounded below on $\mathcal{D}$, then $P_{\varepsilon,\delta} \ne \emptyset$; every policy of
+  $Q_\varepsilon \setminus P_{\varepsilon,\delta}$ is beaten, in the sense of $\sqsubset_\delta$, by a policy of
+  $P_{\varepsilon,\delta}$; and $P_\varepsilon \subseteq P_{\varepsilon,\delta}$. The proof is checked in Lean
+  (\path{phase_1/lean-audit/target-existence/}).
+  \item The method that estimates $P_{\varepsilon,\delta}$ is in \texttt{spec.tex}, section \emph{Search driver}.
 \end{itemize}
 
 \section*{Knobs}

@@ -143,7 +143,7 @@ The search tests need PyTorch and BoTorch. Without them, they are skipped.
 ## 3. The commands
 
 Every command reads your personal settings. Give another file with `--settings FILE` before the command name.
-The option `--host` is `euler` (default) or `local`. Write it after the command name. Add `-v` before the command
+The option `--host` is `euler` (default) or `local` (`zrt experiment` also takes `game`, section 3.5). Write it after the command name. Add `-v` before the command
 name to see progress messages. A command that fails prints `error: ...` and exits with code 1.
 
 | Command | What it does | Example |
@@ -267,6 +267,33 @@ how they enter the store.
 `examples/experiment.yaml` passes `zrt validate experiment`. The pre-flight check of `zrt experiment` stops it with
 `no applier for knob ...` until the owners write the appliers of its knobs (section 4). Nothing else in it fails the
 check. This is expected.
+
+### 3.5 Test game
+
+The test game replaces the MATSim run by a small synthetic mode-choice model with a closed-form expected outcome
+(`phase_1/spec.tex`, *Test game*). It tests the experiment flow and the search driver without Euler. All numbers are
+invented. The real flow, builder, executor, metric core and search driver run; only the cluster is played by
+`zrt.game.host.GameHost`, and the metric owners' providers by `zrt.game.providers`.
+
+- Place: `phase_1/pipeline`. Command:
+
+```bash
+zrt experiment examples/game/experiment.yaml --host game
+```
+
+- It runs the reference run and 24 runs of the search, in about a minute. The game file `game.yaml` must lie beside
+  the experiment file; it is copied into a stand-in of the model folder.
+- Where the files go: everything under `<local_cache_dir>/game` (default `~/.cache/zrt/game`), outside every git
+  repository: `runs/` (the run folders and their outputs), `model/scenario/` (the stand-in of the model clone),
+  `results/experiments/game-quick/` (the results, as in section 3.1). The command stops if this folder is inside a
+  git repository. It ignores `runs_root`, `scenario_dir` and `results_store_dir` of your settings, so it never writes
+  into the results store. `--results-dir` still sets another results folder. A run again of the same command resumes
+  (section 3.2); use another `experiment_id` for a new game.
+- Check: the command prints `experiment game-quick done; results in ...` and a line `policies: N, in the front: M`.
+  `search_result.yaml` is in the results folder, and `runs/` holds 25 run records.
+- The closed form: `zrt.game.expected(load_game(path), GameRun(...))` gives the expected outcome of one run over the
+  seed, for the tests. The failure option for the robustness test is `GameHost(fail_fraction=0.1, seed=0)`. The
+  reference run never fails.
 
 ## 4. Add your part without editing the core
 

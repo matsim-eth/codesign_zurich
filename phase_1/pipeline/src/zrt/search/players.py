@@ -9,8 +9,11 @@ from dataclasses import dataclass
 import torch
 from botorch.acquisition import AcquisitionFunction
 from botorch.acquisition.logei import qLogNoisyExpectedImprovement
+from botorch.acquisition.monte_carlo import qSimpleRegret
 from botorch.acquisition.multi_objective.logei import qLogNoisyExpectedHypervolumeImprovement
 from botorch.acquisition.multi_objective.objective import IdentityMCMultiOutputObjective
+from botorch.acquisition.multi_objective.utils import get_default_partitioning_alpha
+from botorch.acquisition.objective import GenericMCObjective
 from botorch.optim import optimize_acqf
 from botorch.sampling.normal import SobolQMCNormalSampler
 from botorch.utils.transforms import t_batch_mode_transform
@@ -18,6 +21,7 @@ from botorch.utils.transforms import t_batch_mode_transform
 from zrt.data import Profile, Strategy
 
 from .models import fit_gp, fit_model_list
+from .optimise import maximise
 from .setorder import set_lt, worst_indices
 from .space import DTYPE, StrategySpace
 
@@ -26,8 +30,8 @@ log = logging.getLogger(__name__)
 _MC_SAMPLES = 64
 
 
-def _sampler(seed: int) -> SobolQMCNormalSampler:
-    return SobolQMCNormalSampler(sample_shape=torch.Size([_MC_SAMPLES]), seed=seed)
+def _sampler(seed: int, n: int = _MC_SAMPLES) -> SobolQMCNormalSampler:
+    return SobolQMCNormalSampler(sample_shape=torch.Size([n]), seed=seed)
 
 
 class Player(ABC):
@@ -64,9 +68,11 @@ class Operator(Player):
     name = "operator"
 
     def __init__(self, space_m: StrategySpace, space_o: StrategySpace, epsilon: float, *,
-                 n_candidates: int = 512, seed: int = 0, num_restarts: int = 4, raw_samples: int = 128) -> None:
+                 n_candidates: int = 512, seed: int = 0, num_restarts: int = 4, raw_samples: int = 128,
+                 n_draws: int = 256) -> None:
         self.space_m, self.space_o, self.space = space_m, space_o, space_o
         self.epsilon = epsilon
+        self.n_draws = n_draws
         self.n_candidates, self.seed = n_candidates, seed
         self.num_restarts, self.raw_samples = num_restarts, raw_samples
         self.model = None
@@ -90,7 +96,7 @@ class Operator(Player):
         cand = self.space_o.sample(self.n_candidates, self.seed)
         if self._X_o is not None:
             cand = torch.cat([cand, torch.unique(self._X_o, dim=0)])
-        return cand
+        return torch.unique(self.space_o.snap(cand), dim=0)      # valid designs, each once
 
     def best_responses(self, x_m: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """The estimated BR_eps(x_m): candidate points, the posterior mean of the profit and its std there."""
@@ -105,6 +111,23 @@ class Operator(Player):
         keep = mu >= mu.max() - self.epsilon
         return cand[keep], mu[keep], std[keep]
 
+    def best_response_probabilities(self, x_m: torch.Tensor) -> torch.Tensor:
+        """For each point returned by `best_responses`, the probability that it is an eps-best response.
+
+        The share of joint posterior draws of the profit over all the candidates in which its profit is within
+        epsilon of the best profit of the draw.
+        """
+        model = self._need_model()
+        cand = self._candidates()
+        x_m = x_m.to(DTYPE).reshape(1, -1)
+        inputs = torch.cat([x_m.expand(len(cand), -1), cand], dim=-1)
+        with torch.no_grad():
+            post = model.posterior(inputs)
+            mu = post.mean.reshape(-1)
+            draws = _sampler(self.seed + 7919, self.n_draws)(post).reshape(self.n_draws, len(cand))
+        within = (draws >= draws.max(dim=1, keepdim=True).values - self.epsilon).to(DTYPE).mean(dim=0)
+        return within[mu >= mu.max() - self.epsilon]
+
     def propose(self, x_m: torch.Tensor, q: int) -> torch.Tensor:
         """q points x_O for the policy x_m, by qLogNEI on the profit GP with x_M fixed; shape (q, dim_o)."""
         model = self._need_model()
@@ -117,11 +140,10 @@ class Operator(Player):
         baseline = torch.cat([x_m.expand(len(known), -1), known], dim=-1)
         self._calls += 1
         acq = qLogNoisyExpectedImprovement(model, X_baseline=baseline, sampler=_sampler(self.seed + self._calls))
-        bounds = torch.stack([torch.zeros(dim_m + dim_o, dtype=DTYPE), torch.ones(dim_m + dim_o, dtype=DTYPE)])
         fixed = {i: float(x_m[0, i]) for i in range(dim_m)}
-        cand, _ = optimize_acqf(acq, bounds=bounds, q=q, num_restarts=self.num_restarts,
-                                raw_samples=self.raw_samples, fixed_features=fixed, sequential=q > 1)
-        return cand[:, dim_m:].detach()
+        cand = maximise(acq, dim_m + dim_o, [(dim_m, self.space_o)], q=q, num_restarts=self.num_restarts,
+                        raw_samples=self.raw_samples, fixed=fixed)
+        return cand[:, dim_m:]
 
     def improve(self, profile: Profile, direction: torch.Tensor, *, t_max: float = 1.0) -> Strategy | None:
         """The best point of the segment x_O + t d, t in [0, t_max], by the posterior mean of the profit."""
@@ -142,7 +164,7 @@ class Operator(Player):
             mu1 = float(seg(t_best.reshape(1, 1, 1).to(DTYPE)))
         if mu1 <= mu0 + 1e-6 * (1.0 + abs(mu0)):
             return None
-        x_new = (x_o + float(t_best.reshape(-1)[0]) * d).clamp(0.0, 1.0)
+        x_new = self.space_o.snap((x_o + float(t_best.reshape(-1)[0]) * d).clamp(0.0, 1.0))
         return self.space_o.decode(x_new)
 
 
@@ -156,6 +178,7 @@ class Analysis:
     std: torch.Tensor            # (n_w, k)
     feasible: bool
     g_worst: torch.Tensor | None = None   # (h,): the largest G mean over the estimated BR_eps, per constraint
+    br_prob: torch.Tensor | None = None   # (n_br,): P(the point is an eps-best response); with uncertainty only
 
 
 class Municipality(Player):
@@ -164,8 +187,11 @@ class Municipality(Player):
     name = "municipality"
 
     def __init__(self, space_m: StrategySpace, space_o: StrategySpace, operator: Operator, n_objectives: int,
-                 n_constraints: int, *, num_restarts: int = 4, raw_samples: int = 128, seed: int = 0) -> None:
+                 n_constraints: int, *, num_restarts: int = 4, raw_samples: int = 128, seed: int = 0,
+                 hv_approx_min_objectives: int = 4, hv_alpha: float | None = None) -> None:
         self.space_m, self.space_o, self.space = space_m, space_o, space_m
+        self.hv_approx_min_objectives, self.hv_alpha = hv_approx_min_objectives, hv_alpha
+        self.rule = ""     # the rule of the last call of `propose`: "violation" or "hypervolume"
         self.operator = operator
         self.k, self.h = n_objectives, n_constraints
         self.num_restarts, self.raw_samples, self.seed = num_restarts, raw_samples, seed
@@ -180,8 +206,11 @@ class Municipality(Player):
             Y = torch.cat([Y, G.to(DTYPE).reshape(len(X), -1)], dim=-1)
         self.model = fit_model_list(X, Y)
 
-    def analyse(self, x_m: torch.Tensor) -> Analysis:
-        """The estimated BR_eps, W_eps, O_eps and feasibility at the policy x_m."""
+    def analyse(self, x_m: torch.Tensor, uncertainty: bool = False) -> Analysis:
+        """The estimated BR_eps, W_eps, O_eps and feasibility at the policy x_m.
+
+        With `uncertainty`, also the probability that each point of BR_eps is an eps-best response.
+        """
         if self.model is None:
             raise RuntimeError("the outcome model is not fitted: call update() first")
         br, _, _ = self.operator.best_responses(x_m)
@@ -195,7 +224,9 @@ class Municipality(Player):
         w = worst_indices(f_mean)
         g_worst = mean[:, self.k:].max(dim=0).values if self.h > 0 else None
         feasible = True if g_worst is None else bool((g_worst <= 0.0).all())
-        return Analysis(best=br, worst=w, outcomes=f_mean[w], std=f_std[w], feasible=feasible, g_worst=g_worst)
+        prob = self.operator.best_response_probabilities(x_m) if uncertainty else None
+        return Analysis(best=br, worst=w, outcomes=f_mean[w], std=f_std[w], feasible=feasible, g_worst=g_worst,
+                        br_prob=prob)
 
     def worst_outcomes(self, x_m: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, bool]:
         """(O_eps points, their std, feasible): every G mean <= 0 on the estimated BR_eps."""
@@ -206,17 +237,34 @@ class Municipality(Player):
         """The componentwise maximum of O_eps(x_m): the pessimistic point used by the optimisation."""
         return self.worst_outcomes(x_m)[0].max(dim=0).values
 
+    def alpha(self) -> float:
+        """The approximation level of qLogNEHVI: 0 (exact) below `hv_approx_min_objectives` objectives.
+
+        From that number on, `hv_alpha` if given, else BoTorch's recommendation for the number of objectives
+        (`get_default_partitioning_alpha`: 1e-3 for 5, 1e-2 from 6), at least 1e-3.
+        """
+        if self.k < self.hv_approx_min_objectives:
+            return 0.0
+        if self.hv_alpha is not None:
+            return float(self.hv_alpha)
+        return max(1e-3, float(get_default_partitioning_alpha(self.k)))
+
     def propose(self, q: int, X_m_seen: torch.Tensor) -> torch.Tensor:
-        """q policies by qLogNEHVI on a GP of the nadirs of the policies seen; shape (q, dim_m).
+        """q policies, valid designs of shape (q, dim_m), by a GP of the nadirs of the policies seen.
 
         With constraints, a GP also models, per constraint, the largest G mean over the estimated BR_eps of each
-        policy seen; the acquisition keeps only the policies where these values are <= 0 (outcome constraints).
+        policy seen. While no policy seen is estimated feasible, the policies minimise the expected total
+        violation sum_j E[max(G_j, 0)] (the rule of SCBO, Eriksson and Poloczek 2021). After that, qLogNEHVI
+        keeps only the policies where these values are <= 0 (outcome constraints).
         """
         dim_m = self.space_m.dim
         if dim_m == 0:
             return torch.zeros((q, 0), dtype=DTYPE)
         X = X_m_seen.to(DTYPE)
         analyses = [self.analyse(x) for x in X]
+        if self.h > 0 and not any(a.feasible for a in analyses):
+            return self._propose_violation(q, X, analyses)
+        self.rule = "hypervolume"
         nad = torch.stack([a.outcomes.max(dim=0).values for a in analyses])     # (n, k), to be minimised
         Y = -nad                                                       # BoTorch maximises
         top, low = nad.max(dim=0).values, nad.min(dim=0).values
@@ -231,12 +279,21 @@ class Municipality(Player):
             kwargs["constraints"] = [(lambda Z, j=j: Z[..., self.k + j]) for j in range(self.h)]
         model = fit_model_list(X, Y)
         self._calls += 1
-        acq = qLogNoisyExpectedHypervolumeImprovement(model, ref_point=ref_point, X_baseline=X,
+        acq = qLogNoisyExpectedHypervolumeImprovement(model, ref_point=ref_point, X_baseline=X, alpha=self.alpha(),
                                                       sampler=_sampler(self.seed + self._calls), **kwargs)
-        bounds = torch.stack([torch.zeros(dim_m, dtype=DTYPE), torch.ones(dim_m, dtype=DTYPE)])
-        cand, _ = optimize_acqf(acq, bounds=bounds, q=q, num_restarts=self.num_restarts,
-                                raw_samples=self.raw_samples, sequential=q > 1)
-        return cand.detach()
+        return maximise(acq, dim_m, [(0, self.space_m)], q=q, num_restarts=self.num_restarts,
+                        raw_samples=self.raw_samples)
+
+    def _propose_violation(self, q: int, X: torch.Tensor, analyses: list[Analysis]) -> torch.Tensor:
+        """q policies that minimise sum_j E[max(G_j, 0)] under a GP of the worst G of each policy seen."""
+        self.rule = "violation"
+        gw = torch.stack([a.g_worst for a in analyses])                # (n, h)
+        model = fit_model_list(X, gw)
+        self._calls += 1
+        objective = GenericMCObjective(lambda Z, X=None: -Z.clamp_min(0.0).sum(dim=-1))
+        acq = qSimpleRegret(model, sampler=_sampler(self.seed + self._calls), objective=objective)
+        return maximise(acq, self.space_m.dim, [(0, self.space_m)], q=q, num_restarts=self.num_restarts,
+                        raw_samples=self.raw_samples)
 
     def improve(self, profile: Profile, direction: torch.Tensor, *, t_max: float = 1.0) -> Strategy | None:
         """The best feasible policy x_m + t d (t on a grid of 16 points) with O_eps strictly below O_eps(x_m)."""
@@ -249,7 +306,7 @@ class Municipality(Player):
         o0, _, _ = self.worst_outcomes(x_m)
         best_x, best_val = None, math.inf
         for t in torch.linspace(0.0, float(t_max), 17, dtype=DTYPE)[1:]:
-            x = (x_m + t * d).clamp(0.0, 1.0)
+            x = self.space_m.snap((x_m + t * d).clamp(0.0, 1.0))
             o, _, feasible = self.worst_outcomes(x)
             if feasible and set_lt(o, o0):
                 val = float(o.max(dim=0).values.sum())

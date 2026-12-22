@@ -371,8 +371,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
 
 \subsection{Search driver}
 \begin{itemize}
-  \item \textbf{Responsibility}: choose the runs to evaluate, and estimate $P_\varepsilon$, the Pareto front of
-  policies under the pessimistic $\varepsilon$-rule (\texttt{scoping.tex}, \emph{Target}).
+  \item \textbf{Responsibility}: choose the runs to evaluate, and estimate $P_{\varepsilon,\delta}$, the Pareto front
+  of policies under the pessimistic $\varepsilon$-rule with the tolerance $\delta$ (\texttt{scoping.tex},
+  \emph{Target}).
   \item \textbf{Method} (Lorenzo, 11 Dec 2026): a nested search with one shared profit model. A space-filling
   design comes first: points spread evenly over the strategies (a scrambled Sobol sequence). Then
   multi-objective Bayesian optimisation, with the acquisition function qLogNEHVI (the logarithm of the noisy
@@ -388,8 +389,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
   response becomes the best evaluated operator point, and the search switches to a simpler method, chosen in the
   Jira task \emph{Computation time of the search: estimate, with fallbacks}.
   \item \textbf{Inputs}: the knob domains; the names of the objectives and of the constraints, from the
-  metric definitions; the search settings of the experiment file: $\varepsilon$, the budget of runs, the sizes
-  of the first design and of the batches, and the seed; the evaluations of the runs.
+  metric definitions; the search settings of the experiment file: $\varepsilon$, the tolerances $\delta$, the budget
+  of runs and its reserve, the sizes of the first design and of the batches, the settings of the approximate
+  hypervolume, and the seed; the evaluations of the runs.
   \item \textbf{Outputs}: the profiles to evaluate, which the experiment flow turns into run files; the
   search result.
   \item \textbf{Depends on}: the simulator of the experiment flow only:
@@ -409,9 +411,20 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item A search resumes from the evaluations already recorded.
     \item It assumes $X_O(x_M) = X_O$. This holds when the knob domains fix the start points by a placement rule
     relative to the service area, for example uniform in $Z$. A free knob of start points is not supported.
-    \item Each free knob becomes coordinates of the unit cube: a real or integer knob one per component, scaled to
-    its bounds (an integer is rounded); a categorical knob one per choice, the largest chosen; the service area
-    one per zone, a zone kept when its coordinate is 0.5 or more.
+    \item Each free knob becomes coordinates of the unit cube: a real knob one per component, scaled to its bounds;
+    an integer knob one per component, on its grid; a categorical knob one coordinate, the index of the choice; the
+    service area one binary coordinate per zone.
+    \item The acquisition is optimised over valid designs only, with BoTorch's
+    \texttt{optimize\_acqf\_mixed\_alternating}; no point is rounded afterwards.
+    \item A proposal that repeats an evaluated design, or another proposal of its batch, is replaced by the next
+    candidate or by a space-filling point.
+    \item While no evaluated policy is estimated feasible, the policies minimise the expected total violation
+    $\sum_j \mathbb{E}[\max(G_j, 0)]$; afterwards qLogNEHVI chooses them.
+    \item With 4 or more objectives, qLogNEHVI uses an approximate box decomposition of the hypervolume.
+    \item The last runs of the budget, the reserve, re-evaluate with new seeds the worst $\varepsilon$-best responses
+    of the policies of the current front.
+    \item For each estimated $\varepsilon$-best response, the search result gives the probability that it is one,
+    from joint posterior draws of the profit model.
     \item The first design is a scrambled Sobol sequence.
     \item The best responses are the candidate points (a Sobol sample and the evaluated points) whose estimated
     profit is within $\varepsilon$ of the best.
@@ -424,6 +437,93 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item The search result lists every evaluation it uses.
   \item For each policy evaluated, the search result gives the estimated $\mathrm{BR}_\varepsilon(x_M)$ and
   $W_\varepsilon(x_M)$, with their uncertainty.
+\end{itemize}
+
+\subsection{Test game}
+\begin{itemize}
+  \item \textbf{Responsibility}: replace the MATSim run by a synthetic game whose expected outcomes have a closed
+  form, so that the search driver and the experiment flow are tested through the real data objects (Lorenzo,
+  22 Dec 2026; Jira task \emph{Search driver: choose the runs and estimate the front}).
+  \item \textbf{Inputs}: the run folder; the game parameters, a YAML file that the scenario's config names.
+  \item \textbf{Outputs}: in \path{outputs/} of the run folder, \path{game_persons.csv} (one row per sampled person:
+  class, income group, chosen mode, trip length, money utility of the choice) and \path{game_fleet.csv} (fleet
+  size, vehicle type, rides, ride and empty vehicle-km).
+  \item \textbf{Real parts}: the experiment file, the knob domains and the metric definitions in their formats; the
+  experiment flow; the run builder and its checks; the job script; the run records; the reference run; the metric
+  extraction core, with the comparison and the division by $s$; the search driver and the search result.
+  \item \textbf{Replaced parts}:
+  \begin{itemize}
+    \item A game host implements \texttt{zrt.hosts.Host} on the work computer. It answers \texttt{sbatch},
+    \texttt{sacct} and the version checks, and runs the game on the run folder.
+    \item Game providers implement the provider interfaces of \texttt{zrt.metrics} on the game's outputs.
+    \item Command: \texttt{zrt experiment run} \path{phase_1/pipeline/examples/game/experiment.yaml}
+    \texttt{-{}-host game}.
+  \end{itemize}
+  \item \textbf{Not tested}: MATSim, the owners' appliers and providers, congestion, run times on Euler.
+  \item \textbf{Build order}: 5, with the search driver.
+\end{itemize}
+
+\blockhead{Model}
+Let $\mathcal{Z} = \{\text{centre}, \text{inner}, \text{outer}\}$, with areas $A_z$. A class is
+$c = (i, j, g, \kappa)$: origin and destination zones, income group $g \in \{\text{low}, \text{high}\}$, and
+car availability $\kappa$. The population holds $n_c$ persons of class $c$; a run with sample size $s$ keeps
+$\lceil s\, n_c \rceil$ of them, the same ones for every seed. Each person makes one trip of length
+$\ell_{ij}$ by car (if $\kappa$), PT or robotaxi (RT), and the robotaxi is available when $i, j \in Z$ and
+$N > 0$. Let $A(Z) = \sum_{z \in Z} A_z$. The systematic utilities are
+\begin{align*}
+V_{\text{car}} &= -\beta_c(g)\, k\, \ell_{ij} - \beta_t\, \ell_{ij}/u_{\text{car}}, \\
+V_{\text{PT}} &= \alpha_{\text{PT}} - \beta_c(g) \bigl(\phi_0 + \phi_1 \ell_{ij} - d_{\text{PT}}\bigr)
+- \beta_t \bigl(t_0 + \ell_{ij}/u_{\text{PT}}\bigr), \\
+V_{\text{RT}} &= \alpha_{\text{RT}} + \alpha_{\text{type}} - \beta_c(g) \bigl(f_1 + f_2 \ell_{ij} - d_{\text{RT}}\bigr)
+- \beta_t \bigl(\ell_{ij}/u_{\text{car}} + w_0 \sqrt{A(Z)/N}\bigr).
+\end{align*}
+Each person chooses the mode $m$ of largest $V_m + \xi_m$, with $\xi_m$ independent Gumbel draws from the run's seed;
+the money utility of the choice is $(V_m + \xi_m)/\beta_c(g)$. The reference run has no robotaxi and $d = 0$. With
+$r$ rides, $L$ ride kilometres, $\eta L$ empty kilometres, $n_{\text{PT}}$ PT trips and $s N$ simulated vehicles, the
+money flows of the simulated run, before the division by $s$, are
+\begin{align*}
+R &= \textstyle\sum_{\text{rides}} (f_1 + f_2 \ell)/(1 + v), &
+C &= c_{\text{veh}}\, s N + c_{\text{km}} (1 + \eta) L, &
+T &= \gamma (1 + \eta) L, \\
+S &= 0, &
+I &= d_{\text{PT}}\, n_{\text{PT}} + d_{\text{RT}}\, r. & &
+\end{align*}
+$\alpha_{\text{type}}$, $c_{\text{veh}}$ and $c_{\text{km}}$ depend on the vehicle type.
+
+\tabstart{L{3.0cm}L{6.6cm}L{5.1cm}}{Part & Game & Knob or metric}
+\typerow{Municipality}{$\gamma$ per vehicle-km; $d = (d_{\text{PT}}, d_{\text{RT}})$ per trip; $Z \subseteq \mathcal{Z}$; $\psi = 0$}{\texttt{tax\_rates}; \texttt{incentives} (\texttt{flat\_per\_trip}); \texttt{service\_area}; \texttt{subsidy\_rates} fixed}
+\typerow{Operator}{$N$; vehicle type small or large; $f = (f_1, f_2)$; start points uniform in $Z$}{\texttt{fleet\_size}; \texttt{vehicle\_type}; \texttt{fare} (\texttt{base\_plus\_distance}); \texttt{start\_points} fixed}
+\typerow{Objectives}{$F_1$: car vehicle-km; $F_2$: mean money utility of the low-income persons}{extensive, difference with $r_0$, minimise; mean, difference with $r_0$, maximise}
+\typerow{Constraint}{the net spending $-B$ at most $\bar B$}{money flow $B$, role constraint}
+\tabend
+
+The values of $A_z$, $n_c$, $\ell_{ij}$, $\alpha$, $\beta$, $k$, $\phi$, $t_0$, $u$, $w_0$, $c_{\text{veh}}$,
+$c_{\text{km}}$, $\eta$, $v$ and $\bar B$ are inputs of the game file. They are invented, never taken from the
+calibrated model, and recorded in section \emph{Experiments} with each run of the game.
+
+\blockhead{True answer}
+For a class $c$, the logit probabilities $P_c(m)$ give the expected number of choices of $m$, and
+$\ln \sum_m e^{V_m} + \gamma_{\mathrm{E}}$, with $\gamma_{\mathrm{E}}$ the Euler--Mascheroni constant, is the
+expected utility of the choice. Every metric and money flow above is a sum or a mean of such terms over fixed persons,
+so its expected value over the seed has a closed form. A separate program, \texttt{zrt.game.truth}, which does not
+import \texttt{zrt.search}, evaluates it on a grid of the knob domains and computes $\mathrm{BR}_\varepsilon$,
+$W_\varepsilon$, $O_\varepsilon$, $Q_\varepsilon$, $P_\varepsilon$ and $P_{\varepsilon,\delta}$ (\texttt{scoping.tex},
+\emph{Target}) by enumeration.
+
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every run file proposed lies in the knob domains; the reference run runs once; every completed run has a
+  metric record; the search result lists every evaluation that it uses.
+  \item For at least 90\,\% of the policies evaluated, every estimated $\varepsilon$-best response has a true profit
+  within $\varepsilon + \delta_\Pi$ of the true best, with $\delta_\Pi$ 1\,\% of the range of the true profit.
+  \item Every policy of the estimated front lies in the true $Q_\varepsilon$. The hypervolume of the true worst
+  outcomes of the estimated front is at least 90\,\% of that of the true $P_{\varepsilon,\delta}$, from the
+  componentwise worst point of the true $O_\varepsilon$.
+  \item The fallback of the search (the best evaluated operator point) runs with the same budget and seeds, and both
+  results are reported.
+  \item With 10\,\% of the runs failing at random, the search completes. A stop and a resume give the search result
+  of one uninterrupted search with the same seed.
+  \item Budgets: 24 runs in the quick test, 150 runs in the full game, each at $s = 1$ and $s = 0.1$.
 \end{itemize}
 
 \subsection{Experiment register}
@@ -577,7 +677,7 @@ One per experiment: the input of the experiment flow (Lorenzo, 21 Dec 2026).
 \typerow{scenarios}{the scenario of the runs and the scenario of the reference run}{as in section \emph{Run file}}
 \typerow{knob domains, metric definitions}{the locations of the two files, relative to the experiment file}{---}
 \typerow{run settings}{the settings of every run}{as in section \emph{Run file}}
-\typerow{search or profiles}{the search settings ($\varepsilon$, budget of runs, sizes of the first design and of the batches, seed), or the profiles of a pilot}{one of the two}
+\typerow{search or profiles}{the search settings ($\varepsilon$, tolerances $\delta$, budget of runs and its reserve, sizes of the first design and of the batches, settings of the approximate hypervolume, seed), or the profiles of a pilot}{one of the two}
 \typerow{parallel jobs}{the largest number of jobs at a time}{at least 1}
 \tabend
 
@@ -666,9 +766,10 @@ One per experiment.
 \typerow{experiment}{the experiment of the search}{---}
 \typerow{evaluations}{every profile evaluated, with its run identifier, status, objective values, constraint values ($F_m$ minus the bound; at most 0 means that it holds) and profit; the run file and the metric record are in the results folder under the run identifier}{---}
 \typerow{epsilon}{the value of $\varepsilon$ used}{chosen when the experiment is designed}
-\typerow{best responses}{for each policy, the estimated $\mathrm{BR}_\varepsilon$ points and $W_\varepsilon$ points, and the standard deviation of the worst outcomes}{---}
+\typerow{delta}{the tolerances $\delta$ used}{chosen when the experiment is designed; each $\delta_i > 0$}
+\typerow{best responses}{for each policy, the estimated $\mathrm{BR}_\varepsilon$ points with the probability that each is an $\varepsilon$-best response, the $W_\varepsilon$ points, and the standard deviation of the worst outcomes}{---}
 \typerow{feasible policies}{for each policy, whether the estimated constraints hold on all its estimated $\varepsilon$-best responses (the estimated set $Q_\varepsilon$)}{---}
-\typerow{front}{the indices of the policies of the estimated front $P_\varepsilon$}{---}
+\typerow{front}{the indices of the policies of the estimated front $P_{\varepsilon,\delta}$}{---}
 \typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
 \tabend
 

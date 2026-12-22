@@ -276,9 +276,12 @@ class ExperimentFlow:
 
     def run_file_for(self, profile: Profile, index: int) -> RunFile:
         exp = self.experiment
+        settings = exp.run_settings
+        if profile.seed is not None:      # a repeated run of the search's reserve has its own seed
+            settings = settings.model_copy(update={"seed": profile.seed})
         return RunFile(run_id=f"{exp.experiment_id}-r{index:04d}", experiment=exp.experiment_id,
                        scenario=exp.scenario, municipality=profile.municipality, operator=profile.operator,
-                       reference_run=self.reference_id, settings=exp.run_settings)
+                       reference_run=self.reference_id, settings=settings)
 
     # -- outputs -----------------------------------------------------------------------------------
 

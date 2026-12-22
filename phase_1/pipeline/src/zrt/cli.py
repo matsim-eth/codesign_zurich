@@ -27,12 +27,17 @@ HostFactory = Callable[[str, PersonalSettings], Host]
 
 
 def make_host(name: str, settings: PersonalSettings) -> Host:
-    """The host of a command: "local" is this computer, "euler" is the cluster over SSH."""
+    """The host of a command: "local" is this computer, "euler" is the cluster over SSH, "game" plays the cluster
+    for the test game (spec.tex, Test game)."""
     if name == "local":
         return LocalHost()
     if name == "euler":
         return SshHost.from_settings(settings)
-    raise ValueError(f"unknown host '{name}' (use local or euler)")
+    if name == "game":
+        from .game.host import GameHost
+
+        return GameHost()
+    raise ValueError(f"unknown host '{name}' (use local, euler or game)")
 
 
 def _registry(appliers: list[str]) -> ApplierRegistry:
@@ -126,11 +131,21 @@ def cmd_run(args: argparse.Namespace, settings: PersonalSettings, factory: HostF
 
 
 def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
-    host = factory(args.host, settings)
     path = Path(args.experiment_file)
+    registry = _registry(args.applier)
+    if args.host == "game":
+        # the runs, the model stand-in and the results go under <local_cache_dir>/game, outside every repository
+        from .game.appliers import GAME_KNOBS, GameKnob
+        from .game.host import prepare_game
+
+        settings = prepare_game(settings, path)
+        for knob in GAME_KNOBS:
+            if registry.get(knob) is None:
+                registry.register(GameKnob(knob))
+    host = factory(args.host, settings)
     experiment = load_yaml(path, Experiment)
     report = load_report_builder(args.report_builder) if args.report_builder else None
-    builder = RunBuilder(settings, host, _registry(args.applier))
+    builder = RunBuilder(settings, host, registry)
     orchestrator = Orchestrator(RunExecutor(settings, host), max_parallel=experiment.max_parallel)
     flow = ExperimentFlow(experiment, path, settings, host, builder=builder, orchestrator=orchestrator,
                           report_builder=report, report_file=Path(args.report_file) if args.report_file else None,
@@ -193,7 +208,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--results-dir", help="the results folder (default: <results_store_dir>/experiments/<id>)")
     sp.add_argument("--overwrite", action="store_true",
                     help="replace the stored copies of the input files when they differ from the current files")
-    host_arg(sp)
+    sp.add_argument("--host", choices=["local", "euler", "game"], default="euler",
+                    help="where the runs live; game plays the cluster for the test game (README, Test game)")
     applier_arg(sp)
     return p
 

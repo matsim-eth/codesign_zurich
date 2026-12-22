@@ -1,0 +1,56 @@
+# The test game (phase_1/spec.tex, Test game). Every number is invented; none comes from the calibrated model.
+zones: {centre: 8.0, inner: 30.0, outer: 60.0}          # area in km^2
+length_km: {centre-centre: 2.0, centre-inner: 5.0, centre-outer: 10.0, inner-inner: 4.0, inner-outer: 7.0, outer-outer: 6.0}
+classes:                                                # one row per class, n_c persons
+  - {origin: centre, destination: centre, income: low, car: true, persons: 38}
+  - {origin: centre, destination: centre, income: low, car: false, persons: 70}
+  - {origin: centre, destination: centre, income: high, car: true, persons: 89}
+  - {origin: centre, destination: centre, income: high, car: false, persons: 73}
+  - {origin: centre, destination: inner, income: low, car: true, persons: 29}
+  - {origin: centre, destination: inner, income: low, car: false, persons: 55}
+  - {origin: centre, destination: inner, income: high, car: true, persons: 69}
+  - {origin: centre, destination: inner, income: high, car: false, persons: 57}
+  - {origin: centre, destination: outer, income: low, car: true, persons: 17}
+  - {origin: centre, destination: outer, income: low, car: false, persons: 31}
+  - {origin: centre, destination: outer, income: high, car: true, persons: 40}
+  - {origin: centre, destination: outer, income: high, car: false, persons: 32}
+  - {origin: inner, destination: centre, income: low, car: true, persons: 119}
+  - {origin: inner, destination: centre, income: low, car: false, persons: 97}
+  - {origin: inner, destination: centre, income: high, car: true, persons: 259}
+  - {origin: inner, destination: centre, income: high, car: false, persons: 65}
+  - {origin: inner, destination: inner, income: low, car: true, persons: 92}
+  - {origin: inner, destination: inner, income: low, car: false, persons: 76}
+  - {origin: inner, destination: inner, income: high, car: true, persons: 202}
+  - {origin: inner, destination: inner, income: high, car: false, persons: 50}
+  - {origin: inner, destination: outer, income: low, car: true, persons: 53}
+  - {origin: inner, destination: outer, income: low, car: false, persons: 43}
+  - {origin: inner, destination: outer, income: high, car: true, persons: 115}
+  - {origin: inner, destination: outer, income: high, car: false, persons: 29}
+  - {origin: outer, destination: centre, income: low, car: true, persons: 162}
+  - {origin: outer, destination: centre, income: low, car: false, persons: 54}
+  - {origin: outer, destination: centre, income: high, car: true, persons: 292}
+  - {origin: outer, destination: centre, income: high, car: false, persons: 32}
+  - {origin: outer, destination: inner, income: low, car: true, persons: 126}
+  - {origin: outer, destination: inner, income: low, car: false, persons: 42}
+  - {origin: outer, destination: inner, income: high, car: true, persons: 227}
+  - {origin: outer, destination: inner, income: high, car: false, persons: 25}
+  - {origin: outer, destination: outer, income: low, car: true, persons: 72}
+  - {origin: outer, destination: outer, income: low, car: false, persons: 24}
+  - {origin: outer, destination: outer, income: high, car: true, persons: 130}
+  - {origin: outer, destination: outer, income: high, car: false, persons: 14}
+utility:
+  alpha_pt: -1.0
+  alpha_rt: -0.3
+  beta_cost: {low: 0.5, high: 0.15}                     # per CHF
+  beta_time: 3.0                                        # per hour
+  car_cost_per_km: 0.5                                  # k
+  pt_fare: {base: 2.5, per_km: 0.2}                     # phi_0, phi_1
+  pt_access_h: 0.15                                     # t_0
+  speed_kmh: {car: 25.0, pt: 18.0}                      # u_car, u_PT
+  wait_w0_h: 0.1                                        # w_0: wait = w_0 * sqrt(A(Z) / N) hours
+vehicle_types:
+  small: {alpha: 0.0, cost_per_vehicle_day: 12.0, cost_per_km: 0.25}
+  large: {alpha: 0.3, cost_per_vehicle_day: 20.0, cost_per_km: 0.35}
+empty_km_share: 0.4                                     # eta
+vat_rate: 0.081                                         # v
+scenario_seed: 1                                        # fixes the sampled persons
