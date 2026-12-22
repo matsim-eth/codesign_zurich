@@ -763,36 +763,42 @@ and non-unique follower optima make it harder still (p. 13).
 
 ## Leads not read
 
+Read in the second round (22 Dec 2026): Sinha, Malo, Deb 2015, IEEE CEC 2015 (record C3, work 1, read in full); Deb
+et al. 2022 (record C2, work 3, dated 2023 there: read in full from the authors' preprint); the BAMBINO workshop paper
+of Dogan and Prestwich (record B2, work 7b, read in full in the repository's plain-text rendition of the accepted
+version); Kim, Pan, Hauser 2021 (record B2, work 1, read in full: the accepted manuscript); Wang, Ehrgott, Dirks,
+Gupta 2014 (record C3, work 4, read in full: the authors' manuscript); Wang, Singh, Ray 2024 (record B2, work 8, read
+in part: the prose of §1–§5 and of the supplementary material, Tables 1, 2 and 4); Liu, Li, Li 2020 (record C3, work
+5, read in full).
+
 - **Pilecka 2016**, *Set-valued optimization and its application to bilevel optimization*, dissertation, TU
   Bergakademie Freiberg: the set approach to non-unique follower answers (source 7, p. 5; Example 5.2, citing
-  its p. 60 and Ex. 4.14). Candidate set order for our pessimistic rule. Not tried.
+  its p. 60 and Ex. 4.14). Candidate set order for our pessimistic rule. Not tried here. Record C2, work 1
+  (22 Dec 2026): not read, a print thesis with no repository copy; a substitute (S1) read instead; listed under its
+  *Needs a download* (a loan through the ETH library).
 - **Eichfelder 2008**, *Adaptive Scalarization Methods in Multiobjective Optimization*, Springer, Chapter 7:
-  coupled leader constraints (source 7, p. 16: Example 7.4, Theorem 7.5). Not tried.
+  coupled leader constraints (source 7, p. 16: Example 7.4, Theorem 7.5). Not tried here. Record C2, work 7
+  (22 Dec 2026): not read, the chapter is a PDF under the ETH licence; listed under its *Needs a download*.
 - **Gebhardt and Jahn 2009**, Pac. J. Optim. 5(3), 387–401: properly efficient follower answers give upper
-  bounds and feasible solutions; a subdivision solver for few variables (source 7, pp. 15, 20). Not tried.
+  bounds and feasible solutions; a subdivision solver for few variables (source 7, pp. 15, 20). Not tried here.
+  Record C2, work 8 (22 Dec 2026): not read, the publisher's site has an invalid certificate and no open copy was
+  found; listed under its *Needs a download*.
 - **Mejía-de-Dios, Rodríguez-Molina, Mezura-Montes 2023**, IEEE Trans. Syst. Man Cybern. Syst. 53(9),
-  5478–5490, doi:10.1109/TSMC.2023.3271125: the latest survey (source 4, §5). IEEE; not tried. The IEEE page
-  may show the full text in the browser pane under the ETH licence.
+  5478–5490, doi:10.1109/TSMC.2023.3271125: the latest survey (source 4, §5). IEEE; not tried here. The IEEE page
+  may show the full text in the browser pane under the ETH licence. Record C2, work 2 (22 Dec 2026): not read, the
+  browser pane refused the site; listed under its *Needs a download*.
 - **Sinha, Malo, Deb 2015**, EMO 2015, LNCS 9018, 426–443: m-BLEAQ, several leader objectives and one
   follower objective. Source 7 adds that it treats a follower who decides through a value function on its
-  objectives (p. 12, ref. [45]). Springer; not tried.
-- **Sinha, Malo, Deb 2015**, IEEE CEC 2015: transportation policy as a multiobjective bilevel problem, solved
-  with m-BLEAQ (source 1, §4.1; source 4, §6). IEEE; not tried. Possibly within the transport agents' scope.
-- **Deb et al. 2022**, IEEE TEVC 27(3), 505–519: leader decisions that minimise the expected deviation caused
-  by the follower ("pseudopessimistic" solutions, source 1, §1). Not tried.
+  objectives (p. 12, ref. [45]). Springer; not tried here. Record C3, work 2 (22 Dec 2026): not read, the full text
+  is a PDF only; listed under its *Needs a download*.
 - **Antoniou, Sinha, Papa 2024**, Operations Research Perspectives 13, 100315: error bounds of the
   δ-perturbation, one leader objective. Open access on ScienceDirect, which blocks automated access; not
-  tried.
-- **Dogan, Prestwich**, workshop paper on noisy objectives (BAMBINO), extended by source 3. Not tried.
-- **Kim, Pan, Hauser 2021**, ICRA 2021, 9877–9883, doi:10.1109/ICRA48506.2021.9561846: multiobjective
-  bilevel Bayesian optimisation for robot and behaviour co-design (source 3, §1). Not tried.
-- **Wang, Ehrgott, Dirks, Gupta 2014**, Transportation Research Procedia 3, 393–402: multiobjective road
-  pricing (source 4, ref. [176]). Not tried.
-- **Wang, Singh, Ray 2024**, arXiv:2409.03328 (HTML), and **Liu, Li, Li 2020**, PLOS ONE 15(12) e0243926
-  (HTML): surrogate-assisted evolutionary methods with several objectives at both levels. Not read.
+  tried here. Record C2, work 4 (22 Dec 2026): not read, ScienceDirect answers HTTP 403 to scripts and no preprint
+  was found; listed under its *Needs a download*.
 
 ## Needs a download
 
 - None now: the two Eichfelder PDFs are in `data/literature/` and were read in full (sources 6 and 7).
 - If the target moves to a set order (*Answer*, second bullet), Pilecka 2016 is the first work to obtain; its
-  size was not checked.
+  size was not checked. Record C2, work 1 (22 Dec 2026): not read, a print thesis (ix + 123 pp.) with no repository
+  copy; listed under its *Needs a download* (a loan through the ETH library).

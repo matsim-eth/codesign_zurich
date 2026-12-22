@@ -3,7 +3,9 @@
 Status: written 11 Dec 2026 from the reading records A, A2, B, C and D of this folder, including the eight works
 read from local PDFs on 11 Dec 2026. The main session checked the load-bearing claims of each record against its
 sources on 11 Dec 2026. The decisions of the Jira epic *Search method* were taken on 11 Dec 2026 (section
-*Decisions taken*).
+*Decisions taken*). On 22 Dec 2026, the sections *Is the problem already solved?*, *Works read from local PDFs* and
+*Leads not read* were updated from the second-round records A3, A4, A5, B2, B3, C2, C3, D2 and L1. Each of them
+names, in its section *Checks by the main session (22 Dec 2026)*, the claims that the main session checked.
 
 Notation as in `phase_1/scoping.tex`, *Target*: municipality x_M, operator x_O, profit Π, objectives F (k = 4),
 constraints G, ε-best responses BR_ε, worst answers W_ε, fronts of worst outcomes O_ε, feasible policies Q_ε, front
@@ -23,9 +25,16 @@ of policies P_ε.
 
 ## Is the problem already solved?
 
-- No, in the works read. None combines a leader with several objectives, an operator whose best response needs
-  the expensive, noisy simulator, and constraints (record A, *Answer*; A2, *Answer*; B, item 10; C, *Is it
-  solved?*).
+- No, in the works read up to 22 Dec 2026. None combines a leader with several objectives, an operator whose best
+  response needs the expensive, noisy simulator, and constraints (record A, *Answer*; A2, *Answer*; B, item 10; C,
+  *Is it solved?*). The second round confirms it: no work read in it has a leader with several objectives, an
+  operator that answers within ε of its best profit, the pessimistic rule over those answers, expensive noisy runs
+  and a Bayesian search together (A3, item 1; A4, A5, C2 and C3, first bullet; B2, items 1, 6 and 16; B3, item 1;
+  D2, item 1).
+- For one leader objective, the rule is published: the worst objective over the ε-optimal answers, with the
+  constraints at every such answer (Beck, Ljubić, Schmidt 2023, Problem (9), p. 9: B3, work 1; C-NRB of Besançon,
+  Anjos, Brotcorne 2024, Eq. (4): C2, S2). No work read extends it to several leader objectives (B3, item 14; C2,
+  *Answer*).
 - The closest works:
 
 | Work | What it has | What it lacks | Record |
@@ -35,10 +44,30 @@ of policies P_ε.
 | Cortina 2023 | regulator prices searched by multi-objective Bayesian optimisation over an agent-based simulator (MnMS); fronts with 2 or 3 objectives | the operator keeps a fixed fleet and fixed fares: no best response; deterministic mode choice | A2 |
 | Liu et al. 2024 | a bilevel model with two objectives solved by multi-objective Bayesian optimisation | the planner sets the robotaxi fare: no operator optimises; deterministic land-use and transport model | A, entry 6 |
 | Dogan and Prestwich 2024 | several leader objectives; noisy leader; qNEHVI in BoTorch | cheap, exact follower, solved anew for every leader point | B, work 4; C, source 3 |
+| Kim, Pan, Hauser 2021 (MO-BBO) | 2 to 5 leader objectives; the inner answer chosen on one Gaussian process over the joint space, shared by all designs | an inner level with its own objective: it maximises the leader's own measures | B2, work 1 (Eqs. 8–9; Algorithm 1); not checked by the main session |
+| Dogan, Prestwich, O'Sullivan 2025 (FB-BLO) | a nested Bayesian optimisation with one Gaussian process of the follower's objective over the joint space, shared by all leader points | several leader objectives | B2, work 9 (§3); not checked by the main session |
+| Dogan, Prestwich, O'Sullivan 2024 | the only pessimistic bilevel Bayesian optimisation found: −f, the follower's objective with the opposite sign, as a second leader objective | the pessimistic answer: −f is equal on all follower optima, so it cannot select the worst one | B2, work 10 (§3.1, Eq. 3) |
 
 - Two MATSim works alternate one optimisation step with one simulation run. Ma and Chow 2022 converge in 10
   iterations for one planner with one objective. In Shanahan 2025, a Master's thesis, the optimiser did not find
   the operators' best responses (p. 110). Neither has a regulator with several objectives (A, entries 5 and 7).
+- Existence (22 Dec 2026). Under the scoping assumption, P_ε can be empty, even with k = 1. The strict set
+  {Π > max Π − ε} gives existence for k = 1 when ε > 0, X_M is compact, Π, F and G are jointly continuous, X_O(·)
+  is continuous with non-empty compact values and the feasible set is non-empty; the result uses the supremum of F
+  over the strict set, not W_ε (C2, *My checks*, items 2–3; both checked by the main session).
+- Existence with tolerances. Let δ ∈ ℝ^k, δ > 0, e_i the i-th unit vector, 𝒜 <_δ ℬ ⟺ ∃i : 𝒜 + δ_i e_i ⊑ ℬ, and
+  P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)} (L1, *The claim*). Then
+  Q_ε ≠ ∅ ∧ inf F_j > −∞ ∀j ⟹ (i) P_{ε,δ} ≠ ∅; (ii) ∀x_M ∈ Q_ε ∖ P_{ε,δ} ∃x′_M ∈ P_{ε,δ} : O_ε(x′_M) <_δ O_ε(x_M);
+  (iii) P_ε ⊆ P_{ε,δ} (L1, *My checks*, items 1–4). When outcome sets are not singletons, P_{ε,δ} need not shrink to
+  P_ε as δ → 0 (item 7).
+- The published result behind it: (i) and (ii) are a direct corollary of Qiu's pre-order principle
+  (arXiv:1311.4951v1, Theorem 2.1; journal version J. Math. Anal. Appl. 419, 2014, not read), with η = Σ_j s_j/δ_j
+  and s_j(x_M) = max_{x_O ∈ BR_ε(x_M)} F_j(x_M, x_O): each <_δ step lowers η by at least 1 (L1, W6). The main session
+  checked Theorem 2.1 and this use of it in the source. (iii) follows from <_δ ⊆ ⊏ (L1, *My checks*, item 1).
+- The proposition itself is not found published: no work read states (i)–(iii) for the order ⊑ with per-objective
+  thresholds (L1, *Answer*: seven works read in part; the likeliest sources need a download). L1 advises to state it
+  as a fact with citations, not as a new theorem: Qiu, Theorem 2.1, for (i)–(ii); Köbis, Köbis, Qin 2020, Definition
+  6(c), for the notion (not checked by the main session).
 
 ## Decision 1: the best-response rule
 
@@ -112,7 +141,8 @@ Common to every option (records A, B and D):
 
 ## Works read from local PDFs
 
-All are stored in `data/literature/`, which git ignores, one folder per work.
+All are stored in `data/literature/`, which git ignores, one folder per work. The rows from Huo et al. 2025 on were
+read in the second round (22 Dec 2026); all of them in full, unless the row says otherwise.
 
 | Work | Record |
 |---|---|
@@ -122,11 +152,27 @@ All are stored in `data/literature/`, which git ignores, one folder per work.
 | Cortina 2023 and Hryhoryeva 2024, PhD theses (read in part; chapters listed in the record) | A2 |
 | Zare, Prokopyev and Sauré 2020, Decision Analysis 17(1) | B, work 6 |
 | Eichfelder 2010, Mathematical Programming 123(2); Eichfelder 2019, preprint | C, sources 6 and 7 |
+| Huo, Gu, Liu, Wang and Laporte 2025, Transportation Science 59(6) (accepted manuscript) | A3, work 2 |
+| Räth, Balac, Hörl and Axhausen 2023, Journal of Urban Mobility 3, 100038 | A4, work 2b |
+| Bösch, Ciari and Axhausen 2018, Transportation Research Record 2672(8) (submitted version) | A4, work 3 |
+| Kaddoura, Bischoff and Nagel, VSP working paper of 10 Feb 2020 (the journal version, TR-A 136, not read) | A4, work 4 |
+| Ke, Zhu, Yang and He 2021, TR-E 148, 102236 (accepted manuscript) | A5, work 7 |
+| Anzenhofer, Schmidbaur, Klein and Steinhardt 2025, TR-A 192, 104360 | A5, work 9 |
+| Paithankar, Jayashankar, Gurumurthy and Kockelman, TRB 2026 paper (the TR-A 214 article not seen) | A5, work 10 |
+| Kim, Pan and Hauser 2021, ICRA 2021 (accepted manuscript) | B2, work 1 |
+| Fu, He, Tian and Tao 2024, ICLR 2024 | B2, work 5 |
+| Dogan, Prestwich and O'Sullivan 2024, MODeM 2024 workshop | B2, work 10 |
+| Beck, Ljubić and Schmidt 2023, EJOR 311(2) (preprint; read in part: pp. 1–29, 32, 36–43) | B3, work 1 |
+| Borrero, Prokopyev and Sauré 2019, Operations Research 67(1) (copy of the NSF repository) | B3, work 2 |
+| Deb et al. 2023, IEEE TEVC 27(3) (authors' preprint) | C2, work 3 |
+| Wang, Ehrgott, Dirks and Gupta 2014, Transportation Research Procedia 3 (authors' manuscript) | C3, work 4 |
 
 ## Leads not read
 
+Read in the second round (22 Dec 2026): Kaddoura, Kickhöfer, Neumann and Tirachini 2015 (record A4, work 5, read in
+full).
+
 - Zhou and Chow 2021: a robotaxi service area found by surrogate-based optimisation, which bears on the knob Z
-  (A, *Leads not read*).
-- Kaddoura, Kickhöfer, Neumann and Tirachini 2015: agent-based optimisation of public-transport supply and
-  pricing, and the impact of simulation randomness (title only; A, *Leads not read*).
-- Pilecka 2016: set orders for non-unique follower answers (C, source 7).
+  (A, *Leads not read*). Record A4, work 6 (22 Dec 2026): not located.
+- Pilecka 2016: set orders for non-unique follower answers (C, source 7). Record C2, work 1 (22 Dec 2026): not read,
+  a print thesis with no repository copy; a substitute (S1) read instead; listed under its *Needs a download*.
