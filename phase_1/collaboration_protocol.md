@@ -89,6 +89,21 @@ merged.
   mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true
   ```
 
+- A reviewer writes each doubt about some lines as a comment on them: in the tab *Files changed*, move the mouse
+  over the line, click the blue comment icon, write the doubt, and click *Start a review*. A doubt about the
+  whole pull request goes into the summary of the review.
+- To send the review, click *Submit review*, write the summary, choose *Request changes* while a doubt is open
+  (otherwise *Approve*), and click *Submit review*. Until then, only the reviewer sees the comments.
+- The author answers below each comment, pushes the fixes to the same branch, and asks for a new review with the
+  icon *Re-request review* next to the reviewer's name, under *Reviewers*. When a doubt is answered, the reviewer
+  who wrote it clicks *Resolve conversation* under it. GitHub merges into `cmdp_codesign` only when every
+  conversation on the code is resolved.
+- Work outside the pull request, such as a fault in other code, goes into a Jira issue (section 4), linked in a
+  comment. A decision reached in a review goes into the Jira issue of the pull request, as
+  "Decided (name, date): ..." (section 2).
+- Comments on a pull request are public, like the repository. A doubt that needs a value of the calibrated model
+  is discussed only among the authorised people, in the model store on GitLab (section 5); the comment on GitHub
+  says only where.
 - Keep branches short. Bring `cmdp_codesign` into your branch often: `git fetch origin`, then
   `git merge origin/cmdp_codesign`.
 - Never commit: the folder `data/`, run folders, outputs, `*.local.yaml`, credentials, keys, any value of the
