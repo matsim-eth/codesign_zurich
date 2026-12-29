@@ -164,13 +164,19 @@ code version and the result that the register records.}
   their import path: an \emph{applier} turns a knob value into config overrides and files; a \emph{quantity
   provider} gives the elements of a metric; a \emph{money-flow provider} gives one flow; a \emph{report builder}
   writes the report.
+  \item \textbf{Diagrams} (Lorenzo, 21 Dec 2026): \path{phase_1/architecture.puml} shows the components as
+  abstract boxes, with their interfaces and owners, in four views; \path{phase_1/classes_pipeline.puml} and
+  \path{phase_1/classes_search_metrics.puml} show the classes of the package and the functions they expose, in
+  five views. Each view is one SVG file, named after the view. Every diagram includes the shared style
+  \path{phase_1/uml_style.iuml}: right-angled arrows drawn by Graphviz, no text on the arrows, and a legend of
+  symbols.
 \end{itemize}
 
 \section{Roles}
 
 Each part of the study has one person in charge (Lorenzo, 12 Dec 2026). The UML file
-\path{phase_1/architecture.puml}, with its rendering \path{phase_1/architecture.svg}, shows the components, the
-data objects between them and their owners.
+\path{phase_1/architecture.puml}, rendered in four views, shows the components, the data objects between them
+and their owners.
 
 \tabstart{L{2.0cm}L{12.7cm}}{Person & In charge of}
 {\raggedright Lorenzo\par} & {\raggedright The whole pipeline: run builder, run executor, Euler, orchestration, storage, the code base and its merges. The structure of the inputs (run file, scenario, knob domains, metric definitions) and of the outputs (run record, metric record, search result). The search: its driver, method, budget and computation time, with the threshold of the time. The experiment register and the pilots. The results viewer. The tool of the metric extraction, in which each metric owner writes the metrics of their group.\par} \\

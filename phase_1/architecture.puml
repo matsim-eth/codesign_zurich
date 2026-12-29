@@ -1,119 +1,184 @@
 @startuml architecture
-!pragma layout smetana
-left to right direction
-title Phase 1: components, interfaces and owners
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 1 (view 1 of 4): the parts of the pipeline and their interfaces
 
-hide stereotype
-skinparam nodesep 45
-skinparam ranksep 70
-skinparam shadowing false
-skinparam LegendBackgroundColor #FFFFFF
-skinparam defaultFontSize 12
-skinparam ArrowColor #555555
-skinparam ArrowThickness 1
-skinparam ComponentBorderColor #777777
-skinparam InterfaceBorderColor #777777
-skinparam PackageBorderColor #999999
-skinparam NoteBackgroundColor #FFFFFF
-skinparam NoteBorderColor #999999
-skinparam component {
-  BackgroundColor<<Lorenzo>> #DCE6F2
-  BackgroundColor<<Ilia>> #FCE4D6
-  BackgroundColor<<Stef>> #E2EFDA
-  BackgroundColor<<Kimia>> #EDE1F5
-  BackgroundColor<<Neutral>> #F2F2F2
-}
-skinparam interface {
-  BackgroundColor<<Lorenzo>> #DCE6F2
-  BackgroundColor<<Ilia>> #FCE4D6
-  BackgroundColor<<Neutral>> #F2F2F2
-}
-skinparam rectangle {
-  BackgroundColor<<Neutral>> #F2F2F2
-}
+component "Command line\nzrt.cli" as cli
+component "Experiment flow\nzrt.flow" as flow
+rectangle "**simulator**(list[Profile]) -> list[Evaluation]" as I_sim
+rectangle "**SearchDriver.run**(prior) -> SearchResult" as I_sd
+rectangle "**RunBuilder.build**(RunFile, KnobDomains) -> RunFolder" as I_rb
+rectangle "**RunExecutor.run**(RunFolder) -> RunRecord" as I_ex
+rectangle "**MetricExtractor.extract**(RunFile, RunOutputs, RunOutputs) -> MetricRecord" as I_me
+component "Search driver\nzrt.search" as sd
+component "Run builder\nzrt.builder" as rb
+component "Executor and orchestrator\nzrt.executor" as ex
+component "Metrics core\nzrt.metrics" as me
+rectangle "**Player.improve**(profile, direction) -> Strategy" as I_pl
+rectangle "**Host**: run, put, get, write_text, read_text" as I_h
+component "Operator and Municipality\nzrt.search.players" as pl
+component "Hosts\nzrt.hosts" as h
 
-component "Search driver" as sd <<Lorenzo>>
-component "Run builder" as rb <<Lorenzo>>
-component "Run executor (Euler)" as re <<Lorenzo>>
-component "Experiment register" as er <<Lorenzo>>
-component "Results viewer" as rv <<Lorenzo>>
-component "Report builder" as rp <<Ilia>>
+' consumer above the interface, interface above the provider
+cli --> flow
+flow .left.|> I_sim
+flow ..> I_sd
+flow ..> I_rb
+flow ..> I_ex
+flow ..> I_me
+I_sd <|.. sd
+I_rb <|.. rb
+I_ex <|.. ex
+I_me <|.. me
+sd .up.> I_sim
+sd ..> I_pl
+I_pl <|.. pl
+rb ..> I_h
+ex ..> I_h
+I_h <|.. h
 
-component "Model extensions" as mx <<Neutral>> {
-  component "Fare model" as fm <<Kimia>>
-  component "Fleet generation" as fg <<Kimia>>
-  component "Rebalancing" as rbl <<Kimia>>
-  component "Waiting- and ride-time prediction" as wr <<Stef>>
-  component "Service type" as st <<Stef>>
-  component "Robotaxi mode choice by group" as mc <<Stef>>
-  component "Service area (with Lorenzo)" as sa <<Ilia>>
-  component "Incentives to people" as inc <<Ilia>>
-}
+legend bottom left
+<$sym_fill,color=#DCE6F2> a part of the package zrt (Lorenzo)
+<$sym_iface> an interface: its Python name and signature
+<$sym_starts> starts (the command line also calls the builder and the executor)
+<$sym_offers> offers
+<$sym_uses> uses
+endlegend
+@enduml
 
-component "Metric extraction" as me <<Neutral>> {
-  component "Metric extraction tool" as met <<Lorenzo>>
-  component "Money flows" as mf <<Neutral>>
-  component "Emissions" as em <<Stef>>
-  component "Social metrics" as so <<Ilia>>
-  component "Congestion and public-transport metrics" as cg <<Stef>>
-}
+@startuml architecture_plugins
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 1 (view 2 of 4): the plug-ins of the owners and their interfaces
 
-interface "knob domains" as i_kd <<Lorenzo>>
-interface "scenario" as i_sc <<Lorenzo>>
-interface "run file" as i_rf <<Lorenzo>>
-interface "run folder" as i_fo <<Lorenzo>>
-interface "outputs of the run" as i_out <<Lorenzo>>
-interface "run record" as i_rr <<Lorenzo>>
-interface "metric definitions" as i_md <<Lorenzo>>
-interface "metric record" as i_mr <<Lorenzo>>
-interface "search result" as i_sr <<Lorenzo>>
-interface "experiment entry" as i_ee <<Lorenzo>>
-interface "report file" as i_rpf <<Ilia>>
-interface "final report" as i_fr <<Ilia>>
+component "Run builder\nzrt.builder" as rb
+component "Metrics core\nzrt.metrics" as me
+component "Experiment flow\nzrt.flow" as flow
 
-i_kd --> sd
-i_kd --> rb
-i_sc --> rb
-sd --> i_rf
-i_rf --> rb
-rb --> i_fo
-i_fo --> re
-mx ..> re : code version
-re --> i_out
-re --> i_rr
-i_out --> met
-i_rr --> met
-i_md --> met
-met --> i_mr
-i_mr --> sd
-sd --> i_sr
-i_sr --> er
-er --> i_ee
-i_ee --> rp
-i_rpf --> rp
-rp --> i_fr
-i_mr --> rv
-i_ee --> rv
+rectangle "**Applier.apply**(value, draft, context) -> None" as I_app
+rectangle "**MoneyFlowProvider.amount**(outputs, run, form, params) -> float" as I_mf
+rectangle "**QuantityProvider.elements**(outputs, params) -> DataFrame" as I_qty
+rectangle "**ReportBuilder.build**(report_file, results_dir) -> Path" as I_rep
 
-note left of i_sc
-  Realism (Stef): demand scaling, added demand,
-  comparison with San Francisco and Munich
-end note
+component "Appliers\nfare, fleet, rebalancing" as k_app <<Kimia>>
+component "Appliers\nservice area, incentives" as i_app <<Ilia>>
+component "Appliers\nservice type, mode choice,\nwaiting-time prediction" as s_app <<Stef>>
+component "Money flows\nrevenue, operating cost" as k_mf <<Kimia>>
+component "Money flows\ntax, subsidy, incentives" as i_mf <<Ilia>>
+component "Quantities\nsocial metrics" as i_qty <<Ilia>>
+component "Quantities\ncongestion, emissions,\npublic transport" as s_qty <<Stef>>
+component "Report builder" as i_rep <<Ilia>>
 
-note right of mf
-  Kimia: fare and operating cost C;
-  Ilia: tax T, subsidy S, incentives I;
-  tool: Lorenzo
-end note
+rb ..> I_app
+me ..> I_mf
+me ..> I_qty
+flow ..> I_rep
 
-legend right
-  | <back:#DCE6F2>  Lorenzo  </back> | Run builder, Run executor, Search driver, Experiment register, Results viewer, Metric extraction tool; structure of every data object except the report file and the final report |
-  | <back:#FCE4D6>  Ilia  </back> | Report builder, report file, final report, Social metrics, Service area (shared with Lorenzo), Incentives to people |
-  | <back:#E2EFDA>  Stef  </back> | Waiting- and ride-time prediction, Service type, Robotaxi mode choice by group, Emissions, Congestion and public-transport metrics |
-  | <back:#EDE1F5>  Kimia  </back> | Fare model, Fleet generation (vehicle types, start points and depots), Rebalancing |
-  | <back:#F2F2F2>  Neutral  </back> | Model extensions and Metric extraction: containers with no single owner; Money flows: shared (see its note) |
-  | Saverio | No role for now |
-  | Pipeline | Lorenzo has the last word on the pipeline at interfaces; duties can be exchanged by agreement |
-  | Arrows | Solid: data. Dashed: code version |
-end legend
+I_app <|.. k_app
+I_app <|.. i_app
+I_app <|.. s_app
+I_mf <|.. k_mf
+I_mf <|.. i_mf
+I_qty <|.. i_qty
+I_qty <|.. s_qty
+I_rep <|.. i_rep
+
+rb -[hidden]right- me
+me -[hidden]right- flow
+I_app -[hidden]right- I_mf
+I_mf -[hidden]right- I_qty
+I_qty -[hidden]right- I_rep
+
+legend bottom left
+<$sym_fill,color=#DCE6F2> a part of the package zrt (Lorenzo)
+<$sym_fill,color=#FCE4D6> a plug-in of Ilia
+<$sym_fill,color=#E2EFDA> a plug-in of Stef
+<$sym_fill,color=#EDE1F5> a plug-in of Kimia
+<$sym_iface> an interface: its Python name and signature
+<$sym_offers> offers
+<$sym_uses> uses
+endlegend
+@enduml
+
+@startuml architecture_data
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 1 (view 3 of 4): the data objects from the inputs to the runs on Euler
+
+artifact "Experiment file" as a_exp
+artifact "Knob domains" as a_kd
+artifact "Metric definitions" as a_md
+artifact "Personal settings (not in git)" as a_ps
+artifact "Scenario (model store on GitLab)" as a_sc
+component "Command line\nzrt.cli" as c_cli
+component "Experiment flow\nzrt.flow" as c_flow
+component "Hosts\nzrt.hosts" as c_ho
+component "Run builder\nzrt.builder" as c_rb
+artifact "Run folder (on Euler)" as o_fo
+component "Executor and orchestrator\nzrt.executor" as c_ex
+component "Fare model, fleet generation,\nrebalancing" as s_k <<Kimia>>
+component "Service area,\nincentives to people" as s_i <<Ilia>>
+component "Waiting- and ride-time prediction,\nservice type, mode choice by group" as s_s <<Stef>>
+artifact "Run outputs (kept files)" as o_ou
+
+a_exp --> c_cli
+c_cli --> c_flow
+a_kd --> c_flow
+a_md --> c_flow
+a_ps --> c_ho
+a_sc --> c_rb
+c_flow --> c_rb
+c_rb --> o_fo
+o_fo --> c_ex
+c_ex --> s_k
+c_ex --> s_i
+c_ex --> s_s
+s_k --> o_ou
+s_i --> o_ou
+s_s --> o_ou
+
+legend bottom left
+<$sym_fill,color=#DCE6F2> a part of the package zrt (Lorenzo)
+<$sym_fill,color=#FCE4D6> Java model part of Ilia
+<$sym_fill,color=#E2EFDA> Java model part of Stef
+<$sym_fill,color=#EDE1F5> Java model part of Kimia
+<$sym_data> a data object
+<$sym_holds> flows to
+endlegend
+@enduml
+
+@startuml architecture_data_results
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 1 (view 4 of 4): the data objects from the run outputs to the results
+
+artifact "Run outputs (kept files)" as o_ou
+component "Metrics core\nzrt.metrics" as c_me
+artifact "Metric record" as o_mr
+component "Search driver\nzrt.search" as c_sd
+artifact "Search result" as o_sr
+component "Experiment flow\nzrt.flow" as c_flow
+artifact "Results folder (run records, metric records, search result)" as o_res
+component "Results viewer (not built yet)" as c_rv
+artifact "Results store (GitLab)" as o_st
+component "Report builder" as c_rep <<Ilia>>
+artifact "Final report" as o_fr
+
+o_ou --> c_me
+c_me --> o_mr
+o_mr --> c_flow
+c_sd --> o_sr
+o_sr --> c_flow
+c_flow --> o_res
+o_res --> c_rv
+o_res --> o_st
+o_res --> c_rep
+c_rep --> o_fr
+
+legend bottom left
+<$sym_fill,color=#DCE6F2> a part of the package zrt, or the results viewer (Lorenzo)
+<$sym_fill,color=#FCE4D6> a plug-in of Ilia
+<$sym_data> a data object
+<$sym_holds> flows to
+endlegend
 @enduml
