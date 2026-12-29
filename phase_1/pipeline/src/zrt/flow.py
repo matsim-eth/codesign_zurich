@@ -10,6 +10,7 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
     reference_job.yaml           the job of the reference run; a resume polls it while `done` is false
     pending.yaml                 the batch being run: run ids, profiles, job ids and the evaluations of the runs
                                  that have ended; a resume finishes it first
+    flow.lock                    exists while a flow runs on this folder: process id and start time (UTC)
     search_result.yaml          the result of a search
     runs/<run_id>/run_record.yaml
     runs/<run_id>/metric_record.yaml
@@ -25,6 +26,7 @@ import math
 import os
 import re
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -105,8 +107,9 @@ class ExperimentFlow:
                  outputs_for: Callable[[RunFolder, RunRecord], RunOutputs] | None = None,
                  report_builder: ReportBuilder | None = None, report_file: Path | None = None,
                  results_dir: Path | None = None, cache_dir: Path | None = None,
-                 overwrite_inputs: bool = False) -> None:
+                 overwrite_inputs: bool = False, extra_inputs: dict[str, Path] | None = None) -> None:
         self.experiment = experiment
+        self.extra_inputs = dict(extra_inputs or {})    # further input files by key, kept like the three others
         self.overwrite_inputs = overwrite_inputs
         self._stored_inputs: dict[str, str] | None = None
         self.experiment_file = Path(experiment_file)
@@ -189,6 +192,10 @@ class ExperimentFlow:
     def entry_path(self) -> Path:
         return self.results_dir / "experiment_entry.yaml"
 
+    @property
+    def lock_path(self) -> Path:
+        return self.results_dir / "flow.lock"
+
     def _folder(self, run_id: str) -> RunFolder:
         self.settings.require("runs_root")
         root = self.host.expand(self.settings.runs_root).rstrip("/")  # type: ignore[arg-type]
@@ -230,10 +237,12 @@ class ExperimentFlow:
                   self.evaluations_path)
 
     def _input_sources(self) -> dict[str, Path]:
-        """The three input files by their key, resolved as the flow resolves them to load them."""
+        """The input files by their key: the three files of every experiment, resolved as the flow resolves them to
+        load them, and the extra inputs.
+        """
         folder = self.experiment_file.parent
         return {"experiment": self.experiment_file, "knob_domains": folder / self.experiment.knob_domains,
-                "metric_definitions": folder / self.experiment.metric_definitions}
+                "metric_definitions": folder / self.experiment.metric_definitions, **self.extra_inputs}
 
     def _store_inputs(self) -> dict[str, str]:
         """Copy the input files, byte for byte, to `<results_dir>/inputs/`; return their paths relative to it.
@@ -581,31 +590,49 @@ class ExperimentFlow:
         self._write_entry("running")
         return new
 
-    def _final_record(self, folder: RunFolder, job_id: str | None = None) -> RunRecord | None:
-        """The final record of a run that a stop interrupted, from the results folder or the run folder.
+    def _final_record(self, folder: RunFolder, job_id: str) -> RunRecord | None:
+        """The final record of job `job_id`, which a stop interrupted, from the results folder or the run folder.
 
-        With `job_id`, only the record of that job counts.
+        Only a record of this run and of this job counts: a record of an earlier run with the same id does not.
         """
         path = self._record_path(folder.run_id)
         try:
             if path.is_file():
                 record = load_yaml(path, RunRecord)
-                if job_id is None or record.slurm_job_id == job_id:
+                if record.run_id == folder.run_id and record.slurm_job_id == job_id:
                     return record
             if self.host.exists(folder.record_file):
                 record = from_yaml_text(self.host.read_text(folder.record_file), RunRecord)
-                if record.run_id == folder.run_id and (job_id is None or record.slurm_job_id == job_id):
+                if record.run_id == folder.run_id and record.slurm_job_id == job_id:
                     return record
         except Exception as exc:     # a record cut by the stop: the run is polled or run again
             log.warning("the record of run %s cannot be read: %s", folder.run_id, exc)
         return None
 
+    def _is_built(self, folder: RunFolder, run: RunFile) -> bool:
+        """Whether the run folder is the whole folder of `run`.
+
+        The builder writes build_info.yaml last, so a folder without it is partial. The run file must have the knobs
+        and the seed of `run`: a folder of an earlier run with the same id does not count.
+        """
+        if not (self.host.exists(folder.build_info_file) and self.host.exists(folder.run_file)):
+            return False
+        text = self.host.read_text(folder.run_file)
+        try:
+            found = from_yaml_text(text, RunFile)
+        except (ValueError, yaml.YAMLError):
+            return False
+        return ((found.run_id, found.municipality, found.operator, found.scenario.people_knobs, found.settings.seed)
+                == (run.run_id, run.municipality, run.operator, run.scenario.people_knobs, run.settings.seed))
+
     def _finish_pending(self, reference: RunOutputs) -> None:
         """Finish the batch that an earlier process left (pending.yaml not done), then append it to the evaluations.
 
-        A run with an evaluation in the file keeps it. A run with a final record is evaluated from that record.
-        A run with a job id is polled until its job ends. A run without a job is submitted now. The run ids of
-        the batch are the ones it had, in the order of its profiles.
+        A run with an evaluation in the file keeps it. A run with a final record of its job is evaluated from that
+        record. A run with a job id is polled until its job ends. A run without a job is submitted now. A run folder
+        that is not the whole folder of its run (`_is_built`) is moved aside and built again; its job, if it has one,
+        is cancelled and the run is submitted again. The run ids of the batch are the ones it had, in the order of
+        its profiles.
         """
         batch = self._pending
         if batch is None:
@@ -619,7 +646,8 @@ class ExperimentFlow:
             if i in results:
                 continue
             folder = self._folder(run.run_id)
-            record = self._final_record(folder)
+            job_id = batch.runs[i].job_id
+            record = self._final_record(folder, job_id) if job_id is not None else None
             if record is not None:
                 folders[i] = folder
                 self._save_record(record)
@@ -629,10 +657,14 @@ class ExperimentFlow:
                 batch.runs[i].evaluation = results[i]
                 continue
             try:
-                built = self.host.exists(folder.run_file)
-                if not built or batch.runs[i].job_id is None:   # built or submitted anew: no old outputs
+                built = self._is_built(folder, run)
+                if not built or job_id is None:                 # built or submitted anew: no old outputs
                     self._retire_cache(run.run_id)
-                if not built:                                   # stopped before the folder was built
+                if not built:                                   # no folder, a partial one or one of another run
+                    if job_id is not None:                      # it must not write into the new folder
+                        self.orchestrator.executor.cancel_quietly(JobHandle(run.run_id, job_id, folder))
+                        batch.runs[i].job_id = None
+                        self._save_pending(batch)
                     folder = self.builder.build(run, self.domains, overwrite=True)
             except Exception as exc:
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
@@ -683,8 +715,28 @@ class ExperimentFlow:
 
     # -- the experiment ----------------------------------------------------------------------------
 
+    def _lock(self) -> None:
+        """Create flow.lock, so that two flows never run on one results folder; ValueError when it exists."""
+        self.results_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            with self.lock_path.open("x", encoding="utf-8", newline="\n") as f:
+                f.write(f"pid: {os.getpid()}\nstarted: {datetime.now(timezone.utc).isoformat(timespec='seconds')}\n")
+        except FileExistsError:
+            raise ValueError(f"another flow runs on this experiment: the file {self.lock_path} exists. If no flow "
+                             f"runs on this experiment, remove the file") from None
+
     def run(self) -> SearchResult | None:
-        """Run the experiment: a pilot runs its profiles and returns None; a search returns its result."""
+        """Run the experiment: a pilot runs its profiles and returns None; a search returns its result.
+
+        The lock of the results folder is held during the whole call.
+        """
+        self._lock()
+        try:
+            return self._run()
+        finally:
+            self.lock_path.unlink(missing_ok=True)
+
+    def _run(self) -> SearchResult | None:
         exp = self.experiment
         self.check()
         self._load_state()

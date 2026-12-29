@@ -1,6 +1,7 @@
 """End-to-end tests of the experiment flow with a fake host and toy providers (illustrative values only)."""
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -1012,3 +1013,169 @@ def test_a_pilot_profile_with_a_seed_is_not_run_again(tmp_path):
     make_flow(tmp_path, host, extra).run()
     make_flow(tmp_path, host, extra).run()
     assert submitted == ["toy-ref", "toy-r0000"]
+
+
+# -- what a resume takes as built, and which record counts ------------------------------------------------
+
+def _stop_in_the_build(flow: ExperimentFlow, profiles: list[Profile]) -> None:
+    """Stop the flow at the first build of a batch: pending.yaml is written, no run folder is built."""
+    flow.ensure_reference()
+
+    def stop(*a, **kw):
+        raise KeyboardInterrupt
+
+    flow.builder.build = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.simulate(profiles)
+
+
+def test_a_resume_never_takes_the_run_folder_or_record_of_an_old_run(tmp_path):
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).simulate([profile(0.2, 0.3, 4.0, 5)])
+    old_record = host.files["/home/u/zrt_runs/toy/toy-r0000/run_record.yaml"]
+    new = profile(0.9, 0.9, 4.0, 5)
+    results2 = tmp_path / "results2"                       # an emptied results folder: the ids restart at r0000
+    _stop_in_the_build(make_flow(tmp_path, host, {}, results_dir=results2), [new])
+    assert host.files["/home/u/zrt_runs/toy/toy-r0000/run_record.yaml"] == old_record
+    flow = make_flow(tmp_path, host, {}, results_dir=results2)
+    built = _count_builds(flow)
+    flow._load_state()
+    flow._finish_pending(flow.ensure_reference())
+    assert built == ["toy-r0000"]
+    assert submitted == ["toy-ref", "toy-r0000", "toy-ref", "toy-r0000"]
+    ev = flow.evaluations[0]
+    assert ev.objectives[0] == pytest.approx(toy_car(0.9, 0.9, 4.0))
+    assert load_yaml(results2 / "runs" / "toy-r0000" / "run_record.yaml", RunRecord).slurm_job_id == "103"
+
+
+@pytest.mark.parametrize("damage", ["partial", "other knobs", "other seed", "unreadable run file"])
+def test_a_resume_builds_a_folder_again_unless_it_is_the_whole_folder_of_the_run(tmp_path, damage):
+    host, submitted = make_host(tmp_path)
+    p = profile(0.2, 0.3, 4.0, 5)
+    flow = make_flow(tmp_path, host, {})
+    flow.ensure_reference()
+
+    def stop(*a, **kw):
+        raise KeyboardInterrupt
+
+    flow.orchestrator.executor.submit = stop               # the folder is built, the job is not submitted
+    with pytest.raises(KeyboardInterrupt):
+        flow.simulate([p])
+    root = "/home/u/zrt_runs/toy/toy-r0000"
+    run = from_yaml_text(host.files[f"{root}/run_file.yaml"], RunFile)
+    if damage == "partial":
+        del host.files[f"{root}/build_info.yaml"]          # the builder writes it last
+        del host.files[f"{root}/overrides.yaml"]
+    elif damage == "unreadable run file":
+        host.files[f"{root}/run_file.yaml"] = "run_id: ["
+    else:
+        other = (run.model_copy(update={"operator": Strategy(knobs={"fare": 1.0, "fleet_size": 5},
+                                                             forms={"fare": "per_km"})})
+                 if damage == "other knobs"
+                 else run.model_copy(update={"settings": run.settings.model_copy(update={"seed": 99})}))
+        host.files[f"{root}/run_file.yaml"] = yaml.safe_dump(other.model_dump(mode="json"))
+    flow2 = make_flow(tmp_path, host, {})
+    built = _count_builds(flow2)
+    flow2._load_state()
+    flow2._finish_pending(flow2.ensure_reference())
+    assert built == ["toy-r0000"]
+    assert any(c.startswith(f"mv {root} ") for c in host.commands)         # the old folder is moved aside
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert from_yaml_text(host.files[f"{root}/run_file.yaml"], RunFile) == run
+    assert flow2.evaluations[0].status == "completed"
+
+
+def test_a_resume_keeps_a_whole_run_folder(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    flow.ensure_reference()
+
+    def stop(*a, **kw):
+        raise KeyboardInterrupt
+
+    flow.orchestrator.executor.submit = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    flow2 = make_flow(tmp_path, host, {})
+    built = _count_builds(flow2)
+    flow2._load_state()
+    flow2._finish_pending(flow2.ensure_reference())
+    assert built == [] and submitted == ["toy-ref", "toy-r0000"]
+
+
+def test_a_job_whose_run_folder_is_gone_is_cancelled_and_submitted_again(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    flow.ensure_reference()
+    _stop_while_polling(flow)
+    with pytest.raises(KeyboardInterrupt):
+        flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    del host.files["/home/u/zrt_runs/toy/toy-r0000/build_info.yaml"]
+    flow2 = make_flow(tmp_path, host, {})
+    flow2._load_state()
+    flow2._finish_pending(flow2.ensure_reference())
+    assert "scancel 101" in host.commands
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0000"]
+    assert load_yaml(flow2.results_dir / "runs" / "toy-r0000" / "run_record.yaml", RunRecord).slurm_job_id == "102"
+
+
+# -- one flow per results folder --------------------------------------------------------------------------
+
+def test_a_second_flow_on_the_experiment_stops(tmp_path):
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    flow = make_flow(tmp_path, host, extra)
+    real = flow.builder.build
+    seen = {}
+
+    def build(*a, **kw):
+        if not seen:                                       # while the first flow runs
+            seen["lock"] = yaml.safe_load(flow.lock_path.read_text(encoding="utf-8"))
+            with pytest.raises(ValueError, match=r"flow\.lock.*If no flow runs on this experiment, remove the file"):
+                make_flow(tmp_path, host, extra).run()
+            seen["kept"] = flow.lock_path.is_file()        # the second flow leaves the lock of the first
+        return real(*a, **kw)
+
+    flow.builder.build = build
+    flow.run()
+    assert set(seen["lock"]) == {"pid", "started"} and seen["lock"]["pid"] == os.getpid()
+    assert str(seen["lock"]["started"]).endswith("+00:00")
+    assert seen["kept"] and submitted == ["toy-ref", "toy-r0000"]
+    assert not flow.lock_path.exists()
+
+
+@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+def test_the_lock_is_removed_after_an_error(tmp_path, error):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    seen = []
+
+    def fail(*a, **kw):
+        seen.append(flow.lock_path.is_file())
+        raise error("stop")
+
+    flow.builder.build = fail
+    with pytest.raises(error):
+        flow.run()
+    assert seen == [True] and not flow.lock_path.exists()
+
+
+# -- extra input files ------------------------------------------------------------------------------------
+
+def test_an_extra_input_is_kept_and_a_change_stops_the_resume(tmp_path):
+    host, submitted = make_host(tmp_path)
+    game = tmp_path / "game.yaml"
+    game.write_text("a: 1\n", encoding="utf-8")
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    flow = make_flow(tmp_path, host, extra, extra_inputs={"game": game})
+    flow.run()
+    copy = flow.results_dir / "inputs" / "game.yaml"
+    assert copy.read_bytes() == game.read_bytes()
+    entry = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
+    assert entry["files"]["game"] == "inputs/game.yaml"
+    game.write_text("a: 2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="inputs changed since the experiment started.*game.yaml"):
+        make_flow(tmp_path, host, extra, extra_inputs={"game": game}).run()
+    assert submitted == ["toy-ref", "toy-r0000"] and copy.read_text(encoding="utf-8") == "a: 1\n"
+    make_flow(tmp_path, host, extra, extra_inputs={"game": game}, overwrite_inputs=True).run()
+    assert copy.read_bytes() == game.read_bytes()

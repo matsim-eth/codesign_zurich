@@ -352,10 +352,11 @@ def test_experiment_of_24_runs_through_the_command_line(tmp_path):
 
 # -- cross-check with the independent closed form of zrt.game.truth ------------------------------------------
 
-def test_expected_agrees_with_truth_module():
+@pytest.mark.parametrize("s", [1.0, 0.1])
+def test_expected_agrees_with_truth_module(s):
     from zrt.game import truth as T
 
-    tg = T.Game.load(EXAMPLES / "game.yaml")
+    tg = T.Game.load(EXAMPLES / "game.yaml", s)
     designs = [
         dict(reference=True),
         dict(),
@@ -366,7 +367,7 @@ def test_expected_agrees_with_truth_module():
         dict(tax=0.2, d_pt=2.0, d_rt=2.0, zones=frozenset({"centre"}), fleet=5, vehicle_type="small", f1=7.5, f2=0.1),
     ]
     for d in designs:
-        run = GameRun(sample_size=1.0, **({**POLICY, **d} if not d.get("reference") else d))
+        run = GameRun(sample_size=s, **({**POLICY, **d} if not d.get("reference") else d))
         e = expected(GAME, run)
         if run.reference:
             out = T.evaluate(tg, T.Policy(0.0, 0.0, 0.0, ()), T.Operators(

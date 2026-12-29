@@ -563,3 +563,40 @@ def test_atomic_write_leaves_the_old_file_when_the_replace_fails(tmp_path, monke
     monkeypatch.undo()
     dump_yaml(other, p)
     assert load_yaml(p, RunFile) == other and [q.name for q in tmp_path.iterdir()] == ["run.yaml"]
+
+
+# ---------------------------------------------------------------- domains that break the search
+
+
+@pytest.mark.parametrize("kw", [dict(lower=0.5, upper=10), dict(lower=0, upper=9.5),
+                                dict(dimension=2, lower=0, upper=[3, 4.5]),
+                                dict(lower=0.5, upper=10, fixed_value=3)])
+def test_an_integer_knob_needs_integer_bounds(kw):
+    with pytest.raises(ValidationError, match="lower and upper must be integers"):
+        dom(**kw)
+
+
+@pytest.mark.parametrize("kw", [
+    dict(knob="fleet_size", type="integer", lower=4, upper=4),
+    dict(knob="tax_rates", type="real", lower=0.0, upper=0.0),
+    dict(knob="tax_rates", type="real", dimension=2, lower=[0.0, 1.0], upper=[0.0, 1.0]),
+    dict(knob="vehicle_type", type="categorical", choices=["small"]),
+    dict(knob="vehicle_type", type="categorical", choices=["small", "small"]),
+])
+def test_a_free_knob_with_one_value_is_refused(kw):
+    with pytest.raises(ValidationError, match="a knob with one value is a fixed knob: give it fixed_value"):
+        KnobDomain(**kw)
+
+
+def test_each_component_of_a_free_integer_knob_has_two_values():
+    with pytest.raises(ValidationError, match="component 1 has one value"):
+        dom(dimension=2, lower=[0, 3], upper=[5, 3])
+
+
+def test_domains_with_two_values_or_a_fixed_value_are_accepted():
+    dom(lower=4, upper=5)
+    dom(lower=4, upper=4, fixed_value=4)
+    KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=0.0, fixed_value=0.0)
+    KnobDomain(knob="tax_rates", type="real", dimension=2, lower=0.0, upper=[0.0, 1.0])    # continuous coordinates
+    KnobDomain(knob="vehicle_type", type="categorical", choices=["small"], fixed_value="small")
+    KnobDomain(knob="service_area", type="zones", choices=["z1"])                          # in or out: two values

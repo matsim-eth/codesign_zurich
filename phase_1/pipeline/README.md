@@ -33,7 +33,7 @@ Every step below has three parts: the command, the place where you run it, and a
 ```bash
 python -m venv .venv
 source .venv/Scripts/activate
-pip install -e ".[search,dev]"
+pip install -c constraints.txt -e ".[search,dev]"
 ```
 
 On macOS or Linux, use `source .venv/bin/activate` as the second line. Git ignores the folder `.venv`.
@@ -42,6 +42,11 @@ Check: `zrt --help` prints the list of commands.
 
 The search needs PyTorch and BoTorch (the extra `search`). Without them, everything else works. Only the search
 experiments need them.
+
+**Versions.** The file `constraints.txt` lists the versions of the main libraries that we test with. The option
+`-c constraints.txt` makes pip install these versions. `pyproject.toml` pins no version. A seeded search gives the
+same result only with the same versions. The search result records the versions of Python, torch and BoTorch in its
+field `versions`. Check: `python -m pip freeze` shows the versions of `constraints.txt` (torch may end in `+cpu`).
 
 ### 1.2 Your personal settings
 
@@ -108,8 +113,8 @@ module load stack/2024-06 gcc/12.2.0
 module load python/3.11.6
 python -m venv $HOME/zrt-venv
 source $HOME/zrt-venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -e "$HOME/zrt_code/phase_1/pipeline[search,dev]"
+pip install torch -c $HOME/zrt_code/phase_1/pipeline/constraints.txt --index-url https://download.pytorch.org/whl/cpu
+pip install -c $HOME/zrt_code/phase_1/pipeline/constraints.txt -e "$HOME/zrt_code/phase_1/pipeline[search,dev]"
 ```
 
 Check: `zrt --help` prints the list of commands. The environment takes about 1.5 GB and 35,000 files of your home
@@ -168,9 +173,16 @@ name to see progress messages. A command that fails prints `error: ...` and exit
   stops with a message. When you run the same experiment again with an input file that changed, it stops with
   the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
   evaluations already stored are kept, and they were computed with the old inputs. The inputs are checked once, at
-  the start of the command.
+  the start of the command. With `--host game`, the game file `game.yaml` is an input too.
 - `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
   build them without `--domains`.
+- Rules of the knob domains. A knob without `fixed_value` is free.
+  - The bounds of an integer knob are integers.
+  - A free knob has at least two values. A knob with equal bounds, or a categorical knob with one choice, is a fixed
+    knob: give it `fixed_value`.
+  - Each component of a free integer knob has two values or more.
+  - Check: `zrt validate domains examples/knob_domains.yaml` prints `OK`. A file that breaks a rule gives an error
+    that names the knob.
 
 ### 3.1 What `zrt experiment` does
 
@@ -209,6 +221,8 @@ The results folder holds:
 | `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far, the paths of the input copies |
 | `inputs/experiment.yaml`, `inputs/knob_domains.yaml`, `inputs/metric_definitions.yaml` | byte-for-byte copies of the experiment file, the knob domains and the metric definitions, made before the first run |
 | `evaluations.yaml` | every evaluation so far |
+| `inputs/game.yaml` | with `--host game` only: the copy of the game file |
+| `flow.lock` | exists only while the command runs: its process id and start time (UTC) |
 | `reference_job.yaml` | the last job submitted for the reference run, and whether its record is in the results folder |
 | `search_result.yaml` | the result of a search |
 | `runs/<run id>/run_record.yaml` | the record of a run |
@@ -227,13 +241,33 @@ its budget and uses them in its models. New runs get new identifiers: the number
 in the results folder, and an identifier is never used twice. A profile that failed is run again under a new
 identifier. A run that cannot be built gives a failed run, not a crash.
 
+**The lock.** Only one command runs on a results folder at a time. At its start, `zrt experiment` creates the file
+`flow.lock` in the results folder. It removes the file at its end, also after an error or Ctrl-C. If the file exists,
+the command stops with an error that names it. A killed process leaves the file: for example after a closed terminal,
+a crash of the computer or the time limit of a Slurm job. Then check that no flow runs on this experiment
+(`squeue -u $USER` on Euler, the task manager on your computer) and remove the file:
+
+```bash
+rm <results folder>/flow.lock
+```
+
+Then run the command again.
+
 The flow writes `pending.yaml` before it runs a batch: the run identifiers and profiles of the batch, the job
 identifier of each run once it is submitted, and the evaluation of each run once it has ended. A run that ended
 is never run again. One stop is an exception: a stop between the submission of a job and the record of its
 identifier makes the next call submit that run again. When the command stops inside a batch, the next call finishes
 that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits the runs that were
 not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then the search goes
-on. The search draws its random numbers from its seed and the number of evaluations so far, so a stopped and
+on.
+
+In this resume, a run counts as built only when its folder has `build_info.yaml`, which the builder writes last,
+and its `run_file.yaml` has the knobs and the seed of the run. Any other folder is moved to
+`<run id>.prev-<UTC time>` beside it, and the run is built again. If such a run already had a job, the job is
+cancelled and the run is submitted again. A run record counts only if it belongs to the job of the batch. So an old
+folder with the same run identifier never gives its metrics to a new profile.
+
+The search draws its random numbers from its seed and the number of evaluations so far, so a stopped and
 resumed search gives the result of an uninterrupted one with the same seed. Every checkpoint file is written to a
 temporary file and renamed, so a stop during a write leaves the old file or the new one.
 
@@ -309,7 +343,9 @@ zrt experiment examples/game/experiment.yaml --host game
 ```
 
 - It runs the reference run and 24 runs of the search, in about a minute. The game file `game.yaml` must lie beside
-  the experiment file; it is copied into a stand-in of the model folder.
+  the experiment file; it is copied into a stand-in of the model folder. It is also copied to `inputs/game.yaml` of
+  the results folder. If you change it and run the same experiment again, the command stops, as for the other inputs
+  (section 3); `--overwrite` replaces the copy.
 - Where the files go: everything under `<local_cache_dir>/game` (default `~/.cache/zrt/game`), outside every git
   repository: `runs/` (the run folders and their outputs), `model/scenario/` (the stand-in of the model clone),
   `jobs/<experiment_id>/` (the job table of the game host, one folder per experiment, so that experiments that run
@@ -322,8 +358,25 @@ zrt experiment examples/game/experiment.yaml --host game
   `search_result.yaml` is in the results folder, and `runs/` holds 25 run records.
 - The closed form: `zrt.game.expected(load_game(path), GameRun(...))` gives the expected outcome of one run over the
   seed, for the tests.
+- The true answer. To measure a search against it, compute the truth at the sample size of the experiment, then
+  compare. Place: `phase_1/pipeline`. Commands, for the full search at s = 0.1 (`experiment_full_s01.yaml`, results
+  in its default folder):
+
+  ```bash
+  python -m zrt.game.truth examples/game/game.yaml examples/game/knob_domains.yaml examples/game/metric_definitions.yaml --eps 25 --delta 20,0.01 --points 9 --int-step 5 --sample-size 0.1 --out ~/.cache/zrt/game/truth_s01.yaml
+  python -m zrt.game.compare ~/.cache/zrt/game/results/experiments/game-full-s01/search_result.yaml ~/.cache/zrt/game/truth_s01.yaml ~/.cache/zrt/game/compare_s01
+  ```
+
+  The truth of a run at sample size s keeps ceil(s n_c) persons of each class c and divides by s, as a run does. The
+  comparison reads the sample size of the search from `inputs/experiment.yaml` beside the search result; elsewhere,
+  give `--experiment <file>`. It stops with an error if the epsilon, the delta or the sample size of the search and
+  of the truth differ. Only the front policies in the true Q_ε count for the hypervolume ratio, whose denominator is
+  the hypervolume of the true P_{ε,δ}. The grid of these commands takes about 10 minutes. Check: `zrt.game.truth`
+  prints the numbers of policies in Q, P and P_delta; `zrt.game.compare` prints the best-response share,
+  `front in Q` and the hypervolume ratio, and writes `report.yaml` into its output folder.
 - The figure of `python -m zrt.game.compare` needs the extra `game` (it installs matplotlib). Place: Git Bash, in the
-  folder `phase_1/pipeline`, with the virtual environment active. Command: `pip install -e ".[search,game,dev]"`.
+  folder `phase_1/pipeline`, with the virtual environment active. Command:
+  `pip install -c constraints.txt -e ".[search,game,dev]"`.
   Check: `python -c "import matplotlib"` prints nothing.
 - Two options of the command exist for the robustness tests. They work only with `--host game`; with another host
   the command stops with an error.

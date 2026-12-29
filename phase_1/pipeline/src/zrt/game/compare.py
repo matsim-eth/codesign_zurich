@@ -2,18 +2,20 @@
 
 The measures are those of the acceptance criteria. The true values of an estimated policy are computed exactly at its
 knob values; the operator's side is the grid that the truth was computed on, so a true best profit is the best on
-that grid. Objectives are in minimised form, as in the search result.
+that grid. Objectives are in minimised form, as in the search result. The truth is the one of the game at the sample
+size of the search: a result and a truth with another epsilon, delta or sample size are refused.
 """
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import yaml
 
-from zrt.data import KnobDomains, MetricDefinitions, SearchResult, load_yaml
+from zrt.data import Experiment, KnobDomains, MetricDefinitions, SearchResult, load_yaml
 
 from .truth import (Game, Mapping, Truth, analyse_policy, evaluate, operator_grid_from_truth, operators_from_knobs,
                     policy_from_knobs, reference_values)
@@ -45,10 +47,34 @@ def _union(sets: list[Any], k: int) -> np.ndarray:
         else np.zeros((0, k))
 
 
-def compare(result: SearchResult, truth: Truth) -> dict:
-    """The three acceptance measures and the data behind them."""
+def _same(a: Any, b: Any) -> bool:
+    """Equal numbers, or equal lists of numbers, up to rounding; None equals only None."""
+    if a is None or b is None:
+        return a is None and b is None
+    a, b = np.atleast_1d(a), np.atleast_1d(b)
+    return len(a) == len(b) and all(math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-12) for x, y in zip(a, b))
+
+
+def _check_same_game(result: SearchResult, truth: Truth, sample_size: float) -> None:
+    """Refuse a search result and a truth that answer different questions."""
     inp = truth.inputs
-    game = Game.from_dict(inp["game"])
+    if "sample_size" not in inp:
+        raise ValueError("the truth records no sample size: compute it again with python -m zrt.game.truth")
+    for name, mine, true in (("epsilon", result.epsilon, inp["epsilon"]), ("delta", result.delta, inp["deltas"]),
+                             ("sample size", sample_size, inp["sample_size"])):
+        if not _same(mine, true):
+            raise ValueError(f"the {name} of the search result is {mine}, that of the truth is {true}")
+
+
+def compare(result: SearchResult, truth: Truth, sample_size: float) -> dict:
+    """The three acceptance measures and the data behind them.
+
+    `sample_size` is the one of the runs of the search (`run_settings.sample_size`): the search result does not
+    record it.
+    """
+    _check_same_game(result, truth, sample_size)
+    inp = truth.inputs
+    game = Game.from_dict(inp["game"], inp["sample_size"])
     domains = KnobDomains.model_validate(inp["domains"])
     defs = MetricDefinitions.model_validate(inp["metric_definitions"])
     mapping = Mapping.from_definitions(defs)
@@ -86,12 +112,14 @@ def compare(result: SearchResult, truth: Truth) -> dict:
     p_sets = [np.array(p["outcomes"]) for p in truth.policies if p["in_P"]]
     pd_sets = [np.array(p["outcomes"]) for p in truth.policies if p["in_P_delta"]]
     nadir = _union(q_sets, k).max(axis=0) if q_sets else np.full(k, np.nan)
-    hv_est = hypervolume(_union(front_sets, k), nadir) if q_sets else float("nan")
+    # only the front policies that are in the true Q_eps count: an infeasible policy adds nothing
+    hv_est = hypervolume(_union([s for s, ok in zip(front_sets, in_q) if ok], k), nadir) if q_sets else float("nan")
     hv_true = hypervolume(_union(p_sets, k), nadir) if q_sets else float("nan")
     hv_true_delta = hypervolume(_union(pd_sets, k), nadir) if q_sets else float("nan")
-    ratio = hv_est / hv_true if hv_true > 0 else float("nan")
+    ratio = hv_est / hv_true_delta if hv_true_delta > 0 else float("nan")
     return {
-        "epsilon": eps, "delta_Pi": delta_pi, "profit_range": truth.profit_range,
+        "epsilon": eps, "delta": result.delta, "sample_size": sample_size, "delta_Pi": delta_pi,
+        "profit_range": truth.profit_range,
         "best_response_share": share, "best_response_pass": bool(share >= 0.9),
         "n_policies": len(result.policies), "n_policies_within": int(ok_policies),
         "front_size": len(result.front),
@@ -142,10 +170,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("search_result")
     ap.add_argument("truth_file")
     ap.add_argument("out_folder")
+    ap.add_argument("--experiment", help="the experiment file of the search, for its sample size "
+                                         "(default: inputs/experiment.yaml beside the search result)")
     a = ap.parse_args(argv)
     result = load_yaml(a.search_result, SearchResult)
     truth = Truth.load(a.truth_file)
-    report = compare(result, truth)
+    experiment = Path(a.experiment) if a.experiment else Path(a.search_result).parent / "inputs" / "experiment.yaml"
+    if not experiment.is_file():
+        raise ValueError(f"the sample size of the search is unknown: {experiment} does not exist; "
+                         "give the experiment file with --experiment")
+    report = compare(result, truth, load_yaml(experiment, Experiment).run_settings.sample_size)
     out = Path(a.out_folder)
     out.mkdir(parents=True, exist_ok=True)
     drawn = plot_fronts(report, truth, out / "fronts.png")
