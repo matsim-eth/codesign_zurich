@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import posixpath
 import re
+import shlex
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 import yaml
 
-from zrt.builder.appliers import Override
+from zrt.builder.appliers import Override, RunnerOption
 from zrt.builder.builder import RunFolder
 from zrt.data import (
     PersonalSettings, Resources, RunFile, RunRecord, RunSettings, ScenarioRef, Strategy,
@@ -225,6 +226,72 @@ def test_script_rejects_bad_override_key_and_account():
         render_job_script(folder_of(run), run, [Override("a b", "1", "t")], make_settings(), SCENARIO_DIR)
     with pytest.raises(ValueError, match="account"):
         render_job_script(folder_of(run), run, [], make_settings(euler_share="x;y"), SCENARIO_DIR)
+
+
+# ---------------------------------------------------------------- runner options
+
+OPTIONS = [
+    RunnerOption("drt-vehicles", "/home/u/zrt_runs/e1/e1-r0001/files/fleet.xml", "fleet_size"),
+    RunnerOption("mode-parameter:toy.asc", "-1.5", "test"),
+    RunnerOption("cost-parameter:toyFare", "it's $HOME; a value", "test"),
+]
+
+
+def test_script_option_lines_follow_the_overrides_and_are_quoted():
+    run = make_run(outputs_to_keep=[])
+    text = render_job_script(folder_of(run), run, OVERRIDES, make_settings(), SCENARIO_DIR, OPTIONS)
+    lines = text.splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith("  --drt-vehicles "))
+    assert lines[first - 1].startswith("  --config:some.text ") and lines[first - 1].endswith(" \\")
+    assert lines[first:] == [
+        "  --drt-vehicles /home/u/zrt_runs/e1/e1-r0001/files/fleet.xml \\",
+        "  --mode-parameter:toy.asc -1.5 \\",
+        "  --cost-parameter:toyFare " + shlex.quote("it's $HOME; a value"),
+    ]
+
+
+def test_script_option_lines_come_before_the_copy_of_the_outputs():
+    run = make_run()
+    lines = render_job_script(folder_of(run), run, [], make_settings(), SCENARIO_DIR, OPTIONS[:1]).splitlines()
+    at = lines.index("  --drt-vehicles /home/u/zrt_runs/e1/e1-r0001/files/fleet.xml")   # no continuation
+    assert lines[at - 1] == '  --config:controller.outputDirectory "$OUT" \\'
+    assert lines[at + 1].startswith('cd "$OUT" && for f in ')
+
+
+@pytest.mark.parametrize("name, value, message", [
+    ("config:a.b", "1", "runner option 'config:a.b'"),
+    ("mode-parameter:a b", "1", "runner option 'mode-parameter:a b'"),
+    ("drt-vehicles", "x\ny", "runner option 'drt-vehicles'"),
+    ("drt-vehicles", "x\ry", "line break"),
+])
+def test_script_rejects_bad_runner_options(name, value, message):
+    run = make_run()
+    with pytest.raises(ValueError, match=message):
+        render_job_script(folder_of(run), run, [], make_settings(), SCENARIO_DIR, [RunnerOption(name, value, "t")])
+
+
+def test_submit_passes_the_runner_options_of_the_folder():
+    host = SlurmFakeHost()
+    run = make_run()
+    folder = prepare(host, run)
+    host.files[folder.runner_options_file] = yaml.safe_dump(
+        [{"name": o.name, "value": o.value, "source": o.source} for o in OPTIONS], sort_keys=False)
+    make_executor(host)[0].submit(folder)
+    assert host.files[folder.job_script] == render_job_script(folder, run, OVERRIDES, make_settings(), SCENARIO_DIR,
+                                                              OPTIONS)
+    assert "  --mode-parameter:toy.asc -1.5 \\" in host.files[folder.job_script]
+
+
+def test_submit_of_a_folder_without_runner_options_still_works():
+    """A run folder built before the runner options has no runner_options.yaml."""
+    host = SlurmFakeHost()
+    run = make_run()
+    folder = prepare(host, run)
+    assert folder.runner_options_file not in host.files
+    make_executor(host)[0].submit(folder)
+    script = host.files[folder.job_script]
+    assert "--config:some.text " in script
+    assert "--drt-vehicles" not in script and "-parameter:" not in script
 
 
 # ---------------------------------------------------------------- sacct and states

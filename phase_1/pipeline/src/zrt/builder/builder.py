@@ -12,8 +12,8 @@ import yaml
 
 from ..data import KnobDomains, PersonalSettings, RunFile, to_yaml_text
 from ..hosts import Host, check_safe_path
-from .appliers import (Applier, ApplierRegistry, BuildContext, Override, RunFolderDraft,  # noqa: F401
-                       default_registry, load_overrides)
+from .appliers import (RUNNER_OPTION_NAME, Applier, ApplierRegistry, BuildContext, Override,  # noqa: F401
+                       RunFolderDraft, default_registry, load_overrides)
 from .matsim_config import MatsimConfig
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,10 @@ class RunFolder:
     @property
     def overrides_file(self) -> str:
         return f"{self.root}/overrides.yaml"
+
+    @property
+    def runner_options_file(self) -> str:
+        return f"{self.root}/runner_options.yaml"
 
     @property
     def build_info_file(self) -> str:
@@ -69,8 +73,8 @@ class RunBuilder:
 
     def _check_domains(self, run: RunFile, domains: KnobDomains) -> None:
         problems = []
-        problems += domains.check_strategy("municipality", run.municipality)
-        if not run.is_reference:  # a reference run has no robotaxi: the operator's knobs do not apply
+        if not run.is_reference:  # a reference run has no knob of the municipality or of the operator
+            problems += domains.check_strategy("municipality", run.municipality)
             problems += domains.check_strategy("operator", run.operator)
         problems += domains.check_people(run.scenario.people_knobs)
         problems += self.registry.run_checks(run)
@@ -96,6 +100,8 @@ class RunBuilder:
         if s.network_calibration:
             draft.set("eqasim:networkCalibration.calibrate", ",".join(s.network_calibration),
                       "network_calibration")
+        if run.is_reference:  # a reference run has no robotaxi: the two settings below do not apply
+            return
         optional: list[tuple[str, object]] = []
         if s.robotaxi_predictions:
             optional.append(("robotaxi_predictions", s.robotaxi_predictions))
@@ -155,6 +161,8 @@ class RunBuilder:
         self.host.write_text(folder.run_file, to_yaml_text(run))
         self.host.write_text(folder.overrides_file,
                              yaml.safe_dump([asdict(o) for o in draft.overrides], sort_keys=False))
+        self.host.write_text(folder.runner_options_file,
+                             yaml.safe_dump([asdict(o) for o in draft.options], sort_keys=False))
         for rel, text in draft.files.items():
             self.host.write_text(f"{root}/files/{rel}", text)
         info = {
@@ -200,16 +208,22 @@ class RunBuilder:
             raise BuildError(f"scenario.config '{run.scenario.config}' cannot be read ({config_path}): {e}") from e
 
         context = BuildContext(self.settings, self.host, scenario_dir, clone_dir, config)
-        draft = RunFolderDraft(run)
+        folder = RunFolder(root=f"{runs_root.rstrip('/')}/{run.experiment}/{run.run_id}",
+                           experiment=run.experiment, run_id=run.run_id)
+        draft = RunFolderDraft(run, folder.root)
         self._builtin_settings(run, draft, context)
         self._variant(run, draft, context)
         self._knobs(run, draft, context)
         for o in draft.overrides:
             if "\n" in str(o.value) or "\r" in str(o.value):
                 raise BuildError(f"the value of override '{o.key}' (source {o.source}) holds a line break")
+        for p in draft.options:
+            if not RUNNER_OPTION_NAME.fullmatch(p.name):
+                raise BuildError(f"runner option {p.name!r} (source {p.source}) is not allowed: use drt-vehicles, "
+                                 f"mode-parameter:<p> or cost-parameter:<p>, with <p> of A-Z a-z 0-9 _ .")
+            if "\n" in p.value or "\r" in p.value:
+                raise BuildError(f"the value of runner option '{p.name}' (source {p.source}) holds a line break")
 
-        folder = RunFolder(root=f"{runs_root.rstrip('/')}/{run.experiment}/{run.run_id}",
-                           experiment=run.experiment, run_id=run.run_id)
         self._write(run, draft, folder.root, folder, model_version, context, overwrite)
         log.info("built run folder %s", folder.root)
         return folder

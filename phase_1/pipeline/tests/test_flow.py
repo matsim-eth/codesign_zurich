@@ -432,6 +432,25 @@ def test_preflight_names_the_uncovered_output(tmp_path):
     assert covered.preflight() == []                           # fnmatch patterns count
 
 
+@pytest.mark.parametrize("change, fields", [
+    ({"config": "other_config.xml"}, "config"),
+    ({"model_tag": "model-v3", "variant": "v1"}, "model_tag, variant"),
+    ({"people_knobs": {"utility_weights": [1.0]}}, "people_knobs"),
+])
+def test_preflight_stops_a_reference_scenario_that_differs(tmp_path, change, fields):
+    host, submitted = make_host(tmp_path)
+    reference = {"model_tag": "model-v2", "config": "toy_config.xml", **change}
+    flow = make_flow(tmp_path, host, {"reference_scenario": reference},
+                     registry=ApplierRegistry([Setter(k) for k in (*KNOBS, "utility_weights")]))
+    problems = flow.preflight()
+    assert len(problems) == 1
+    assert f"differ in {fields}:" in problems[0]
+    assert "a reference run has the scenario of the runs of its experiment" in problems[0]
+    with pytest.raises(ValueError, match="reference_scenario"):
+        flow.run()
+    assert submitted == []                                     # nothing ran
+
+
 def _flow_job_on_euler(tmp_path, cpus: int, **resources) -> ExperimentFlow:
     host, _ = make_host(tmp_path)
     settings = {**SETTINGS, "resources": {**SETTINGS["resources"], "cpus": cpus, **resources}}
@@ -462,6 +481,14 @@ def test_example_experiment_fails_the_preflight_only_for_missing_appliers(tmp_pa
     assert problems and all(p.startswith("no applier for knob") for p in problems)
     names = {p.split("'")[1] for p in problems}
     assert {"tax_rates", "fare", "fleet_size"} <= names
+
+
+def test_example_experiment_has_one_scenario_on_the_supplied_config():
+    path = Path(__file__).resolve().parents[1] / "examples" / "experiment.yaml"
+    experiment = load_yaml(path, Experiment)
+    assert experiment.scenario == experiment.reference_scenario
+    assert experiment.scenario.config == "zurich_config.xml"
+    assert "--drt-vehicles" in path.read_text(encoding="utf-8")
 
 
 # -- results folder, cache, entry ----------------------------------------------------------------------

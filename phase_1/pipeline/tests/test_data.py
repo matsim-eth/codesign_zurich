@@ -135,6 +135,15 @@ def test_reference_rules():
         RunFile(**run_dict(reference_run=None))
 
 
+def test_reference_run_has_no_knob_of_the_municipality():
+    with pytest.raises(ValidationError, match="no knob of the municipality.*tax_rates, subsidy_rates"):
+        RunFile(**run_dict(is_reference=True, reference_run=None,
+                           municipality={"knobs": {"tax_rates": [0.1], "subsidy_rates": 0.2}}))
+    # the knobs of the people belong to the scenario
+    RunFile(**run_dict(is_reference=True, reference_run=None,
+                       scenario={"model_tag": "m", "people_knobs": {"utility_weights": [1.0]}}))
+
+
 def test_knob_owner_checks_name_the_knob():
     with pytest.raises(ValidationError, match="knob 'fleet_size' in municipality.knobs has owner 'operator'"):
         RunFile(**run_dict(municipality={"knobs": {"fleet_size": 3}}))

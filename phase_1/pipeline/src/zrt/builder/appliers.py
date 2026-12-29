@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import re
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -25,6 +26,23 @@ def load_overrides(text: str) -> list[Override]:
     return [Override(key=str(d["key"]), value=str(d["value"]), source=str(d["source"])) for d in data]
 
 
+# the options of the Java runner that an applier may pass (SimulationRunner.parseCommandLine)
+RUNNER_OPTION_NAME = re.compile(r"drt-vehicles|(mode|cost)-parameter:[A-Za-z0-9_.]+")
+
+
+@dataclass
+class RunnerOption:
+    name: str      # as in --<name>, for example "drt-vehicles" or "mode-parameter:<p>"
+    value: str
+    source: str    # the knob or setting that set it
+
+
+def load_runner_options(text: str) -> list[RunnerOption]:
+    """Read the text of runner_options.yaml."""
+    data = yaml.safe_load(text) or []
+    return [RunnerOption(name=str(d["name"]), value=str(d["value"]), source=str(d["source"])) for d in data]
+
+
 @dataclass
 class BuildContext:
     settings: PersonalSettings
@@ -37,9 +55,11 @@ class BuildContext:
 class RunFolderDraft:
     """What the builder collects before it writes the run folder."""
 
-    def __init__(self, run: RunFile) -> None:
+    def __init__(self, run: RunFile, root: str | None = None) -> None:
         self.run = run
+        self.root = root      # the run folder on the host
         self.overrides: list[Override] = []
+        self.options: list[RunnerOption] = []
         self.files: dict[str, str] = {}
 
     def set(self, key: str, value: object, source: str) -> None:
@@ -47,8 +67,19 @@ class RunFolderDraft:
         self.overrides = [o for o in self.overrides if o.key != key]
         self.overrides.append(Override(key, str(value), source))
 
+    def add_option(self, name: str, value: object, source: str) -> None:
+        """Pass an option to the Java runner; a later call with the same name replaces the earlier one."""
+        self.options = [o for o in self.options if o.name != name]
+        self.options.append(RunnerOption(name, str(value), source))
+
     def add_file(self, relative_path: str, text: str) -> None:
         self.files[relative_path] = text
+
+    def file_path(self, relative_path: str) -> str:
+        """The absolute path on the host of a file added with `add_file`."""
+        if self.root is None:
+            raise ValueError(f"file_path('{relative_path}'): the draft has no run folder")
+        return f"{self.root}/files/{relative_path}"
 
 
 class Applier(Protocol):
