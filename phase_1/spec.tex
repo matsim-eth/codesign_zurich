@@ -807,14 +807,21 @@ with their own account; nothing in the repository depends on one person (Lorenzo
     \item Each run keeps the files of its output folder after the last iteration (the events, the trips, the legs,
     the activities, the plans, the link and PT counts, the utilities and the robotaxi files) and the two files of
     intersection delays of its last iteration (section \emph{Data available for the metrics}).
+    \item The experiment files of the search campaign list these files in \texttt{outputs\_to\_keep} (section
+    \emph{Run file}). A pattern matches like a bash glob in the output folder, so \texttt{*.csv} does not reach a
+    subfolder: the two files of intersection delays need their own patterns, in the folder \path{ITERS/it.N/} of
+    the last iteration $N$.
     \item The events allow any time bin and the emission tools, so a metric with a new definition needs no new run.
     \item At the settings of the stored run, a run keeps about 1.0\,GiB, against 2.9\,GiB for its whole folder
     (measured 22 Dec 2026); 600 runs keep about 0.6\,TiB.
     \item The runs of the search campaign keep their outputs on the Work storage of a shareholder group (subsection
     \emph{Storage on Euler}), in a folder \texttt{nobackup} that only the authorised people can read (Jira task
-    \emph{Group share with group storage}).
-    \item This folder has no backup, so deleting it at the end of the project deletes every copy, as the data
-    agreement asks. If the storage fails, the lost runs run again.
+    \emph{Group share with group storage}). The person who runs the campaign sets the key \texttt{runs\_root} of
+    the personal settings to a folder inside it.
+    \item This folder has no backup, so deleting it at the end of the project deletes every copy on Euler, as the
+    data agreement asks. A flow on a work computer also keeps copies of outputs in its local folder (rule
+    \emph{Results store}); the authorised people delete them at the end of the project, as that rule says. If the
+    storage fails, the lost runs run again.
     \item The pilots have only Home and Scratch (Lorenzo, 10 Dec 2026).
   \end{itemize}
   \item \textbf{Values of the calibrated model}: no value of the calibrated model goes into git; the documents
