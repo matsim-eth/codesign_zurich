@@ -35,9 +35,22 @@ def test_quantile_weighted():
     assert aggregate(spec("quantile", zeta=0.99), Y) == 8.0
 
 
-def test_empty_is_nan():
-    for s in [spec("sum"), spec("mean"), spec("quantile", zeta=0.5), spec("kolm_pollak", alpha=1.0)]:
-        assert np.isnan(aggregate(s, np.array([])))
+def test_empty_sum_is_zero_and_the_others_are_nan():
+    empty = np.array([])
+    assert aggregate(spec("sum"), empty) == 0.0
+    assert aggregate(spec("sum"), empty, empty) == 0.0
+    for s in [spec("mean"), spec("max"), spec("min"), spec("share_above", theta=1.0), spec("quantile", zeta=0.5),
+              spec("power_mean", rho=2.0), spec("kolm_pollak", alpha=1.0)]:
+        assert np.isnan(aggregate(s, empty))
+        assert np.isnan(aggregate(s, empty, empty))
+
+
+def test_nan_value_or_weight_gives_nan():
+    y = np.array([1.0, float("nan")])
+    for s in [spec("sum"), spec("max"), spec("share_above", theta=0.0), spec("quantile", zeta=0.4)]:
+        assert np.isnan(aggregate(s, y))
+    for s in [spec("mean"), spec("share_above", theta=0.0), spec("quantile", zeta=0.4)]:
+        assert np.isnan(aggregate(s, np.array([1.0, 2.0]), y))
 
 
 def test_power_mean_one_is_mean_and_zero_is_geometric():

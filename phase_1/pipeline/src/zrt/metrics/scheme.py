@@ -58,12 +58,15 @@ def _prepare(defn: MetricDefinition, df: pd.DataFrame, sample_size: float) -> pd
 
 def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
     """m = A_out({A_in(part)}) on prepared elements."""
-    if len(df) == 0:
-        return float("nan")
-    if defn.partition_key is None:
+    key = defn.partition_key
+    if key is None:
         groups = [df]
     else:
-        groups = [g for _, g in df.groupby(defn.partition_key, sort=True)]
+        unkeyed = int(df[key].isna().sum())
+        if unkeyed:
+            log.warning("metric %s: %d elements have no value of the partition key '%s'; they form one more part",
+                        defn.name, unkeyed, key)
+        groups = [g for _, g in df.groupby(key, sort=True, dropna=False, observed=True)]
     parts, part_w = [], []
     for g in groups:
         w = g[defn.weights].to_numpy(dtype=float) if defn.weights else None
@@ -87,9 +90,15 @@ def evaluate_metric(
     Rules:
     - Empty parts: a part with no element is absent. This holds for the time bins too: a bin that no element
       reaches is not created, so an outer `mean` over the bins averages over the non-empty bins only.
+    - No element: without a partition key there is always exactly one part, the whole set, even when it is
+      empty. With a partition key, an empty set has no parts and the outer aggregator receives no value.
+      The `sum` of no values is 0, every other aggregator of no values is nan. So a plain sum of no element
+      is 0, and a mean over the hours of no element is nan.
+    - Missing partition key: the elements without a value of the key form one more part, and a warning gives
+      their number. A filter on that column can exclude them.
     - Outer weights: see `MetricDefinition.outer_weights`.
     - `element_difference` compares the elements present in both runs; elements found in one run only are
-      dropped, and a warning gives their numbers.
+      dropped, and a warning gives their numbers. An element id repeated within one run is an error.
     """
     _check_columns(defn, elements, "run")
     c = defn.comparison
@@ -107,8 +116,13 @@ def evaluate_metric(
         else:
             m = m_r / m_0 if m_0 != 0 else float("nan")
     elif c == "element_difference":
+        rep_r, rep_0 = (int(t["element"][t["element"].duplicated()].nunique(dropna=False))
+                        for t in (elements, reference))
+        if rep_r or rep_0:
+            raise ValueError(f"metric '{defn.name}': element_difference needs unique element ids, but there are "
+                             f"{rep_r} repeated element ids in the run and {rep_0} in the reference run")
         ref = reference[["element", "value"]].rename(columns={"value": "_value_ref"})
-        merged = elements.merge(ref, on="element", how="inner")
+        merged = elements.merge(ref, on="element", how="inner", validate="one_to_one")
         matched = merged["element"].nunique()
         lost_r = elements["element"].nunique() - matched
         lost_0 = reference["element"].nunique() - matched
