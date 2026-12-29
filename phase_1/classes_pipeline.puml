@@ -257,6 +257,7 @@ package "zrt.cli" as P_cli {
     +cmd_submit(args, settings, factory) : int
     +cmd_run(args, settings, factory) : int
     +cmd_experiment(args, settings, factory) : int
+    +cmd_report(args, settings, factory) : int
   }
 }
 
@@ -271,6 +272,8 @@ package "zrt.flow" as P_flow {
     +outputs_for: Callable
     +report_builder: ReportBuilder
     +report_file: Path
+    +report_path: Path
+    +report_waiting: str
     +results_dir: Path
     +cache_dir: Path
     +overwrite_inputs: bool
@@ -305,6 +308,11 @@ package "zrt.report" as P_rep {
   }
   class "report functions" as F_rep << (M,#FFF3B0) >> {
     +load_report_builder(import_path) : ReportBuilder
+    +report_experiments(report_file) : list[str]
+    +build_report(builder, report_file, experiments_root) : Path
+  }
+  class ReportNotReady {
+    +missing: dict[str, str]
   }
 }
 
@@ -355,6 +363,8 @@ F_cli .down.> ExperimentFlow
 F_cli .right.> F_rep
 F_rep .down.> ReportBuilder
 ExperimentFlow -right-> ReportBuilder
+ExperimentFlow .right.> F_rep
+F_rep .down.> ReportNotReady
 ExperimentFlow -down-> EvaluationFile
 ExperimentFlow -down-> RunBuilder
 ExperimentFlow -down-> MetricExtractor

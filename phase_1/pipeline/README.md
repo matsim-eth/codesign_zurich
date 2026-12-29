@@ -155,12 +155,13 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 | `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
+| `zrt report REPORT_FILE` | builds the report of experiments that are done; `--report-builder PACKAGE.MODULE:NAME` (needed); `--experiments-root FOLDER` (default: `<results_store_dir>/experiments`) | `zrt report report.yaml --report-builder my_report:MyReport` |
 
 - `zrt submit` needs a folder that `zrt build` made. Run `zrt build examples/run_file_robotaxi.yaml` first. The
   folder must be `<runs_root>/<experiment>/<run id>`. Use your own `runs_root` in the example; `$HOME/zrt_runs` is
   only an example. A folder at another place is refused.
 - Checks. `zrt validate` prints `OK: <file> is a valid <kind> file`. `zrt build` prints `built <folder>`. `zrt run`
-  and `zrt submit --wait` print `run <id>: completed`.
+  and `zrt submit --wait` print `run <id>: completed`. `zrt report` prints `report built: <path>`.
 - `zrt build`, `zrt run` and `zrt experiment` also take `--applier PACKAGE.MODULE:NAME`, once for each knob applier
   (section 4). `zrt experiment` also takes `--report-builder PACKAGE.MODULE:NAME`, `--report-file FILE` and
   `--results-dir FOLDER` (default: `<results_store_dir>/experiments/<experiment_id>`). Without a results folder, it
@@ -194,6 +195,12 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 4. After each batch, it writes `evaluations.yaml` and the records of the runs. A constraint is stored as
    `value - bound`: a value of 0 or less means that the constraint holds.
 5. At the start, it writes `experiment_entry.yaml` with the status `running`. At the end, it sets `done`.
+6. With `--report-builder` and `--report-file`, it then builds the report, if every experiment of the report file
+   is done. The results folders must lie side by side, each with the name of its experiment. If another experiment
+   is not done, the command names it and says to use `zrt report` later; the exit code does not change. If the
+   report builder fails, the exit code is 1, the experiment stays `done` and `zrt report` can build the report
+   later. Before the runs, the pre-flight check reads the report file: it needs the key `experiments`, and if the
+   file lists the experiment, the results folder must have the name of the experiment.
 
 The results folder holds:
 
@@ -466,23 +473,37 @@ prints `['money.csv']`. Then `zrt validate metrics metric_definitions.yaml` prin
 
 ### 4.4 A report builder (report)
 
-It reads the results folder of an experiment and writes the report. The flow only calls it.
+It reads the results of the experiments of a report and writes the report. `zrt report` calls it, and so does
+`zrt experiment` at its end. The report file is a YAML file. The package reads only its key `experiments`, the list
+of the experiment identifiers; the other keys are yours. `results_dir` is the folder of the results folders: the
+results of an experiment are in `results_dir/<experiment_id>/`. The builder is called only when every experiment of
+the list has the status `done`.
+
+```yaml
+# report.yaml
+experiments: [example-pilot]
+```
 
 ```python
 # my_report.py
 from pathlib import Path
 
+import yaml
+
 class MyReport:
     def build(self, report_file: Path, results_dir: Path) -> Path:
+        experiments = yaml.safe_load(report_file.read_text(encoding="utf-8"))["experiments"]
         out = results_dir / "report.txt"
-        out.write_text("report built from " + str(report_file))
+        out.write_text("report of " + ", ".join(experiments), encoding="utf-8")
         return out
 ```
 
-Use it: `zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
+Use it after the experiments: `zrt report report.yaml --report-builder my_report:MyReport`. Or at the end of an
+experiment: `zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
+With `-v` before the command (`zrt -v report ...`), an error of the report builder comes with its traceback.
 
 Check: `python -c "from zrt.report import load_report_builder; load_report_builder('my_report:MyReport'); print('OK')"`
-prints `OK`. After an experiment, the file `report.txt` is in the results folder.
+prints `OK`. After `zrt report`, the file `report.txt` is in `<results_store_dir>/experiments`.
 
 ## 5. Notes
 

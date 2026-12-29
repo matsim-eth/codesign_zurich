@@ -266,12 +266,14 @@ def test_report_hook(tmp_path):
             return report_file
 
     host, _ = make_host(tmp_path)
+    (tmp_path / "report.yaml").write_text("experiments: [toy]\n", encoding="utf-8")
     flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]},
-                     report_builder=Report(), report_file=tmp_path / "report.yaml")
+                     report_builder=Report(), report_file=tmp_path / "report.yaml", results_dir=tmp_path / "toy")
     flow.run()
-    assert calls == [(tmp_path / "report.yaml", flow.results_dir)]
+    assert calls == [(tmp_path / "report.yaml", tmp_path)]        # the folder of the results folders
+    assert flow.report_path == tmp_path / "report.yaml" and flow.report_waiting is None
     flow2 = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]},
-                      report_builder=Report())
+                      report_builder=Report(), results_dir=tmp_path / "toy")
     with pytest.raises(ValueError, match="report_file"):
         flow2.run()
 
@@ -526,14 +528,18 @@ def test_experiment_entry_is_written_at_start_and_end(tmp_path):
 
     class Report:
         def build(self, report_file, results_dir):
-            states.append(yaml.safe_load((results_dir / "experiment_entry.yaml").read_text(encoding="utf-8")))
+            states.append(yaml.safe_load((results_dir / "toy" / "experiment_entry.yaml").read_text(encoding="utf-8")))
             return report_file
 
     host, _ = make_host(tmp_path)
+    (tmp_path / "report.yaml").write_text("experiments: [toy]\n", encoding="utf-8")
     flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]},
-                     report_builder=Report(), report_file=tmp_path / "report.yaml")
+                     report_builder=Report(), report_file=tmp_path / "report.yaml", results_dir=tmp_path / "toy")
+    real = flow._write_entry
+    written = []
+    flow._write_entry = lambda s: (written.append(s), real(s))
     flow.run()
-    assert states[0]["status"] == "running" and states[0]["experiment_id"] == "toy"
+    assert written[0] == "running" and states[0]["status"] == "done" and states[0]["experiment_id"] == "toy"
     final = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
     assert final["status"] == "done" and final["runs"] == ["toy-r0000", "toy-ref"]
     assert final["purpose"] == "test" and final["run_settings"]["sample_size"] == 0.1
