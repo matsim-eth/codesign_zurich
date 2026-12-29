@@ -325,7 +325,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     in UTC.
     \item MATSim, the transport simulation, writes on Scratch, the temporary storage of Euler (subsection
     \emph{Storage on Euler}), in a new folder for each job; the job copies the outputs to keep into the run
-    folder.
+    folder. The outputs to keep are bash globs relative to the output folder of the job, with no leading
+    \texttt{/} and no \texttt{..}; a failed copy fails the job.
     \item \texttt{zrt.executor.Orchestrator} runs many run folders with at most a given number of jobs at a time.
     \item Both call \texttt{sbatch} and \texttt{sacct} directly: the task is too simple for a library.
     \item They run on a work computer, through the person's SSH agent, the program that holds the person's
@@ -360,7 +361,13 @@ test the interfaces only; how a component meets them is the choice of its owner.
   not divided by $s$; the core divides the values of a metric marked \texttt{extensive} by $s$
   (\texttt{scoping.tex}, \emph{Scheme}). A provider whose quantity needs the width of its bins, such as
   volume/capacity, receives the width in its parameters (\texttt{quantity\_params}); the time bins of the
-  definition set only the parts.
+  definition set only the parts. The sum of no values is 0, and every other aggregator of no values gives no
+  value: without a partition key the whole set is one part, even when it is empty; with a partition key an
+  empty set has no parts. The elements without a value of the partition key form one more part, with a
+  warning. An element difference needs element identifiers that are unique in each run. A metric whose
+  provider or scheme raises, or whose value is not finite, is listed as missing with the reason, and the record
+  keeps the other metrics. The money flows are finite numbers: a provider that raises or gives an amount that is
+  not finite leaves the record without money flows, with the reason.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -424,6 +431,10 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item While no evaluated policy is estimated feasible, the policies minimise the expected total violation
     $\sum_j \mathbb{E}[\max(G_j, 0)]$; afterwards qLogNEHVI chooses them.
     \item With 4 or more objectives, qLogNEHVI uses an approximate box decomposition of the hypervolume.
+    \item With one objective, qLogNEI on the maximum of $O_\varepsilon(x_M)$, under the same constraints, chooses
+    the policies: qLogNEHVI needs at least two objectives, and qLogNEI is its single-objective form (Ament et al.
+    2023; \path{phase_1/literature/read_D_mobo_libraries.md}). The search result names the acquisition used.
+    \item The models use only the evaluations whose objectives, constraints and profit are all finite.
     \item The last runs of the budget, the reserve, re-evaluate with new seeds the worst $\varepsilon$-best responses
     of the policies of the current front.
     \item For each estimated $\varepsilon$-best response, the search result gives the probability that it is one,
@@ -561,6 +572,11 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   interrupted batch: it keeps the evaluations recorded, evaluates the runs whose record is final, polls the jobs
   submitted, and submits the other runs. These files are written whole or not at all (a temporary file, then a
   replace). A stop between the submission of a job and the record of its identifier submits that run again.
+  \item \textbf{Reference job and outputs cache}: the flow records the job of the reference run in
+  \path{reference_job.yaml} when it submits it; a resume uses the job's final record, or polls the job, instead of
+  submitting a second one. Beside each local copy of the outputs of a run, a file names the job that produced
+  them; a copy of another job is moved aside and fetched again, and a run built or submitted again always gets a
+  new copy.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -665,7 +681,7 @@ study}).
 \typerow{model version}{the git tag of the shared model store}{a tag of the store (section \emph{Using Euler})}
 \typerow{config}{the config file, in the folder \path{scenario/} of the tagged version}{for the reference, the supplied config, calibration off (section \emph{Reference configuration})}
 \typerow{base inputs}{population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters, as the config names them}{the files of the tagged version}
-\typerow{variant}{a folder of \path{variants/} in the store; its files replace the files of the same name}{none, or a folder of the tagged version}
+\typerow{variant}{a folder of \path{variants/} in the store; its files replace the files of the same name that a parameter placed directly in a module names}{none, or a folder of the tagged version; a file named inside a parameter set stops the build}
 \typerow{utility weights}{the people's mode-choice coefficients: a knob of the people}{for the robotaxi, the rules of section \emph{Robotaxi behaviour and costs}}
 \typerow{added demand}{an added population: tourists, users of on-demand services}{none, or a named population with its data source}
 \tabend
@@ -749,7 +765,7 @@ Keys (Lorenzo, 21 Dec 2026): \texttt{metrics} (\texttt{name}, \texttt{provider},
 \texttt{step\_s}, \texttt{partition\_key}, \texttt{inner\_aggregator}, \texttt{outer\_aggregator} with
 \texttt{name} and \texttt{params}, \texttt{weights}, \texttt{outer\_weights}, \texttt{comparison},
 \texttt{sense}, \texttt{role}, \texttt{bound}, \texttt{extensive}, \texttt{unit}), \texttt{money\_flows} and
-\texttt{version}.
+\texttt{version}. \texttt{time\_bins} is allowed only with \texttt{partition\_key:\ time\_bin}.
 
 \subsection{Metric record}
 
@@ -761,7 +777,7 @@ One per run.
 \typerow{values}{for each metric: the value $F_m$, after the comparison and the sense (\texttt{scoping.tex}, \emph{Scheme}); its unit; its role; for a constraint, its bound $\bar F_m$}{one entry per metric of the definitions}
 \typerow{money flows}{$T$, $S$, $I$, $R$, $C$, $\Pi$, $B$}{---}
 \typerow{diagnostics}{where the tables per part (per hour, per link, per group) are stored; empty until the core writes them (\texttt{scoping.tex}, \emph{Diagnostics}; Jira task \emph{Tables per part in the metric record})}{relative locations}
-\typerow{missing}{the metrics that could not be computed, with the missing outputs}{---}
+\typerow{missing}{the metrics that could not be computed, and the money flows if they could not, with the missing outputs or the error}{---}
 \tabend
 
 Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{reference\_run}, \texttt{definitions\_version},
@@ -775,8 +791,8 @@ One per run of an experiment: what the search driver receives.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{run identifier}{from the run file}{---}
-\typerow{profile}{the strategies of the municipality and of the operator}{---}
-\typerow{status}{completed, failed or cancelled}{failed also when a metric is missing}
+\typerow{profile}{the strategies of the municipality and of the operator, and the seed of a repeated run}{---}
+\typerow{status}{completed, failed or cancelled}{failed also when an objective or a constraint is missing or not finite, and when the metric definitions have money flows and the run has none}
 \typerow{values}{$F_m$ of each objective, $F_m - \bar F_m$ of each constraint, and $\Pi$}{present when the status is completed}
 \tabend
 
@@ -1438,6 +1454,7 @@ chooses the implementation and records it here.
 \quadrow{21 Dec 2026}{\texttt{zrt settings} prints the share, never the jar path; when the flow runs as a job on the public share, its pre-flight check stops a run of more than 47 cores (section \emph{Run file}); the help of \texttt{-{}-overwrite} says that the old run folder is moved aside; the knob \texttt{utility\_weights} has no symbol, because $\omega$ names all the people's knobs; 293 tests}{\path{phase_1/pipeline/}}{\texttt{f92454928}}
 \quadrow{22 Dec 2026}{The test game (section \emph{Test game}): the package \texttt{zrt.game}, its true answer and the comparison with a search result. The search (section \emph{Search driver}): acquisition over valid mixed designs, no repeated design, the violation rule before the first feasible policy, an approximate hypervolume for 4 or more objectives, the probability of each estimated best response, the reserve of runs with new seeds, and the front $P_{\varepsilon,\delta}$. The flow gives a profile's seed to its run; 351 tests}{\path{phase_1/pipeline/}}{\texttt{f592b0d98}}
 \quadrow{22 Dec 2026}{An exact resume (sections \emph{Search driver} and \emph{Experiment register}): every random choice of the search is seeded from its seed, the number of evaluations and the step; \path{pending.yaml} records each run of a batch as it ends, and a resume first finishes the interrupted batch; the checkpoint files are written atomically. The first design runs once. The game host has the options \texttt{-{}-fail-fraction} and \texttt{-{}-stop-after}, and one job folder per experiment (section \emph{Test game}); 373 tests}{\path{phase_1/pipeline/}}{\texttt{d87e2c1f6}}
+\quadrow{29 Dec 2026}{The fixes of the review of the package (Jira task \emph{Fixes from Ilia's review of pull request \#1}). Run executor: a failed copy of the outputs fails the job, and the patterns stay inside the output folder. Run file: a variant file named inside a parameter set stops the build. Packaging: \texttt{scipy} and \texttt{pydantic>=2.5} declared. Metric extraction: finite money flows; unique element identifiers in an element difference; the sum of no values is 0; a failing metric is listed as missing; rows without a partition key form one more part; \texttt{time\_bins} only with \texttt{partition\_key:\ time\_bin}. Flow (section \emph{Experiment register}): the outputs cache is tied to its job; the patterns match like a bash glob; fixed knobs need an applier and reach every run; a run without money flows, or with a value that is not finite, fails; the reference job is followed across a stop; the evaluations keep the seed of their profile. Search driver: qLogNEI with one objective; finite evaluations only; tests of the pessimistic rule; 456 tests}{\path{phase_1/pipeline/}}{\texttt{6163d98ed} to \texttt{17a507335}}
 \tabend
 
 \section{Experiments}
