@@ -603,10 +603,15 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   \item \textbf{Jira}: epic \emph{Search campaign and analysis}, task \emph{Report builder}. Ilia, in charge of
   the report, decides the recipients, the language and the content (task \emph{Report: audience and format}).
   \item \textbf{Interface} (Lorenzo, 21 Dec 2026): \texttt{build(report\_file, results\_dir)} of an object that
-  implements \texttt{zrt.report.ReportBuilder}, named by its import path. Today the experiment flow calls it at
-  the end of one experiment. A report covers several experiments, so a separate command calls it after the
-  experiments of the report are done, with the folder of their results folders (Lorenzo, 21 Dec 2026; Jira task
-  \emph{Report command after the experiments}).
+  implements \texttt{zrt.report.ReportBuilder}, named by its import path. The function \texttt{build\_report} of
+  \texttt{zrt.report} calls it once every experiment that the report file lists has the status done, with the
+  folder of the results folders: the results of an experiment are in the subfolder with its name. Two
+  commands use \texttt{build\_report}: \texttt{zrt report}, after the experiments, and \texttt{zrt experiment}, at its
+  end, after it marks its experiment done. When another experiment is not done, \texttt{zrt experiment} leaves the
+  report for \texttt{zrt report} (Lorenzo, 21 and 29 Dec 2026; Jira task \emph{Report command after the experiments}).
+  An error of the report builder stops the command with exit code 1; the experiment stays done. The pre-flight check
+  of the flow reads the report file; if the file lists the experiment, its results folder has the name of the
+  experiment.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -646,7 +651,8 @@ The data objects are the interfaces between the components. Each table fixes the
 The models of \texttt{zrt.data} fix the keys of the run file, the knob domains, the metric definitions, the
 run record, the metric record, the search result, the experiment file and the evaluation, in YAML (Lorenzo,
 21 Dec 2026); \path{phase_1/pipeline/examples/} gives examples. The flow fixes the keys of the experiment
-entry. The owner of the report chooses the format of the report file and of the final report.
+entry. The owner of the report chooses the format of the final report, and the keys of the report file except
+\texttt{experiments}, which the package reads.
 
 \subsection{Run file}
 
@@ -842,12 +848,13 @@ results folder, of the three input copies), \texttt{run\_settings}, \texttt{epsi
 
 \subsection{Report file}
 
-One per report. The keys are chosen by the owner of the report builder. The package only passes the path of the
-file and the results folder (\texttt{zrt.report.ReportBuilder}).
+One per report, in YAML. The package reads only the key \texttt{experiments}, a non-empty list of experiment
+identifiers; the owner of the report builder chooses the other keys. The package passes the path of the file and
+the folder of the results folders (\texttt{zrt.report.ReportBuilder}).
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{report identifier}{the name of the report}{unique}
-\typerow{experiments}{the experiments whose results the report presents}{each with status done}
+\typerow{experiments}{the identifiers of the experiments whose results the report presents (key \texttt{experiments})}{each with status done; its results folder has its name, beside those of the other experiments}
 \typerow{template}{the structure and the text of the report, written by the team in the language of the report, with the places of the tables and figures}{the content decided in the Jira task \emph{Report: audience and format}}
 \tabend
 
@@ -1462,6 +1469,7 @@ chooses the implementation and records it here.
 \quadrow{22 Dec 2026}{An exact resume (sections \emph{Search driver} and \emph{Experiment register}): every random choice of the search is seeded from its seed, the number of evaluations and the step; \path{pending.yaml} records each run of a batch as it ends, and a resume first finishes the interrupted batch; the checkpoint files are written atomically. The first design runs once. The game host has the options \texttt{-{}-fail-fraction} and \texttt{-{}-stop-after}, and one job folder per experiment (section \emph{Test game}); 373 tests}{\path{phase_1/pipeline/}}{\texttt{d87e2c1f6}}
 \quadrow{29 Dec 2026}{The fixes of the review of the package (Jira task \emph{Fixes from Ilia's review of pull request \#1}). Run executor: a failed copy of the outputs fails the job, and the patterns stay inside the output folder. Run file: a variant file named inside a parameter set stops the build. Packaging: \texttt{scipy} and \texttt{pydantic>=2.5} declared. Metric extraction: finite money flows; unique element identifiers in an element difference; the sum of no values is 0; a failing metric is listed as missing; rows without a partition key form one more part; \texttt{time\_bins} only with \texttt{partition\_key:\ time\_bin}. Flow (section \emph{Experiment register}): the outputs cache is tied to its job; the patterns match like a bash glob; fixed knobs need an applier and reach every run; a run without money flows, or with a value that is not finite, fails; the reference job is followed across a stop; the evaluations keep the seed of their profile. Search driver: qLogNEI with one objective; finite evaluations only; tests of the pessimistic rule; 456 tests}{\path{phase_1/pipeline/}}{\texttt{6163d98ed} to \texttt{17a507335}}
 \quadrow{29 Dec 2026}{Runner options and reference runs (Jira task \emph{Reference run: same scenario, runner options from appliers}; section \emph{Run builder}): an applier may pass \texttt{-{}-drt-vehicles}, \texttt{-{}-mode-parameter:<p>} and \texttt{-{}-cost-parameter:<p>}, written to \path{runner_options.yaml}; the pre-flight check stops an experiment whose two scenarios differ; a reference run takes no knob of the municipality, and the builder calls no applier of the robotaxi settings for it; the example experiment uses the supplied config for both scenarios; 483 tests}{\path{phase_1/pipeline/}}{\texttt{d0888710f}}
+\quadrow{29 Dec 2026}{The report command (Jira task \emph{Report command after the experiments}; section \emph{Report builder}): \texttt{zrt report} builds the report once every experiment of the report file is done; \texttt{zrt experiment} marks its experiment done, then calls the same function, and leaves the report for later when another experiment is not done; the pre-flight check reads the report file; 504 tests}{\path{phase_1/pipeline/}}{\texttt{5222904e7}}
 \tabend
 
 \section{Experiments}
