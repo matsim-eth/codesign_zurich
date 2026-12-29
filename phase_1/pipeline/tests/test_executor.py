@@ -4,6 +4,7 @@ from __future__ import annotations
 import posixpath
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 import yaml
@@ -158,10 +159,10 @@ def test_script_line_by_line():
         "  --config:global.randomSeed 1 \\",
         "  --config:eqasim:networkCalibration.calibrate agent,subpopulations \\",
         "  --config:some.text 'it'\"'\"'s a value'",
-        f'cd "$OUT" && for f in modestats.csv; do [ -e "$f" ] && cp -a --parents "$f" "{root}/outputs/"; '
-        "done || true",
-        f'cd "$OUT" && for f in ITERS/it.2/*.csv; do [ -e "$f" ] && cp -a --parents "$f" "{root}/outputs/"; '
-        "done || true",
+        f'cd "$OUT" && for f in modestats.csv; do if [ -e "$f" ]; then mkdir -p "{root}/outputs/""$(dirname "$f")"; '
+        f'cp -a "$f" "{root}/outputs/""$f"; fi; done',
+        f'cd "$OUT" && for f in ITERS/it.2/*.csv; do if [ -e "$f" ]; then mkdir -p "{root}/outputs/""$(dirname "$f")"; '
+        f'cp -a "$f" "{root}/outputs/""$f"; fi; done',
     ]
 
 
@@ -209,11 +210,13 @@ def test_script_variant_config_path():
     assert f'--config-path "{SCENARIO_DIR}/robotaxi_example/zurich_drt_config.xml"' in text
 
 
-@pytest.mark.parametrize("pattern", ["a b.csv", "x;rm -rf y", "$(id)", "../up/*.csv", "a/../b", "q'x", "a`b`"])
+@pytest.mark.parametrize("pattern", ["a b.csv", "x;rm -rf y", "$(id)", "../up/*.csv", "a/../b", "q'x", "a`b`",
+                                     "/etc/passwd", "/*.csv", "..", "a/..", ""])
 def test_script_rejects_bad_patterns(pattern):
     run = make_run(outputs_to_keep=[pattern])
-    with pytest.raises(ValueError, match="outputs_to_keep"):
+    with pytest.raises(ValueError, match="outputs_to_keep") as err:
         render_job_script(folder_of(run), run, [], make_settings(), SCENARIO_DIR)
+    assert f"'{pattern}'" in str(err.value)
 
 
 def test_script_rejects_bad_override_key_and_account():
@@ -424,29 +427,75 @@ def _bash():
     return exe
 
 
-def test_rendered_copy_loop_keeps_nested_folders(tmp_path):
-    """Run the rendered loops with bash: ITERS/it.2/x.csv lands in outputs/ITERS/it.2/x.csv."""
+def _run_copy_lines(tmp_path, patterns):
+    """Run the rendered copy lines with bash on the job output folder `out`, into `run/outputs`."""
+    import shutil
     import subprocess
+    if shutil.which("bash") is None and not Path(_bash()).exists():
+        pytest.skip("no bash")
     root = (tmp_path / "run").as_posix()
-    out = tmp_path / "out"
-    (out / "ITERS" / "it.2").mkdir(parents=True)
-    (out / "ITERS" / "it.3").mkdir(parents=True)
-    (out / "modestats.csv").write_text("m")
-    (out / "ITERS" / "it.2" / "x.csv").write_text("2")
-    (out / "ITERS" / "it.3" / "x.csv").write_text("3")
-    (tmp_path / "run" / "outputs").mkdir(parents=True)
-    run = make_run(outputs_to_keep=["modestats.csv", "ITERS/it.*/x.csv", "absent/*.csv"])
+    (tmp_path / "run" / "outputs").mkdir(parents=True, exist_ok=True)
+    run = make_run(outputs_to_keep=patterns)
     folder = RunFolder(root=root, experiment="e1", run_id="e1-r0001")
     text = render_job_script(folder, run, [], make_settings(), SCENARIO_DIR)
-    loops = [ln for ln in text.splitlines() if "cp -a --parents" in ln]
-    assert len(loops) == 3
-    script = "set -euo pipefail\nOUT='" + out.as_posix() + "'\n" + "\n".join(loops) + "\necho done\n"
-    done = subprocess.run([_bash(), "-c", script], capture_output=True, text=True)
+    loops = [ln for ln in text.splitlines() if "cp -a" in ln]
+    assert len(loops) == len(patterns)
+    out = (tmp_path / "out").as_posix()
+    script = "set -euo pipefail\nOUT='" + out + "'\n" + "\n".join(loops) + "\necho done\n"
+    return subprocess.run([_bash(), "-c", script], capture_output=True, text=True)
+
+
+def _outputs(tmp_path, files):
+    for rel, content in files.items():
+        path = tmp_path / "out" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+
+def test_rendered_copy_loop_keeps_nested_folders(tmp_path):
+    """Run the rendered loops with bash: ITERS/it.2/x.csv lands in outputs/ITERS/it.2/x.csv."""
+    _outputs(tmp_path, {"modestats.csv": "m", "ITERS/it.2/x.csv": "2", "ITERS/it.3/x.csv": "3"})
+    done = _run_copy_lines(tmp_path, ["modestats.csv", "ITERS/it.*/x.csv", "absent/*.csv"])
     assert done.returncode == 0 and done.stdout.strip() == "done", done.stderr
     kept = tmp_path / "run" / "outputs"
     assert (kept / "modestats.csv").read_text() == "m"
     assert (kept / "ITERS" / "it.2" / "x.csv").read_text() == "2"
     assert (kept / "ITERS" / "it.3" / "x.csv").read_text() == "3"
+    assert not (kept / "absent").exists()
+
+
+def test_rendered_copy_loop_uses_no_option_of_gnu_cp_only():
+    """The cp of macOS has no --parents."""
+    run = make_run()
+    assert "--parents" not in render_job_script(folder_of(run), run, [], make_settings(), SCENARIO_DIR)
+
+
+def test_rendered_copy_loop_accepts_a_pattern_without_match(tmp_path):
+    (tmp_path / "out").mkdir()
+    done = _run_copy_lines(tmp_path, ["absent.csv", "absent/*.csv"])
+    assert done.returncode == 0 and done.stdout.strip() == "done", done.stderr
+
+
+@pytest.mark.parametrize("files, patterns, blocker", [
+    # a file where the folder of the first match must be created; the second match copies fine
+    ({"a/x.csv": "1", "b/x.csv": "2"}, ["*/x.csv"], "a"),
+    # a folder that cannot be created, for the last pattern of the script
+    ({"m.csv": "m", "ITERS/it.2/x.csv": "2"}, ["m.csv", "ITERS/it.2/x.csv"], "ITERS"),
+])
+def test_rendered_copy_loop_fails_when_a_copy_fails(tmp_path, files, patterns, blocker):
+    _outputs(tmp_path, files)
+    (tmp_path / "run" / "outputs").mkdir(parents=True)
+    (tmp_path / "run" / "outputs" / blocker).write_text("in the way")
+    done = _run_copy_lines(tmp_path, patterns)
+    assert done.returncode != 0 and "done" not in done.stdout, done.stderr
+
+
+def test_rendered_copy_loop_fails_when_cp_fails(tmp_path):
+    """A folder of the same name as the kept file, with a folder inside in the way: cp cannot write."""
+    _outputs(tmp_path, {"m.csv": "m", "n.csv": "n"})
+    (tmp_path / "run" / "outputs" / "m.csv" / "m.csv").mkdir(parents=True)
+    done = _run_copy_lines(tmp_path, ["*.csv"])
+    assert done.returncode != 0 and "done" not in done.stdout, done.stderr
 
 
 def test_output_folder_is_new_for_each_job():
