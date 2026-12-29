@@ -13,7 +13,7 @@ from zrt.data import (Experiment, KnobDomains, MetricDefinitions, MetricRecord, 
                       SearchResult, Strategy, dump_yaml, from_yaml_text, load_yaml)
 from zrt.executor import Orchestrator, RunExecutor
 from zrt.flow import EvaluationFile, ExperimentFlow
-from zrt.hosts import CommandResult
+from zrt.hosts import CommandResult, LocalHost
 from zrt.metrics import MetricExtractor, RunOutputs
 
 from fakes import FakeHost, fake_settings
@@ -417,6 +417,28 @@ def test_preflight_names_the_uncovered_output(tmp_path):
     assert len(problems) == 2 and all("money.csv" in p for p in problems)      # revenue and cost providers
     covered = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, "outputs_to_keep": ["*.csv"]}})
     assert covered.preflight() == []                           # fnmatch patterns count
+
+
+def _flow_job_on_euler(tmp_path, cpus: int, **resources) -> ExperimentFlow:
+    host, _ = make_host(tmp_path)
+    settings = {**SETTINGS, "resources": {**SETTINGS["resources"], "cpus": cpus, **resources}}
+    flow = make_flow(tmp_path, host, {"run_settings": settings})
+    flow.host = LocalHost()                                    # the flow runs on Euler
+    return flow
+
+
+def test_preflight_stops_48_cores_of_a_flow_job_on_the_public_share(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLURM_JOB_ID", "123")
+    problems = _flow_job_on_euler(tmp_path, 48).preflight()
+    assert len(problems) == 1 and "ask for at most 47" in problems[0] and "48 cores" in problems[0]
+
+
+def test_preflight_accepts_47_cores_or_no_flow_job_or_another_share(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLURM_JOB_ID", "123")
+    assert _flow_job_on_euler(tmp_path, 47).preflight() == []
+    assert _flow_job_on_euler(tmp_path, 48, share="other").preflight() == []
+    monkeypatch.delenv("SLURM_JOB_ID")
+    assert _flow_job_on_euler(tmp_path, 48).preflight() == []
 
 
 def test_example_experiment_fails_the_preflight_only_for_missing_appliers(tmp_path):

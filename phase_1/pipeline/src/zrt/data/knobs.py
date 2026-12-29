@@ -25,7 +25,7 @@ KNOBS: dict[str, KnobInfo] = {
     "start_points": KnobInfo("operator", "", "placement"),
     "vehicle_type": KnobInfo("operator", "", "categorical"),
     "fare": KnobInfo("operator", "f", "real", has_form=True),
-    "utility_weights": KnobInfo("people", "omega", "real"),
+    "utility_weights": KnobInfo("people", "", "real"),
     "added_demand": KnobInfo("people", "", "categorical"),
 }
 

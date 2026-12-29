@@ -5,7 +5,7 @@
 
 euler_user:          # your ETH user name
 ssh_auth_sock:       # the socket of your SSH agent, for example ~/.ssh/euler-agent.sock
-euler_share:         # the share that your jobs use, for example public
+euler_share:         # the share that your jobs use (default public)
 runs_root:           # on Euler: the root folder of your runs
 scenario_dir:        # on Euler: the folder scenario of your clone of the model store
 results_store_dir:   # on the computer that runs the experiment: your clone of the results store

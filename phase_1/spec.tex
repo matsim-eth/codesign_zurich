@@ -43,7 +43,7 @@
 \fancyhf{}
 \setlength{\headheight}{14pt}
 \rhead{\textit{Phase 1: software specification}}
-\lhead{\textit{v0.1 \textperiodcentered{} \today}}
+\lhead{\textit{\today}}
 \cfoot{\thepage}
 
 \begin{document}
@@ -56,20 +56,21 @@
   \vspace{0.5cm}
   {\Large Software Design Document\par}
   \vspace{1cm}
-  {\large Version 0.1 \textperiodcentered{} \today\par}
+  {\large \today\par}
 \end{titlepage}
 
 \tableofcontents
 
-Status (12 Dec 2026): version 0.1 sets the vision, the components, the interfaces and the roles of the study.
-It also records the choices made so far: the code base, the reference configuration, the search method, and the
-robotaxi's behaviour and costs. The sections on the code base and on the data available for the metrics hold
+Status (21 Dec 2026): the specification sets the vision, the components, the interfaces and the roles of
+the study. It records the choices made: the code base, the reference configuration, the search method, the
+robotaxi's behaviour and costs, the use of Euler, and the implementation of the package \texttt{zrt}. The
+sections on the code base and on the data available for the metrics hold
 facts read in the repository. The section on Euler holds facts read in ETH's documentation on 10 Dec 2026.
 The changelog and the experiment register grow while we work.
 
 \section{Vision and principles}
 
-The study evaluates joint strategies of the municipality and of the robotaxi operator by simulation, and
+The study evaluates joint strategies of the municipality and of the robotaxi operator, called profiles, by simulation, and
 searches for the Pareto front of policies under the pessimistic $\varepsilon$-rule (\texttt{scoping.tex},
 \emph{Target}). After the
 study is run and the metrics are computed, a script delivers the final report, to submit to authorities and
@@ -78,22 +79,24 @@ exchange, so that collaborators can build different components at the same time.
 
 \begin{itemize}
   \item \textbf{One run file per run.} All parameters of a run (strategy, scenario, settings) are read from
-  one file in YAML (Lorenzo, 10 Dec 2026). Nothing is set by hand or written into the code.
+  one file in YAML, a text format for structured data (Lorenzo, 10 Dec 2026). Nothing is set by hand or written into the code.
   \item \textbf{Knobs are inputs.} Every knob reaches the simulation as an input of the run. No knob needs a
   change of code between runs.
   \item \textbf{Metrics after the run.} The metrics are computed from the stored outputs of a run and from the
   file of metric definitions (\texttt{scoping.tex}, \emph{Metrics}). A new definition needs no new run when
   the outputs it needs were kept.
-  \item \textbf{Reproducible runs.} The run file and the code version determine a run; its run record keeps
-  both.
+  \item \textbf{Reproducible runs.} The run file, the code version and the model version determine a run. The
+  run folder keeps the run file; the run record keeps the two versions.
   \item \textbf{Interfaces only.} The components exchange only the data objects of section \emph{Data
   objects}. Each component can be built and tested alone, on stored or mock data.
-  \item \textbf{Black-box search.} The search driver sees a run as a black box: a run file goes in, a metric
-  record comes out, with simulation noise.
+  \item \textbf{Black-box search.} The search driver sees a run as a black box. It gives the experiment flow a
+  profile: the strategies of both players. It receives the evaluation of the run: the objectives, the
+  constraint values and the profit, with simulation noise.
   \item \textbf{Person-agnostic setup.} Nothing in the repository depends on one person's account. Personal
-  settings and credentials stay out of git (section \emph{Using Euler}).
-  \item \textbf{Open choices.} Apart from the YAML run file, the file formats, languages, libraries and tools
-  are chosen by the person in charge of each component and recorded here (agreed 10 Dec 2026).
+  settings and credentials are never committed to git (section \emph{Using Euler}).
+  \item \textbf{Open choices.} The code outside the simulation is in Python, and the data files are in YAML
+  (section \emph{Architecture}; Lorenzo, 21 Dec 2026). Within these limits, the person in charge of each
+  component chooses its libraries and tools and records them here (agreed 10 Dec 2026).
 \end{itemize}
 
 \section{Architecture}
@@ -103,7 +106,8 @@ exchange, so that collaborators can build different components at the same time.
 \quadrow{Run builder}{Assemble all inputs of one run}{run file $\to$ run folder}{Euler pipeline}
 \quadrow{Run executor}{Run the simulation on Euler}{run folder $\to$ outputs and run record}{Euler pipeline}
 \quadrow{Metric extraction}{Compute the metrics and the money flows}{outputs of the run and of its reference run, metric definitions $\to$ metric record}{Code changes}
-\quadrow{Search driver}{Choose the runs; estimate the front of the equilibria}{knob domains, metric definitions, metric records $\to$ run files, search result}{Search method}
+\quadrow{Search driver}{Choose the profiles to run; estimate $P_\varepsilon$, the front of policies}{knob domains, search settings, evaluations $\to$ profiles, search result}{Search method}
+\quadrow{Experiment flow}{Run one experiment: its reference run, then the profiles of a pilot or the batches of the search; write the results folder}{experiment file, knob domains, metric definitions $\to$ run files, results folder}{Euler pipeline}
 \quadrow{Experiment register}{Record each experiment}{experiment entry $\to$ section \emph{Experiments}}{Pilot experiments}
 \quadrow{Report builder}{Turn the results of the study into the final report}{report file, experiment entries with their results $\to$ final report}{Search campaign and analysis}
 \quadrow{Results viewer}{Show the results of the study in a graphical interface}{metric records, experiment entries with their results $\to$ views}{Search campaign and analysis}
@@ -112,58 +116,97 @@ exchange, so that collaborators can build different components at the same time.
 \begin{figure}[ht]
 \centering
 \begin{tikzpicture}[
-  comp/.style={rectangle, rounded corners, draw=gray!70, fill=blue!8, minimum width=3.4cm,
+  comp/.style={rectangle, rounded corners=3pt, draw=gray!70, fill=blue!8, text width=2.7cm,
                minimum height=1.0cm, align=center, font=\small},
-  file/.style={rectangle, draw=gray!70, fill=white, minimum width=2.8cm, minimum height=0.8cm,
+  file/.style={rectangle, draw=gray!70, fill=white, text width=2.3cm, minimum height=0.7cm,
                align=center, font=\small},
   data/.style={-{Stealth[length=2.2mm]}, line width=0.6pt, draw=black!70},
-  prov/.style={-{Stealth[length=2.2mm]}, line width=0.6pt, draw=black!70, dashed},
-  lab/.style={font=\footnotesize, align=center}
+  code/.style={-{Stealth[length=2.2mm]}, line width=0.6pt, draw=black!70, dashed},
+  bus/.style={line width=0.6pt, draw=black!70},
+  key/.style={font=\footnotesize, anchor=west}
 ]
-  \node[comp] (mx) at (7,5.2) {Model extensions};
-  \node[comp] (rb) at (0,2.6) {Run builder};
-  \node[comp] (re) at (7,2.6) {Run executor\\(Euler)};
-  \node[comp] (sd) at (0,0) {Search driver};
-  \node[comp] (me) at (7,0) {Metric extraction};
-  \node[file] (kd) at (0,-2.4) {knob domains};
-  \node[comp] (er) at (3.5,-2.4) {Experiment register};
-  \node[file] (md) at (7,-2.4) {metric definitions};
-  \node[comp] (rp) at (3.5,-4.6) {Report builder};
-  \node[file] (rf) at (0,-6.6) {report file};
-  \node[file] (fr) at (7,-6.6) {final report};
-  \draw[data] (sd) -- node[lab, left] {run file\\(YAML)} (rb);
-  \draw[data] (rb) -- node[lab, above] {run folder} (re);
-  \draw[data] (re) -- node[lab, right] {outputs,\\run record} (me);
-  \draw[data] (me) -- node[lab, below] {metric record} (sd);
-  \draw[data] (kd) -- (sd);
-  \draw[data] (md) -- (me);
-  \draw[prov] (mx) -- node[lab, right] {code version} (re);
-  \draw[prov] (sd.south east) -- node[lab, right, pos=0.4] {search\\result} (er.north west);
-  \draw[data] (er) -- node[lab, left] {experiment entries\\with their results} (rp);
-  \draw[data] (rf) |- (rp);
-  \draw[data] (rp) -| (fr);
-  \node[comp] (rv) at (10.9,-1.2) {Results viewer};
-  \draw[data] (me.east) -| node[lab, right, pos=0.75] {metric\\records} (rv.north);
-  \draw[data] (er.south east) |- ++(2.2,-0.9) -| node[lab, right, pos=0.75] {experiment\\entries} (rv.south);
+  % the search driver and its exchange with the experiment flow
+  \node[comp, text width=3.0cm] (sd) at (4.3,0.3) {Search driver};
+  \node[file, text width=2.4cm] (pf) at (3.0,-1.5) {profiles,\\ search result};
+  \node[file, text width=1.7cm] (ev) at (5.6,-1.5) {evaluations};
+  \node[comp, text width=3.0cm] (fl) at (4.3,-3.2) {Experiment flow};
+  \node[file, text width=2.9cm] (in) at (0,-3.2) {experiment file,\\ knob domains,\\ metric definitions};
+  % the runs
+  \node[file] (rf) at (8.4,-3.2) {run file};
+  \node[comp] (rb) at (12.3,-3.2) {Run builder};
+  \node[file] (rd) at (12.3,-4.8) {run folder};
+  \node[comp] (re) at (12.3,-6.4) {Run executor\\ (Euler)};
+  \node[file] (ou) at (8.4,-6.4) {outputs,\\ run record};
+  \node[comp] (me) at (4.3,-6.4) {Metric extraction};
+  \node[file] (mr) at (4.3,-4.8) {metric record};
+  \node[comp] (mx) at (12.3,-8.2) {Model extensions};
+  % the results
+  \node[file] (rs) at (1.0,-5.0) {results folder};
+  \node[comp] (rp) at (-0.2,-8.9) {Report builder};
+  \node[comp] (er) at (3.3,-8.9) {Experiment register};
+  \node[comp] (rv) at (7.0,-8.9) {Results viewer};
+  \node[file, text width=1.4cm] (rr) at (-1.1,-10.6) {report file};
+  \node[file, text width=1.4cm] (fr) at (0.9,-10.6) {final report};
+  \node[file] (ex) at (3.3,-10.6) {section \emph{Experiments}};
+  % arrows of the search
+  \draw[data] (sd.south -| pf) -- (pf.north);
+  \draw[data] (pf.south) -- (pf.south |- fl.north);
+  \draw[data] (fl.north -| ev) -- (ev.south);
+  \draw[data] (ev.north) -- (ev.north |- sd.south);
+  \draw[data] ([yshift=2.5mm]in.east) -- ([yshift=2.5mm]fl.west);
+  % arrows of the runs
+  \draw[data] (fl.east) -- (rf.west);
+  \draw[data] (rf.east) -- (rb.west);
+  \draw[data] (rb.south) -- (rd.north);
+  \draw[data] (rd.south) -- (re.north);
+  \draw[data] (re.west) -- (ou.east);
+  \draw[data] (ou.west) -- (me.east);
+  \draw[data] (me.north) -- (mr.south);
+  \draw[data] (mr.north) -- (fl.south);
+  \draw[code] (mx.north) -- (re.south);
+  % arrows of the results
+  \draw[data] ([yshift=-2.5mm]fl.west) -| ([xshift=1.0cm]rs.north);
+  \draw[bus] (rs.south) -- (rs.south |- 0,-7.6);
+  \draw[bus] (rp.north |- 0,-7.6) -- (rv.north |- 0,-7.6);
+  \fill[black!70] (rs.south |- 0,-7.6) circle (1.3pt);
+  \fill[black!70] (er.north |- 0,-7.6) circle (1.3pt);
+  \draw[data] (rp.north |- 0,-7.6) -- (rp.north);
+  \draw[data] (er.north |- 0,-7.6) -- (er.north);
+  \draw[data] (rv.north |- 0,-7.6) -- (rv.north);
+  \draw[data] (rr.north) -- (rr.north |- rp.south);
+  \draw[data] (rp.south -| fr) -- (fr.north);
+  \draw[data] (er.south) -- (ex.north);
+  % legend
+  \node[comp, text width=0.5cm, minimum height=0.45cm] (k1) at (6.1,-10.15) {};
+  \node[key] at (6.6,-10.15) {component};
+  \node[file, text width=0.5cm, minimum height=0.45cm] (k2) at (9.0,-10.15) {};
+  \node[key] at (9.5,-10.15) {file or data object};
+  \draw[data] (5.7,-10.9) -- (6.5,-10.9);
+  \node[key] at (6.6,-10.9) {data, from writer to reader};
+  \draw[code] (10.9,-10.9) -- (11.7,-10.9);
+  \node[key] at (11.8,-10.9) {code: the jar};
 \end{tikzpicture}
-\caption{The components of the study (rounded boxes), the files that people write or receive (square boxes)
-and the data objects that the components exchange (labels). Solid arrows carry data; dashed arrows carry the
-code version and the result that the register records.}
+\caption{The components of the study and the files and data objects that they exchange.}
 \label{fig:architecture}
 \end{figure}
 
 \begin{itemize}
   \item \textbf{Language} (Lorenzo, 21 Dec 2026): the code outside the simulation is written in Python, 3.10 or
-  later: the run builder, the run executor, the metric extraction, the search driver and the flow that connects
-  them. A part moves to Rust only where a measurement shows a bottleneck (Jira task \emph{Bottlenecks of our
+  later: the run builder, the run executor, the metric extraction, the search driver and the experiment flow
+  (\texttt{zrt.flow}) that connects them. A part moves to Rust only where a measurement shows a bottleneck (Jira task \emph{Bottlenecks of our
   code}).
   \item \textbf{Package}: \path{phase_1/pipeline}, the Python package \texttt{zrt}. Its README gives the set-up,
   the commands, and how an owner adds a part.
-  \item \textbf{Parts of the owners} (Lorenzo, 21 Dec 2026): the core of the package holds no knob, no metric and
-  no money flow of an owner. Each owner provides objects through an interface, and the YAML files name them by
-  their import path: an \emph{applier} turns a knob value into config overrides and files; a \emph{quantity
-  provider} gives the elements of a metric; a \emph{money-flow provider} gives one flow; a \emph{report builder}
-  writes the report.
+  \item \textbf{Parts of the owners} (Lorenzo, 21 Dec 2026):
+  \begin{itemize}
+    \item The core of the package holds no knob, no metric and no money flow of an owner.
+    \item Each owner provides objects through an interface.
+    \item The metric definitions name the providers by their import path; the command line names the appliers
+    (\texttt{-{}-applier}) and the report builder (\texttt{-{}-report-builder}).
+    \item An \emph{applier} turns a knob value into config overrides and files; a \emph{quantity provider} gives
+    the elements of a metric; a \emph{money-flow provider} gives one flow; a \emph{report builder} writes the
+    report.
+  \end{itemize}
   \item \textbf{Diagrams} (Lorenzo, 21 Dec 2026): \path{phase_1/architecture.puml} shows the components as
   abstract boxes, with their interfaces and owners, in four views; \path{phase_1/classes_pipeline.puml} and
   \path{phase_1/classes_search_metrics.puml} show the classes of the package and the functions they expose, in
@@ -179,15 +222,15 @@ Each part of the study has one person in charge (Lorenzo, 12 Dec 2026). The UML 
 and their owners.
 
 \tabstart{L{2.0cm}L{12.7cm}}{Person & In charge of}
-{\raggedright Lorenzo\par} & {\raggedright The whole pipeline: run builder, run executor, Euler, orchestration, storage, the code base and its merges. The structure of the inputs (run file, scenario, knob domains, metric definitions) and of the outputs (run record, metric record, search result). The search: its driver, method, budget and computation time, with the threshold of the time. The experiment register and the pilots. The results viewer. The tool of the metric extraction, in which each metric owner writes the metrics of their group.\par} \\
+{\raggedright Lorenzo\par} & {\raggedright The whole pipeline: run builder, run executor, Euler, orchestration, storage, the code base and its merges. The structure of the inputs (run file, scenario, knob domains, metric definitions) and of the outputs (run record, metric record, search result). The search: its driver, method, budget and computation time, with the time limit beyond which the fallbacks apply (section \emph{Search driver}). The experiment register and the pilots. The results viewer. The tool of the metric extraction, in which each metric owner writes the metrics of their group.\par} \\
 {\raggedright Ilia\par} & {\raggedright The report: its audience, format and builder. The social metrics (\texttt{scoping.tex}, \emph{Welfare of people}). The levers of the municipality: tax, subsidy, incentives and service area; the streets of the service area are chosen together with Lorenzo.\par} \\
-{\raggedright Stef\par} & {\raggedright The realism of the study: the scaling of the demand and the added demand; the comparison with cities where robotaxis run, such as San Francisco and Munich. The service type: door-to-door or door-to-station. The robotaxi mode choice by social group, age and location, with what people predict about the robotaxi and the handling of requests that the fleet cannot serve. The metrics of congestion, emissions and public transport, with their data, the emissions of each vehicle type included.\par} \\
-{\raggedright Kimia\par} & {\raggedright The service of the robotaxi company: the vehicle types and their catalogue of capacities and costs; the business model, with the fare model and the operating cost; the depot strategy (one depot or the garages of citizens); rebalancing.\par} \\
+{\raggedright Stef\par} & {\raggedright The realism of the study: the scaling of the demand and the added demand; the comparison with cities where robotaxis run, such as San Francisco and Munich. The service type: door-to-door or door-to-station. The robotaxi mode choice by social group, age and location, with what people predict about the robotaxi and the handling of requests that the fleet cannot serve. The metrics of congestion, emissions and public transport (PT), with their data, the emissions of each vehicle type included.\par} \\
+{\raggedright Kimia\par} & {\raggedright The service of the operator: the vehicle types and their catalogue of capacities and costs; the business model, with the fare model and the operating cost; the depot strategy (one depot or the garages of citizens); rebalancing.\par} \\
 {\raggedright Saverio\par} & {\raggedright No role for now.\par} \\
 \tabend
 
 \begin{itemize}
-  \item \textbf{Last word on the pipeline}: when people disagree at an interface, Lorenzo decides how the pipeline
+  \item \textbf{Decisions on the pipeline}: when people disagree at an interface, Lorenzo decides how the pipeline
   and the repository are implemented (Lorenzo, 12 Dec 2026).
   \item \textbf{Exchange of duties}: two people may exchange duties by agreement, with a request and an
   acceptance (Lorenzo, 12 Dec 2026).
@@ -206,7 +249,7 @@ test the interfaces only; how a component meets them is the choice of its owner.
   column \emph{Acts on}, with its value read from the run folder.
   \item \textbf{Inputs}: the knob values in the run folder.
   \item \textbf{Outputs}: the behaviour of the simulation: fleet, prices seen by people, service area,
-  people's parameters. For each robotaxi trip, the fare charged; for each robotaxi or PT trip, the incentive
+  people's parameters. For each robotaxi ride, the fare charged; for each robotaxi or PT trip, the incentive
   paid.
   \item \textbf{Depends on}: the code base (Jira task \emph{Code base}).
   \item \textbf{Build order}: 1.
@@ -234,19 +277,31 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: Model extensions, which fix the inputs that each knob needs.
   \item \textbf{Build order}: 2.
   \item \textbf{Jira}: epic \emph{Euler pipeline}, task \emph{Run builder}.
-  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.builder.RunBuilder}. It checks the run file
-  against the knob domains (for a reference run, only the knobs of the municipality and of the people) and the
-  model tag of the scenario copy. It then writes the run folder: the run file, the config overrides
-  (\path{overrides.yaml}, one \texttt{--config:<key> <value>} each), the files that the knobs need, and
-  \path{build_info.yaml}. The supplied config stays untouched: the run reads it with the overrides. The settings
-  become overrides directly (iterations, seed, threads, network calibration); each knob needs the applier of its
-  owner, or the build stops and names the knob.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.builder.RunBuilder}.
+  \begin{itemize}
+    \item It checks the run file against the knob domains (for a reference run, only the knobs of the
+    municipality and of the people) and the model tag of the scenario copy.
+    \item It then writes the run folder: the run file, the config overrides (\path{overrides.yaml}, one
+    \texttt{--config:<key> <value>} each), the files that the knobs need, and \path{build_info.yaml}.
+    \item The supplied config stays untouched: the run reads it with the overrides.
+    \item The settings become overrides directly (iterations, seed, threads, network calibration); each knob
+    needs the applier of its owner, or the build stops and names the knob.
+    \item Owners add checks across knobs with \texttt{ApplierRegistry.add\_check}.
+  \end{itemize}
+  \item \textbf{Reference run and runner options} (Lorenzo, 21 Dec 2026): a reference run has the scenario of the
+  runs of its experiment, with no robotaxi and no knob of the municipality or of the operator. An applier may
+  also add options of the runner (\texttt{-{}-drt-vehicles}, \texttt{-{}-mode-parameter:<name>},
+  \texttt{-{}-cost-parameter:<name>}), so that the robotaxi and its utility weights reach the run. The experiment
+  flow checks that the two scenarios of an experiment are equal. The code follows (Jira task \emph{Reference run:
+  same scenario, runner options from appliers}).
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
-  \item Given a run file with a value outside its knob domain, or an operator value that the municipality's
-  policy does not allow, when the builder runs, then it stops and names the knob.
-  \item Given a valid run file, then the run folder holds everything the run needs.
+  \item Given a run file with a value outside its knob domain, or a value that a check registered by an owner
+  rejects (for example an operator value that the service area does not allow), when the builder runs, then it
+  stops and names the knob.
+  \item Given a valid run file, then the run folder holds everything the run needs, with the scenario copy and
+  the jar.
 \end{itemize}
 
 \subsection{Run executor}
@@ -259,23 +314,31 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: Run builder.
   \item \textbf{Build order}: 3.
   \item \textbf{Jira}: epic \emph{Euler pipeline}, task \emph{Run executor}.
-  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.executor.RunExecutor}. It writes the Slurm job
-  script of the run folder, with the Java modules of subsection \emph{Euler facts} and the overrides. Before
-  \texttt{sbatch}, it checks that the jar was built from the run's code version and that the scenario copy is at
-  the run's model tag. It follows the job with \texttt{sacct} and writes the run record, with the start and the
-  end of the job in UTC. MATSim writes on
-  Scratch, in a new folder for each job; the job copies the outputs to keep into the run folder.
-  \texttt{zrt.executor.Orchestrator} runs many run folders with at most a given number of jobs at a time. Both
-  call \texttt{sbatch} and \texttt{sacct} directly: the task is too simple for a library. They run on a work
-  computer, through the person's SSH agent, or on Euler itself.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.executor.RunExecutor}.
+  \begin{itemize}
+    \item It writes the job script of the run folder for Slurm, the job scheduler of Euler.
+    \item The script loads the Java modules of subsection \emph{Euler facts} and passes the overrides.
+    \item Before it submits the job with \texttt{sbatch}, it checks that the clone that holds the jar is at the
+    run's code version (its git head; the jar itself is not checked) and that the scenario copy is at the run's
+    model tag.
+    \item It follows the job with \texttt{sacct} and writes the run record, with the start and the end of the job
+    in UTC.
+    \item MATSim, the transport simulation, writes on Scratch, the temporary storage of Euler (subsection
+    \emph{Storage on Euler}), in a new folder for each job; the job copies the outputs to keep into the run
+    folder.
+    \item \texttt{zrt.executor.Orchestrator} runs many run folders with at most a given number of jobs at a time.
+    \item Both call \texttt{sbatch} and \texttt{sacct} directly: the task is too simple for a library.
+    \item They run on a work computer, through the person's SSH agent, the program that holds the person's
+    unlocked key, or on Euler itself.
+  \end{itemize}
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
   \item Every run ends with a run record whose status is completed, failed or cancelled.
   \item A run started by any collaborator from the same run folder and code version uses the same inputs and
   the same random seed.
-  \item Run records hold locations relative to the root folder of the personal settings, never personal
-  paths.
+  \item Run records hold locations relative to the root folder of the runs (key \texttt{runs\_root} of the
+  personal settings), never personal paths.
 \end{itemize}
 
 \subsection{Metric extraction}
@@ -285,8 +348,7 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Inputs}: the kept outputs of the run and of its reference run; the metric definitions; the
   run file, for the knob values that the money flows use.
   \item \textbf{Outputs}: the metric record.
-  \item \textbf{Depends on}: the outputs listed in the run settings. It can start now on the stored baseline
-  output.
+  \item \textbf{Depends on}: the outputs listed in the run settings.
   \item \textbf{Build order}: 4.
   \item \textbf{Jira}: epic \emph{Code changes}.
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.metrics}. Its core applies the scheme of
@@ -294,7 +356,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
   quantity provider returns, asks the money-flow providers for $T$, $S$, $I$, $R$ and $C$, and writes the metric
   record. Each metric owner writes their providers in their own module. The parts may weigh in the outer
   aggregator by their number of elements or by a column; a time bin without elements is not a part. A reference
-  run with another sample size gives no comparison.
+  run with another sample size gives no comparison. A quantity provider returns the values of the simulated run,
+  not divided by $s$; the core divides the values of a metric marked \texttt{extensive} by $s$
+  (\texttt{scoping.tex}, \emph{Scheme}). A provider whose quantity needs the width of its bins, such as
+  volume/capacity, receives the width in its parameters (\texttt{quantity\_params}); the time bins of the
+  definition set only the parts.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -308,30 +374,49 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Responsibility}: choose the runs to evaluate, and estimate $P_\varepsilon$, the Pareto front of
   policies under the pessimistic $\varepsilon$-rule (\texttt{scoping.tex}, \emph{Target}).
   \item \textbf{Method} (Lorenzo, 11 Dec 2026): a nested search with one shared profit model. A space-filling
-  design comes first. Then multi-objective Bayesian optimisation, with the acquisition qLogNEHVI, chooses the
+  design comes first: points spread evenly over the strategies (a scrambled Sobol sequence). Then
+  multi-objective Bayesian optimisation, with the acquisition function qLogNEHVI (the logarithm of the noisy
+  expected hypervolume improvement of a batch of points), chooses the
   policies from the outcomes at the estimated $W_\varepsilon(x_M)$. The operator's $\varepsilon$-best responses
-  come from one Gaussian process of $\Pi$ over $(x_M, x_O)$, shared by all policies. Options and evidence:
+  come from one Gaussian process of $\Pi$ over $(x_M, x_O)$, shared by all policies. A Gaussian process is a
+  statistical model that gives an estimate and its uncertainty. Options and evidence:
   \path{phase_1/literature/search_method_options.md}.
-  \item \textbf{Library} (Lorenzo, 11 Dec 2026): BoTorch, in our own loop; the run builder and the run executor
-  submit the runs.
+  \item \textbf{Library} (Lorenzo, 11 Dec 2026): BoTorch, in our own loop; the experiment flow builds and
+  submits the runs with the run builder and the run executor.
   \item \textbf{Budget} (Lorenzo, 11 Dec 2026): 300 to 600 runs planned; the number is fixed after the noise pilot.
   \item \textbf{Fallbacks} (Lorenzo, 11 Dec 2026): if the expected computation time is too large, the best
-  response becomes the best evaluated operator point, and the method becomes a backup strategy (Jira task
-  \emph{Computation time of the search: estimate, with fallbacks}).
-  \item \textbf{Inputs}: the knob domains; the metric definitions, for the roles; the budget of runs; the
-  value of $\varepsilon$; the metric records.
-  \item \textbf{Outputs}: the run files to evaluate; the search result.
-  \item \textbf{Depends on}: the run file and the metric record only. It can start now with a mock run.
+  response becomes the best evaluated operator point, and the search switches to a simpler method, chosen in the
+  Jira task \emph{Computation time of the search: estimate, with fallbacks}.
+  \item \textbf{Inputs}: the knob domains; the names of the objectives and of the constraints, from the
+  metric definitions; the search settings of the experiment file: $\varepsilon$, the budget of runs, the sizes
+  of the first design and of the batches, and the seed; the evaluations of the runs.
+  \item \textbf{Outputs}: the profiles to evaluate, which the experiment flow turns into run files; the
+  search result.
+  \item \textbf{Depends on}: the simulator of the experiment flow only:
+  \texttt{simulator(list[Profile]) -> list[Evaluation]}.
   \item \textbf{Build order}: 5.
   \item \textbf{Jira}: epic \emph{Search method}, task \emph{Search driver}.
-  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.search}. Each player is an object:
-  \texttt{Operator} and \texttt{Municipality} expose \texttt{improve(profile, direction)}, which returns a better
-  strategy along a direction of the player's own strategy space, or none, as the surrogate models estimate it.
-  The operator estimates $\mathrm{BR}_\varepsilon(x_M)$ from the shared Gaussian process of $\Pi$; the
-  municipality estimates $O_\varepsilon(x_M)$ and whether $x_M \in Q_\varepsilon$. \texttt{SearchDriver} chooses
-  the policies with qLogNEHVI on the componentwise maximum of $O_\varepsilon(x_M)$, under the constraints, and
-  the operator's responses with qLogNEI on $\Pi$ at fixed $x_M$. A search resumes from the evaluations already
-  recorded. It assumes $X_O(x_M) = X_O$.
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.search}.
+  \begin{itemize}
+    \item Each player is an object: \texttt{Operator} and \texttt{Municipality} expose
+    \texttt{improve(profile, direction, t\_max)}, which returns a better strategy along a direction of the
+    player's own strategy space, or none, as the Gaussian processes estimate it.
+    \item The operator estimates $\mathrm{BR}_\varepsilon(x_M)$ from the shared Gaussian process of $\Pi$; the
+    municipality estimates $O_\varepsilon(x_M)$ and whether $x_M \in Q_\varepsilon$.
+    \item \texttt{SearchDriver} chooses the policies with qLogNEHVI on the componentwise maximum of
+    $O_\varepsilon(x_M)$, under the constraints, and the operator's responses with qLogNEI (the logarithm of the
+    noisy expected improvement) on $\Pi$ at fixed $x_M$.
+    \item A search resumes from the evaluations already recorded.
+    \item It assumes $X_O(x_M) = X_O$. This holds when the knob domains fix the start points by a placement rule
+    relative to the service area, for example uniform in $Z$. A free knob of start points is not supported.
+    \item Each free knob becomes coordinates of the unit cube: a real or integer knob one per component, scaled to
+    its bounds (an integer is rounded); a categorical knob one per choice, the largest chosen; the service area
+    one per zone, a zone kept when its coordinate is 0.5 or more.
+    \item The first design is a scrambled Sobol sequence.
+    \item The best responses are the candidate points (a Sobol sample and the evaluated points) whose estimated
+    profit is within $\varepsilon$ of the best.
+    \item If a model cannot be fitted, the batch is space-filling.
+  \end{itemize}
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -349,10 +434,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Depends on}: none.
   \item \textbf{Build order}: 6, from the first experiment.
   \item \textbf{Jira}: epic \emph{Pilot experiments}.
-  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the flow (\texttt{zrt.flow}) writes
+  \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the experiment flow (\texttt{zrt.flow}) writes
   \path{experiment_entry.yaml} in the results folder of each experiment, with its status and its runs; this
   section stays the register. Before the first run, the flow copies the experiment file, the knob domains and
-  the metric definitions into the subfolder \path{inputs/}; a resume stops if one of them has changed.
+  the metric definitions into the subfolder \path{inputs/}; a resume stops if one of them has changed, unless
+  the person asks for the copies to be replaced (\texttt{-{}-overwrite}).
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -373,8 +459,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Build order}: 7.
   \item \textbf{Jira}: epic \emph{Search campaign and analysis}, task \emph{Report builder}. Ilia, in charge of
   the report, decides the recipients, the language and the content (task \emph{Report: audience and format}).
-  \item \textbf{Interface} (Lorenzo, 21 Dec 2026): the flow calls \texttt{build(report\_file, results\_dir)} of an
-  object that implements \texttt{zrt.report.ReportBuilder}, named by its import path.
+  \item \textbf{Interface} (Lorenzo, 21 Dec 2026): \texttt{build(report\_file, results\_dir)} of an object that
+  implements \texttt{zrt.report.ReportBuilder}, named by its import path. Today the experiment flow calls it at
+  the end of one experiment. A report covers several experiments, so a separate command calls it after the
+  experiments of the report are done, with the folder of their results folders (Lorenzo, 21 Dec 2026; Jira task
+  \emph{Report command after the experiments}).
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -410,10 +499,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
 
 \section{Data objects}
 
-The data objects are the interfaces between the components. Each table fixes the content of one object. The
-exact keys and the file format are chosen by the first owner who implements the object and recorded here; the
-run file is YAML. The models of \texttt{zrt.data} fix the keys of every data object (Lorenzo, 21 Dec 2026);
-\path{phase_1/pipeline/examples/} gives examples.
+The data objects are the interfaces between the components. Each table fixes the content of one object.
+The models of \texttt{zrt.data} fix the keys of the run file, the knob domains, the metric definitions, the
+run record, the metric record, the search result, the experiment file and the evaluation, in YAML (Lorenzo,
+21 Dec 2026); \path{phase_1/pipeline/examples/} gives examples. The flow fixes the keys of the experiment
+entry. The owner of the report chooses the format of the report file and of the final report.
 
 \subsection{Run file}
 
@@ -425,7 +515,7 @@ One YAML file per run: the only source of the parameters of the run.
 \typerow{scenario}{the scenario: base inputs and values of the people's knobs $\omega$}{a scenario that exists}
 \typerow{strategy of the municipality}{the values of $\gamma$, $\psi$ and $Z$; the form of the incentives with its values $d$}{each value in its knob domain; a form that the code implements}
 \typerow{strategy of the operator}{the values of $N$, the start points and the vehicle type; the form of the fare with its values $f$}{each value in its knob domain and in $X_O(x_M)$; a form that the code implements}
-\typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has no robotaxi}
+\typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has the scenario of the runs that compare with it, with no robotaxi and no knob of the municipality or of the operator (\texttt{scoping.tex}, \emph{Scheme}; Lorenzo, 21 Dec 2026)}
 \typerow{settings}{sample size $s$, number of iterations, random seed, computing resources, code version, outputs to keep, the robotaxi predictions of the first iteration and the limit on the predicted wait}{the outputs to keep include those that the metric definitions need}
 \tabend
 
@@ -438,11 +528,22 @@ Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{experiment}, \texttt{scen
 \texttt{incentives}, \texttt{service\_area}, \texttt{fleet\_size}, \texttt{start\_points}, \texttt{vehicle\_type},
 \texttt{fare}, \texttt{utility\_weights} and \texttt{added\_demand}.
 
+The keys of \texttt{resources} are \texttt{cpus}, \texttt{mem\_per\_cpu\_mb}, \texttt{java\_heap\_gb},
+\texttt{time} and \texttt{share}. Their defaults are 48, 2560, 100, \texttt{04:00:00} and the share of the personal
+settings.
+
+Constraints (Lorenzo, 21 Dec 2026): the sample size lies in $(0, 1]$; the code version is a git commit (7 to 40
+hexadecimal digits); the Java heap is below the job memory. A flow that runs as a job on the public share stops
+before its reference run if a run asks for more than 47 cores (subsection \emph{What the Euler facts mean for the
+study}).
+
 \subsection{Scenario}
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
-\typerow{identifier}{the name of the scenario}{unique}
-\typerow{base inputs}{config, population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters}{for the reference, the files of \path{data/zurich_scenario/} with the supplied config, calibration off (section \emph{Reference configuration})}
+\typerow{model version}{the git tag of the shared model store}{a tag of the store (section \emph{Using Euler})}
+\typerow{config}{the config file, in the folder \path{scenario/} of the tagged version}{for the reference, the supplied config, calibration off (section \emph{Reference configuration})}
+\typerow{base inputs}{population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters, as the config names them}{the files of the tagged version}
+\typerow{variant}{a folder of \path{variants/} in the store; its files replace the files of the same name}{none, or a folder of the tagged version}
 \typerow{utility weights}{the people's mode-choice coefficients: a knob of the people}{for the robotaxi, the rules of section \emph{Robotaxi behaviour and costs}}
 \typerow{added demand}{an added population: tourists, users of on-demand services}{none, or a named population with its data source}
 \tabend
@@ -461,16 +562,36 @@ One per experiment.
 \typerow{form}{for the fare and the incentives, the form whose values the knob holds (Lorenzo, 10 Dec 2026)}{a form that the code implements; one form for all runs of the experiment}
 \tabend
 
+Keys (Lorenzo, 21 Dec 2026): \texttt{knob}, \texttt{type}, \texttt{dimension}, \texttt{lower}, \texttt{upper},
+\texttt{choices}, \texttt{unit}, \texttt{fixed\_value} and \texttt{form}. The package fixes the owner and the type
+of a knob. A free placement knob is not searched. The form is checked against the form of the domains, and the
+applier of the knob implements it.
+
+\subsection{Experiment file}
+
+One per experiment: the input of the experiment flow (Lorenzo, 21 Dec 2026).
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{experiment identifier}{the name of the experiment}{unique}
+\typerow{purpose}{what the experiment is for, in one sentence}{---}
+\typerow{scenarios}{the scenario of the runs and the scenario of the reference run}{as in section \emph{Run file}}
+\typerow{knob domains, metric definitions}{the locations of the two files, relative to the experiment file}{---}
+\typerow{run settings}{the settings of every run}{as in section \emph{Run file}}
+\typerow{search or profiles}{the search settings ($\varepsilon$, budget of runs, sizes of the first design and of the batches, seed), or the profiles of a pilot}{one of the two}
+\typerow{parallel jobs}{the largest number of jobs at a time}{at least 1}
+\tabend
+
 \subsection{Run folder}
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{run file}{a copy of the run file}{---}
-\typerow{simulation inputs}{the simulation config with the knob values applied, and the files that the knobs need (for example the fleet and the service area)}{built from the run file and the scenario only}
-\typerow{whole folder}{everything one run needs}{no other input than the code version and the personal settings}
+\typerow{simulation inputs}{the overrides of the settings and of the knob values (\path{overrides.yaml}), and the files that the knobs need (for example the fleet and the service area); the supplied config stays in the scenario copy}{built from the run file and the scenario only}
+\typerow{whole folder}{with the scenario copy at the run's model tag and the jar at the run's code version, everything one run needs}{no other input than these two and the personal settings}
 \tabend
 
 Layout (Lorenzo, 21 Dec 2026): \path{run_file.yaml}, \path{overrides.yaml}, \path{files/}, \path{build_info.yaml},
-\path{job.sbatch}, the Slurm logs, \path{outputs/} (the kept outputs) and \path{run_record.yaml}, in
+\path{job.sbatch}, \path{work/} (the working folder of the job), the Slurm logs \path{slurm-<job id>.out} and
+\path{slurm-<job id>.err}, \path{outputs/} (the kept outputs) and \path{run_record.yaml}, in
 \path{<root folder>/<experiment>/<run identifier>/}.
 
 \subsection{Run record}
@@ -479,23 +600,34 @@ Layout (Lorenzo, 21 Dec 2026): \path{run_file.yaml}, \path{overrides.yaml}, \pat
 \typerow{run identifier}{from the run file}{---}
 \typerow{status}{completed, failed or cancelled}{one of the three}
 \typerow{start and end time}{when the run started and ended}{---}
-\typerow{code version}{the commit and the jar used}{as in the run settings}
+\typerow{code version}{the commit of the run file}{as in the run settings}
 \typerow{model version}{the git tag of the shared model store that the run read}{a tag of the shared model store (section \emph{Using Euler})}
-\typerow{outputs}{where the kept outputs are stored}{relative to the root folder of the personal settings}
+\typerow{outputs}{where the kept outputs are stored}{relative to the root folder of the runs (key \texttt{runs\_root} of the personal settings)}
 \typerow{message}{the reason of a failure}{present when the status is failed}
+\typerow{Slurm job}{the number of the job}{present for a run that was submitted}
 \tabend
+
+Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{status}, \texttt{start\_time}, \texttt{end\_time} (UTC),
+\texttt{code\_version}, \texttt{model\_version}, \texttt{outputs}, \texttt{message} and \texttt{slurm\_job\_id}.
 
 \subsection{Metric definitions}
 
 One per experiment.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
-\typerow{metric}{the name of the metric}{unique}
-\typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense (\texttt{scoping.tex}, \emph{Scheme})}{values allowed by \texttt{scoping.tex}}
+\typerow{metric}{the name of the metric; its quantity comes from a quantity provider. A metric may also take its value from the money flow $\Pi$ or $B$ (\texttt{scoping.tex}, \emph{Money flows as metrics}); the code follows (Lorenzo, 21 Dec 2026; Jira task \emph{Metrics from the money flows $\Pi$ and $B$})}{unique}
+\typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense, and whether the quantity is extensive (\texttt{scoping.tex}, \emph{Scheme})}{values allowed by \texttt{scoping.tex}}
 \typerow{role}{objective, constraint with its bound, or diagnostic}{---}
-\typerow{money flows}{the forms of $T$, $S$ and $C$ and their parameter values (for example the operating costs), and the rate $v$ of the value added tax (VAT); $R$ and $I$ are the sums of the fares charged, net of VAT, and of the incentives paid, which the run records for each trip (Lorenzo, 10 and 11 Dec 2026)}{$C$ as in section \emph{Robotaxi behaviour and costs}}
-\typerow{needed outputs}{the outputs of a run that each metric reads}{included in the outputs to keep of the run settings}
+\typerow{money flows}{the rate $v$ of the value added tax (VAT); for each of $T$, $S$, $I$, $R$ and $C$, its money-flow provider with its form and parameter values (for example the operating costs). The provider of $R$ sums the fares charged, with VAT, and the provider of $I$ the incentives paid, from the records of each trip; the core divides $R$ by $1 + v$ (Lorenzo, 10, 11 and 21 Dec 2026)}{$C$ as in section \emph{Robotaxi behaviour and costs}}
+\typerow{needed outputs}{not a key of the file: the quantity provider of each metric lists the outputs that the metric reads (\texttt{needed\_outputs})}{the pre-flight check of the flow requires that they are included in the outputs to keep of the run settings}
 \tabend
+
+Keys (Lorenzo, 21 Dec 2026): \texttt{metrics} (\texttt{name}, \texttt{provider}, \texttt{quantity\_params},
+\texttt{filter} with \texttt{values} and \texttt{time\_window}, \texttt{time\_bins} with \texttt{width\_s} and
+\texttt{step\_s}, \texttt{partition\_key}, \texttt{inner\_aggregator}, \texttt{outer\_aggregator} with
+\texttt{name} and \texttt{params}, \texttt{weights}, \texttt{outer\_weights}, \texttt{comparison},
+\texttt{sense}, \texttt{role}, \texttt{bound}, \texttt{extensive}, \texttt{unit}), \texttt{money\_flows} and
+\texttt{version}.
 
 \subsection{Metric record}
 
@@ -504,10 +636,26 @@ One per run.
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{runs}{the run $r$ and its reference run $r_0$}{both completed}
 \typerow{definitions}{the version of the metric definitions used}{---}
-\typerow{values}{for each metric: value, unit, role}{one entry per metric of the definitions}
+\typerow{values}{for each metric: the value $F_m$, after the comparison and the sense (\texttt{scoping.tex}, \emph{Scheme}); its unit; its role; for a constraint, its bound $\bar F_m$}{one entry per metric of the definitions}
 \typerow{money flows}{$T$, $S$, $I$, $R$, $C$, $\Pi$, $B$}{---}
-\typerow{diagnostics}{where the tables per part (per hour, per link, per group) are stored}{relative locations}
+\typerow{diagnostics}{where the tables per part (per hour, per link, per group) are stored; empty until the core writes them (\texttt{scoping.tex}, \emph{Diagnostics}; Jira task \emph{Tables per part in the metric record})}{relative locations}
 \typerow{missing}{the metrics that could not be computed, with the missing outputs}{---}
+\tabend
+
+Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{reference\_run}, \texttt{definitions\_version},
+\texttt{values} (\texttt{value}, \texttt{unit}, \texttt{role}, \texttt{bound}), \texttt{money\_flows}
+(\texttt{T}, \texttt{S}, \texttt{I}, \texttt{R}, \texttt{C}, \texttt{Pi}, \texttt{B}), \texttt{diagnostics} and
+\texttt{missing}.
+
+\subsection{Evaluation}
+
+One per run of an experiment: what the search driver receives.
+
+\tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
+\typerow{run identifier}{from the run file}{---}
+\typerow{profile}{the strategies of the municipality and of the operator}{---}
+\typerow{status}{completed, failed or cancelled}{failed also when a metric is missing}
+\typerow{values}{$F_m$ of each objective, $F_m - \bar F_m$ of each constraint, and $\Pi$}{present when the status is completed}
 \tabend
 
 \subsection{Search result}
@@ -516,28 +664,40 @@ One per experiment.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{experiment}{the experiment of the search}{---}
-\typerow{evaluations}{every run file evaluated, with its metric records}{---}
+\typerow{evaluations}{every profile evaluated, with its run identifier, status, objective values, constraint values ($F_m$ minus the bound; at most 0 means that it holds) and profit; the run file and the metric record are in the results folder under the run identifier}{---}
 \typerow{epsilon}{the value of $\varepsilon$ used}{chosen when the experiment is designed}
-\typerow{best responses}{for each policy $x_M$ evaluated, the estimated $\mathrm{BR}_\varepsilon(x_M)$ and $W_\varepsilon(x_M)$, with their uncertainty}{---}
-\typerow{feasible policies}{the estimated set $Q_\varepsilon$: the policies whose constraints hold for every $\varepsilon$-best response}{---}
-\typerow{front}{the estimated $P_\varepsilon$: the policies of the front, each with its front of worst outcomes $O_\varepsilon(x_M)$, with their uncertainty}{---}
+\typerow{best responses}{for each policy, the estimated $\mathrm{BR}_\varepsilon$ points and $W_\varepsilon$ points, and the standard deviation of the worst outcomes}{---}
+\typerow{feasible policies}{for each policy, whether the estimated constraints hold on all its estimated $\varepsilon$-best responses (the estimated set $Q_\varepsilon$)}{---}
+\typerow{front}{the indices of the policies of the estimated front $P_\varepsilon$}{---}
 \typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
 \tabend
+
+\subsection{Results folder}
+
+One per experiment, in the results store (section \emph{Using Euler}, rule \emph{Results store}). Layout
+(Lorenzo, 21 Dec 2026): \path{experiment_entry.yaml}, \path{inputs/} (copies of the experiment file, the knob
+domains and the metric definitions), \path{evaluations.yaml}, \path{search_result.yaml}, and
+\path{runs/<run identifier>/} with \path{run_record.yaml} and \path{metric_record.yaml}.
 
 \subsection{Experiment entry}
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{experiment identifier}{the name of the experiment}{unique}
 \typerow{purpose}{what the experiment is for, in one sentence}{---}
-\typerow{parameter values}{scenario, knob domains, metric definitions, run settings, the value of $\varepsilon$}{recorded before the first run}
+\typerow{parameter values}{the three input files, copied to \path{inputs/}; the run settings; the value of $\varepsilon$}{recorded before the first run}
 \typerow{runs}{the run identifiers}{each run belongs to this experiment only}
-\typerow{result}{the search result, or a summary of the runs}{---}
+\typerow{result}{the search result is the file \path{search_result.yaml} of the results folder; a pilot has no result file}{---}
 \typerow{status}{planned, running or done}{---}
 \tabend
 
+Keys (Lorenzo, 21 Dec 2026): \texttt{experiment\_id}, \texttt{purpose}, \texttt{files} (the paths, relative to the
+results folder, of the three input copies), \texttt{run\_settings}, \texttt{epsilon}, \texttt{status} and
+\texttt{runs}.
+
 \subsection{Report file}
 
-One per report.
+One per report. The keys are chosen by the owner of the report builder. The package only passes the path of the
+file and the results folder (\texttt{zrt.report.ReportBuilder}).
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{report identifier}{the name of the report}{unique}
@@ -571,9 +731,18 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   storage that lasts for its outputs (Jira task \emph{Group share with group storage}).
   \item \textbf{Personal settings}: each collaborator keeps their settings in \path{phase_1/settings.local.yaml}.
   It is a copy of the committed template \path{phase_1/settings.template.yaml}, which has the same keys and no
-  values (Lorenzo, 14 Dec 2026). The keys are the Euler user name, the socket of the SSH agent, the share, the
-  root folder of the runs, the location of the scenario copy, the location of the clone of the results store, the location of the jar
-  and a local folder for the copies of the outputs (Lorenzo, 21 Dec 2026).
+  values (Lorenzo, 14 Dec 2026). The keys (Lorenzo, 21 Dec 2026):
+  \begin{itemize}
+    \item \texttt{euler\_user}: the Euler user name;
+    \item \texttt{ssh\_auth\_sock}: the socket of the SSH agent;
+    \item \texttt{euler\_share}: the share of the jobs;
+    \item \texttt{runs\_root}: the root folder of the runs, on Euler;
+    \item \texttt{scenario\_dir}: the folder \path{scenario/} of the clone of the model store, on Euler;
+    \item \texttt{results\_store\_dir}: the folder of the results (on a work computer, the clone of the results
+    store; on Euler, a folder outside every repository);
+    \item \texttt{local\_cache\_dir}: a folder for the copies of the kept outputs, outside every git repository;
+    \item \texttt{jar\_path}: the jar of the model, on Euler.
+  \end{itemize}
   Git ignores every file whose name ends in \path{.local.yaml}.
   \item \textbf{Never in git}: credentials and keys (SSH keys, tokens such as \texttt{GITHUB\_TOKEN}),
   personal settings, cluster logs, run folders and outputs, scenario data. The \path{.gitignore} of the
@@ -582,10 +751,11 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   repository from Euler, a collaborator uses a deploy key or an access token restricted to it, with the minimum
   privileges and an expiry date (ETH's rule, subsection \emph{Euler facts}): for the model store, a read-only
   deploy token of their own (\path{phase_1/requirements.md}, section 4).
-  \item \textbf{Outside the repository}: run folders and outputs live under the root folder of the personal
-  settings, outside the repository.
+  \item \textbf{Outside the repository}: run folders and outputs live under the root folder of the runs (key
+  \texttt{runs\_root} of the personal settings), outside the repository.
   \item \textbf{Relative locations}: run records, metric records and the experiment register store locations
-  relative to the root folder of the personal settings, never personal paths.
+  relative to the root folder of the runs (key \texttt{runs\_root} of the personal settings), never personal
+  paths.
   \item \textbf{Own scenario copy} (Lorenzo, 13 Dec 2026): each person who runs keeps their own copy of the
   scenario inputs in their storage on Euler, cloned from a tagged version of the shared model store, and points
   to it in their personal settings. The tag in each run record keeps the runs of different people comparable.
@@ -596,25 +766,42 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   collaborators are authorised (Lorenzo, 12 Dec 2026). The copies are protected by appropriate technical and
   organisational measures, and deleted or returned at the end of the project. The archives hold no licence
   file; the terms are in the agreement.
-  \item \textbf{Shared model store} (Lorenzo, 12 and 13 Dec 2026): one private project, in the study's group on
-  NCCR Automation's GitLab (\url{https://gitlab.nccr-automation.ch}), holds the model inputs, the calibrated and
-  cost parameters, the configs, the supplier's documentation, the variants of the inputs (one folder each, the
-  alternative mode choices included) and the private notes; only authorised people are members. Large files use
-  Git LFS, because the server refuses any push larger than 100\,MiB (its page \emph{Instance Configuration}, read
-  13 Dec 2026). A change enters by merge request (\path{phase_1/collaboration_protocol.md}, section 5). Each
-  version of the model has a git tag, and each run record stores the tag. Each person's runs read their own clone of a tagged
-  version (rule \emph{Own scenario copy}), made on Euler with a read-only deploy token of their own, with an
-  expiry date. The stored baseline run and the supplied jars are not shared: the baseline pilot regenerates the
-  run, and the jars build from public code (Jira task \emph{Private model repository on GitLab}).
-  \item \textbf{Results store} (Lorenzo, 14 Dec 2026): a second private project of the study's group,
-  \texttt{zurich-robotaxi/results}, with the same members, holds the results of the experiments of the report: the
-  metric records, the search results and the tables of the report. Large files use Git LFS. The report builder
-  reads its clone, whose location is in the personal settings. The raw outputs of the runs, which hold the
-  synthetic population, stay on Euler (Jira task \emph{Storage of the raw outputs}); the outputs of the
-  implementation work stay on Scratch. Results enter from a work computer (Lorenzo, 14 Dec 2026): the person who
-  ran an experiment of the report copies its records from Euler into their clone of the store, pushes a branch and
-  opens a merge request into \texttt{main}, which Lorenzo merges. A deploy token can only read, so Euler needs no
-  clone of the store. The store's README gives the layout (Jira task \emph{Results store on GitLab}).
+  \item \textbf{Shared model store} (Lorenzo, 12 and 13 Dec 2026):
+  \begin{itemize}
+    \item One private project, in the study's group on NCCR Automation's GitLab
+    (\url{https://gitlab.nccr-automation.ch}), holds the model inputs, the calibrated and cost parameters, the
+    configs, the supplier's documentation, the variants of the inputs (one folder each, the alternative mode
+    choices included) and the private notes; only authorised people are members.
+    \item Large files use Git LFS (Large File Storage), the extension of git for large files, because the server
+    refuses any push larger than 100\,MiB (its page \emph{Instance Configuration}, read 13 Dec 2026).
+    \item A change enters by merge request (\path{phase_1/collaboration_protocol.md}, section 5).
+    \item Each version of the model has a git tag, and each run record stores the tag.
+    \item Each person's runs read their own clone of a tagged version (rule \emph{Own scenario copy}), made on
+    Euler with a read-only deploy token of their own, with an expiry date.
+    \item The stored run (the baseline run in \path{data/zurich_scenario/simulation_output/}) and the supplied
+    jars are not shared: the baseline pilot regenerates the run, and the jars build from public code (Jira task
+    \emph{Private model repository on GitLab}).
+  \end{itemize}
+  \item \textbf{Results store} (Lorenzo, 14 Dec 2026):
+  \begin{itemize}
+    \item A second private project of the study's group, \texttt{zurich-robotaxi/results}, with the same members,
+    holds the results of the experiments of the report: the metric records, the search results and the tables of
+    the report.
+    \item Large files use Git LFS.
+    \item The report builder reads its clone, whose location is in the personal settings.
+    \item The raw outputs of the runs, which hold the synthetic population, stay on Euler (Jira task
+    \emph{Storage of the raw outputs}).
+    \item A flow on a work computer copies the kept outputs of each run into the local folder of the personal
+    settings, outside every git repository, to compute the metrics. Only authorised people run such a flow, and
+    they delete the copies at the end of the project, as for the scenario data (Lorenzo, 21 Dec 2026).
+    \item The outputs of the implementation work stay on Scratch.
+    \item Results enter from a work computer (Lorenzo, 14 Dec 2026). A flow on a work computer writes the results
+    folder into the person's clone of the store. A flow on Euler writes it into a folder on Euler, which the
+    person copies into the clone. The person then pushes a branch and opens a merge request into \texttt{main},
+    which Lorenzo merges.
+    \item A deploy token can only read, so Euler needs no clone of the store.
+    \item The store's README gives the layout (Jira task \emph{Results store on GitLab}).
+  \end{itemize}
   \item \textbf{Values of the calibrated model}: no value of the calibrated model goes into git; the documents
   give the rules, and the values are kept in the private notes of the shared model store (Lorenzo, 12 and 13
   Dec 2026).
@@ -624,7 +811,7 @@ with their own account; nothing in the repository depends on one person (Lorenzo
 
 \subsection{Euler facts}
 
-Read on 10 Dec 2026 in the official documentation of the ETH HPC service, \url{https://docs.hpc.ethz.ch/}.
+Read on 10 Dec 2026 in the official documentation of ETH's service for high-performance computing (HPC), \url{https://docs.hpc.ethz.ch/}.
 The column \emph{Page} gives the page under that address.
 
 \tabstart{L{2.6cm}L{8.4cm}L{4.0cm}}{Topic & Fact & Page}
@@ -646,7 +833,7 @@ The column \emph{Page} gives the page under that address.
 \typerow{Support}{\texttt{cluster-support@id.ethz.ch}. Maintenance and outages are announced on the mailing list cluster-news.}{\eulerpage{support/contact/}}
 \tabend
 
-\subsection{Storage}
+\subsection{Storage on Euler}
 
 From the page \eulerpage{hardware/storage/}, read on 10 Dec 2026.
 
@@ -661,9 +848,9 @@ From the page \eulerpage{hardware/storage/}, read on 10 Dec 2026.
 In Home, Project and Work, a folder named \texttt{nobackup} is not backed up, with all its content.
 Shareholders can buy any amount of Project or Work storage; cluster support gives the details.
 
-\subsection{Consequences for the study}
+\subsection{What the Euler facts mean for the study}
 \begin{itemize}
-  \item \textbf{Size of a run}: the folder of the baseline run (iterations 0 to 40) takes 2.9 GiB; the
+  \item \textbf{Size of a run}: the folder of the stored run (iterations 0 to 40) takes 2.9 GiB; the
   scenario inputs take 0.4 GiB (measured 10 Dec 2026 in \path{data/zurich_scenario/}).
   \item \textbf{Scratch is temporary}: outputs and records kept only on Scratch are deleted after two weeks
   (Jira task \emph{Storage of the raw outputs}).
@@ -700,7 +887,7 @@ baseline run.
   \path{META-INF/drt-sources/}: upstream's file plus the import and the calls to \texttt{SwissDrtSetup}.
   \item \textbf{The supplied configs}: the branch has the trip constraint \texttt{AirportConstraint} that both
   configs list, and every key of \path{calibrated_dmc_parameters.yml} has its field in the parameter classes
-  (checked 12 Dec 2026). Every eqasim class of the supplied jars has its source in the branch.
+  (checked 12 Dec 2026). Every class of eqasim (the MATSim framework of the Swiss model) in the supplied jars has its source in the branch.
   \item \textbf{Build and tests} (12 Dec 2026, with JDK 25 and Maven): the runnable
   jar builds (profile \texttt{standalone}, without the native Rust router), and \texttt{TestSwissDrtSetup}
   passes. In \texttt{core}, 9 of 301 tests fail; in \texttt{switzerland}, 1 of 235. All ten check upstream code
@@ -708,8 +895,8 @@ baseline run.
   \item \textbf{The jars match \texttt{6e20d2348}} (28 Nov 2026, 14:51). The eqasim classes of
   \texttt{switzerland\_run.jar} carry the time 28 Nov 2026, 20:46. They are the classes of the sources at
   \texttt{6e20d2348}. The class \texttt{RegionTable}, which the next commit adds, is not in the jar. Nor is the
-  utility-version check, which \texttt{6e20d2348} removes from the commit before it. Every field named in the
-  keys of the supplied parameter file is declared in the parameter classes of \texttt{6e20d2348}.
+  utility-version check, which \texttt{6e20d2348} removes from the commit before it. Every key of the
+  supplied parameter file names a field that the parameter classes of \texttt{6e20d2348} declare.
   \item \texttt{switzerland-drt.jar} holds the same classes, three of them recompiled on 2 Dec 2026:
   \texttt{SwissDrtSetup} and \texttt{SwissDetailedModeAvailability}, both as in \texttt{3817caa85}, and
   \texttt{SimulationRunner}, as in \texttt{6e20d2348} plus the calls to \texttt{SwissDrtSetup}. Their sources are
@@ -743,7 +930,7 @@ every strategy run start from it. The facts below were read on 11 Dec 2026.
   toward the observed counts, and so partly cancel the effect of each strategy.
   \item \textbf{The supplier's setup}: the supplied config was saved after the baseline run ended (file times
   2 Dec 2026, 17:01 and 16:07), and the config of the robotaxi example updates no component either.
-  \item \textbf{Pilot}: the Euler pilot first reruns the stored baseline with its own config, only to check our
+  \item \textbf{Pilot}: the Euler pilot first reruns the stored run with its own config, only to check our
   build against the stored output (Jira task \emph{Pilot: reproduce the baseline on Euler}).
 \end{itemize}
 
@@ -755,12 +942,12 @@ reading records \path{phase_1/literature/read_E_robotaxi_choice.md} and
 arithmetic. The values are those of the reference; an experiment may vary them. Stef chooses and certifies the
 weights, by group, and Kimia the operating cost (section \emph{Roles}); until then, the rules below hold.
 
-\subsection{Utility weights}
+\subsection{Utility weights of the robotaxi}
 
-The source is the stated-preference survey of Hörl, Becker and Axhausen (2021, Table 1): 343 people in the canton
+The source is the stated-preference survey (people choose between described alternatives) of Hörl, Becker and Axhausen (2021, Table 1): 343 people in the canton
 of Zurich, 24 choices each, between car, PT, bicycle, walk and a robotaxi with one passenger. The ratios between
-its weights carry over to our model; its absolute values do not. For example, its value of PT time at 3\,km is
-3.4\,CHF per hour, against a much higher value in our model. Our PT weights are therefore the anchor.
+its weights apply to our model; its absolute values do not. For example, its value of PT time at 3\,km is
+3.4\,CHF per hour, against a much higher value in our model. Therefore, the robotaxi weights are set relative to our PT weights.
 
 \tabstart{L{2.9cm}L{7.4cm}L{4.4cm}}{Term & Rule & Value}
 \typerow{Constant}{equal to PT's, as the survey finds ($-0.061$ against PT, standard error 0.747)}{0; the pilots test $-1.5$ to $+1.4$}
@@ -776,7 +963,7 @@ The values of the rules, and the weights of our model that they use, are kept ou
   \item \textbf{Our weights used} (\path{calibrated_dmc_parameters.yml}): the PT in-vehicle weight, the PT
   waiting weight, the car-passenger weight per minute at 10 minutes (the marginal of its power-law time term), and the
   PT access and egress term, a power law in $t/10$ with $t$ in minutes.
-  \item \textbf{Constant}: the range is the survey's 95\,\% interval. It carries over because the survey's price
+  \item \textbf{Constant}: the range is the survey's 95\,\% interval. It applies to our model because the survey's price
   weight and ours are close at 15\,km, at the survey's reference income (values in the private note). The pilot
   \emph{One knob at a time} varies the constant over this range.
   \item \textbf{In-vehicle time}: the interpolation between car passenger and PT is Lorenzo's rule. The survey has
@@ -822,15 +1009,15 @@ implies. Depreciation and interest are spread over a life of 300{,}000\,km.
   Bösch's Appendix D gives 0.48.
   \item \textbf{Catalogue}: the four types give the capacity and the cost of the operator's knob \emph{vehicle
   type}. Neither source gives emissions per type (task \emph{Emissions}).
-  \item \textbf{Price year}: an experiment brings the prices to its price year with the Swiss consumer price
+  \item \textbf{Price year}: an experiment converts the prices to its price year with the Swiss consumer price
   index. The vehicle and battery prices of 2017 may need new values instead.
   \item \textbf{VAT}: the costs are net of VAT, so the revenue $R$ is counted net of VAT too (\texttt{scoping.tex},
   \emph{Money flows}). VAT goes neither to the municipality nor to the operator.
   \item \textbf{Fee for public ground}: if the tax $T$ holds a fee for parking on public ground, the parking item
-  leaves $c_{\mathrm{veh}}$.
+  is removed from $c_{\mathrm{veh}}$.
   \item \textbf{Not used}: Hörl et al.\ use 33.30\,CHF per vehicle-day, 0.098\,CHF per vehicle-km and 0.375\,CHF
   per ride, for one vehicle type. Their per-km value equals the depreciation with VAT
-  ($35{,}000 \cdot 1.2 \cdot 0.7 / 300{,}000$), so it seems to omit maintenance and energy.
+  ($35{,}000 \cdot 1.2 \cdot 0.7 / 300{,}000$, with the exchange rates 1.2 and 0.7 of Bösch et al., footnote 1, p.~2), so it seems to omit maintenance and energy.
 \end{itemize}
 
 \section{Data available for the metrics}
@@ -853,7 +1040,7 @@ implementation.
 \typerow{PT boardings per stop}{\path{pt_passenger_counts.csv.gz}}{15-min bins: \texttt{time\_bin}, \texttt{stop\_id}, \texttt{line\_id}, \texttt{line\_name}, \texttt{route\_id}, \texttt{route\_direction}, \texttt{line\_main\_direction}, \texttt{vehicle\_id}, \texttt{boardings}, \texttt{alightings}}
 \typerow{Emissions}{not written by the run; \path{core/components/emissions}}{\texttt{RunComputeEmissionsEvents} (needs \path{--hbefa-cold-avg}, \path{--hbefa-hot-avg}); \texttt{RunExportEmissionsNetwork} (per link and time bin: \path{--time-bin-size}, default 3600 s; \path{--pollutants}, default \texttt{PM,CO,NOx}); \texttt{RunComputeEmissionsGrid} (a grid over a polygon)}
 \typerow{PT fares}{not written by the run}{computed in mode choice by the Swiss PT cost models (\path{ch_cmdp/mode_choice/costs})}
-\typerow{Person attributes}{the population}{\texttt{age}, \texttt{sex}, \texttt{incomePerCapita}, \texttt{employed}, \texttt{home\_coordinate\_x}, \texttt{home\_coordinate\_y}, \texttt{ovgk}, \texttt{subscriptions}, \texttt{cantonName}, \texttt{isFreight}, \texttt{isCrossBorder}, \texttt{isOutside}; no ethnicity, no urgency}
+\typerow{Person attributes}{the population}{\texttt{age}, \texttt{sex}, \texttt{incomePerCapita}, \texttt{employed}, \texttt{home\_coordinate\_x}, \texttt{home\_coordinate\_y}, \texttt{ovgk} (the PT quality class of the home), \texttt{subscriptions}, \texttt{cantonName}, \texttt{isFreight}, \texttt{isCrossBorder}, \texttt{isOutside}; no ethnicity, no urgency}
 \typerow{Network}{\path{zurich_network.xml.gz}, \path{output_network.xml.zst}}{link length, free-flow speed, capacity}
 \typerow{City polygon}{\path{gis/zurich_city.shp}}{CH1903+/LV95, the coordinate system of the scenario}
 \tabend
@@ -866,7 +1053,7 @@ Read on 10 Dec 2026 in the branch \texttt{cmdp\_codesign}, and checked again on 
 \path{docs/on_demand_mobility.md} for the robotaxi tools.
 
 \tabstart{L{2.6cm}L{4.6cm}L{7.5cm}}{Component & Code & What it does}
-\typerow{Runner}{\path{ch_cmdp/RunSimulation}, \path{ch_cmdp/runtime/SimulationRunner}}{\path{RunSimulation} only calls \path{SimulationRunner}. It reads the command line, loads the config, adds the robotaxi setup (\texttt{-{}-drt-vehicles}) and applies the command-line overrides (\texttt{-{}-config:}, \texttt{-{}-mode-parameter:}, \texttt{-{}-cost-parameter:}). Then it loads and adjusts the scenario, installs the modules, writes \path{run_config.xml} in the working folder and runs MATSim. The tolls are always installed; the PT engine of the SBB (Swiss railways) only with QSim. The Javadoc of \path{RunSimulation} lists every option.}
+\typerow{Runner}{\path{ch_cmdp/RunSimulation}, \path{ch_cmdp/runtime/SimulationRunner}}{\path{RunSimulation} only calls \path{SimulationRunner}. It reads the command line, loads the config, adds the robotaxi setup (\texttt{-{}-drt-vehicles}) and applies the command-line overrides (\texttt{-{}-config:}, \texttt{-{}-mode-parameter:}, \texttt{-{}-cost-parameter:}). Then it loads and adjusts the scenario, installs the modules, writes \path{run_config.xml} in the working folder and runs MATSim. The tolls are always installed; the PT engine of the SBB (Swiss railways) only with QSim, the traffic simulation of MATSim. The Javadoc of \path{RunSimulation} lists every option.}
 \typerow{Configurator}{\path{ch_cmdp/SwitzerlandConfigurator}, \path{core/simulation/EqasimConfigurator}}{Registers the config groups and the modules. A module tied to a config group is installed only when the config has that group; a module without a group is always installed.}
 \typerow{Mode choice}{\path{ch_cmdp/mode_choice/SwissModeChoiceModule}, \path{core/simulation/mode_choice}}{For each mode, a predictor computes the variables of the trip and a utility estimator combines them with the coefficients; a multinomial logit selector chooses (supplied config: tour-based model). A cost model gives the price of a trip; the config maps each mode to a cost model by name (parameter set \texttt{cost\_model}).}
 \typerow{Prices}{\path{ch_cmdp/mode_choice/costs}}{Car: \texttt{SwissWeissCarCostModel}, by distance with constants in the code, plus a parking price in the car utility. PT: \texttt{SwissPtCostModel}: zero with a general subscription and for young children; otherwise the prices of \path{pricingDescription.xml} per tariff authority, capped at 35 CHF with a half-fare subscription and at 60 CHF otherwise. Robotaxi: \texttt{ZeroCostModel}.}
@@ -896,8 +1083,9 @@ chooses the implementation and records it here.
   \item \textbf{Today}: the robotaxi mode uses \texttt{ZeroCostModel}, so rides are free. The robotaxi predictor
   asks the cost model of the mode for the price of each trip.
   \item \textbf{Reads}: the fare form and its values, from the run folder.
+  \item \textbf{Applier}: the knob \texttt{fare}, with its form (Kimia).
   \item \textbf{Changes}: the price of the robotaxi in the mode choice.
-  \item \textbf{Writes}: for each robotaxi trip, the fare charged.
+  \item \textbf{Writes}: for each robotaxi ride, the fare charged.
   \item \textbf{Jira}: task \emph{Fare model for the robotaxi}.
 \end{itemize}
 \blockhead{Acceptance criteria}
@@ -923,6 +1111,8 @@ chooses the implementation and records it here.
   exceeds a limit is not offered the robotaxi (15 minutes in Hörl et al., p.~10). Stef may change this default.
   \item \textbf{Reads}: the waiting times and the ride times of earlier iterations of the same run; the
   predictions of the first iteration and the limit on the predicted wait, from the run folder.
+  \item \textbf{Applier}: the settings \texttt{robotaxi\_predictions} and \texttt{predicted\_wait\_limit\_s}
+  (Stef).
   \item \textbf{Changes}: the waiting time and the ride time in the choice of the robotaxi, and whether the
   robotaxi is offered.
   \item \textbf{Writes}: nothing new is required.
@@ -945,6 +1135,7 @@ chooses the implementation and records it here.
   origin and its destination lie inside the area of a shape file. \texttt{CreateDrtVehicles} can keep the start
   links on links with an end inside a shape file.
   \item \textbf{Reads}: the zones $\mathcal{Z}$ and the chosen subset $Z$, from the run folder.
+  \item \textbf{Applier}: the knob \texttt{service\_area} (Ilia).
   \item \textbf{Changes}: the robotaxi trips available to people, and where the vehicles start.
   \item \textbf{Writes}: nothing new is required: the rides file holds origins and destinations.
   \item \textbf{Jira}: task \emph{Service area}.
@@ -962,6 +1153,7 @@ chooses the implementation and records it here.
   scales the price of one mode by a factor through a utility penalty: it changes no price, records no amount,
   and no supplied config activates it.
   \item \textbf{Reads}: the incentive form and its values, from the run folder.
+  \item \textbf{Applier}: the knob \texttt{incentives}, with its form (Ilia).
   \item \textbf{Changes}: the prices of PT and robotaxi trips in the mode choice.
   \item \textbf{Writes}: for each PT or robotaxi trip, the incentive paid.
   \item \textbf{Jira}: task \emph{Incentives to people}.
@@ -985,6 +1177,8 @@ chooses the implementation and records it here.
   has 100 vehicles with 4 seats, in service from 0 to 30 h.
   \item \textbf{Reads}: $N$, the placement rule and its parameters, the vehicle type and its catalogue entry, the
   service area $Z$, the sample size $s$ and the random seed of the run.
+  \item \textbf{Applier}: the knobs \texttt{fleet\_size}, \texttt{start\_points} and \texttt{vehicle\_type}
+  (Kimia).
   \item \textbf{Changes}: the fleet file of the run folder.
   \item \textbf{Writes}: the fleet file, with the vehicle type of each vehicle, which the costs $C$ and the
   emissions read.
@@ -1000,12 +1194,15 @@ chooses the implementation and records it here.
 
 \subsection{Service type}
 \begin{itemize}
-  \item \textbf{Serves}: the service that the robotaxi company offers: door-to-door or door-to-station (Lorenzo, 12 Dec
+  \item \textbf{Serves}: the service that the operator offers: door-to-door or door-to-station (Lorenzo, 12 Dec
   2026). It is a setting fixed by each experiment, not a knob of the operator (Lorenzo, 12 Dec 2026).
   \item \textbf{Today}: the supplied example runs door-to-door (scheme \texttt{door2door}). The robotaxi tools
   also offer a stop-based scheme, \texttt{stopbased}, and eqasim can run the robotaxi as a feeder to PT stations
   (\path{core/simulation/modes/feeder_drt}; \path{docs/on_demand_mobility.md}).
-  \item \textbf{Reads}: the service type and, for door-to-station, the stations, from the run folder.
+  \item \textbf{Reads}: the service type and, for door-to-station, the stations, from a run setting that the
+  applier of the owner applies (Lorenzo, 21 Dec 2026; Jira task \emph{Service type and rebalancing as run
+  settings}).
+  \item \textbf{Applier}: the run setting of the service type (Stef).
   \item \textbf{Changes}: where people board and leave the robotaxi, and their walks to and from it.
   \item \textbf{Writes}: nothing new is required: the rides file holds the origin and destination links.
   \item \textbf{Jira}: task \emph{Service type: door-to-door or door-to-station}.
@@ -1025,6 +1222,7 @@ chooses the implementation and records it here.
   behaviour and costs}.
   \item \textbf{Reads}: the weights of each group and the rule that assigns a person to a group, from the run
   folder.
+  \item \textbf{Applier}: the knob \texttt{utility\_weights} (Stef).
   \item \textbf{Changes}: the robotaxi utility of each person.
   \item \textbf{Writes}: nothing new is required.
   \item \textbf{Jira}: task \emph{Robotaxi mode choice by group}.
@@ -1037,12 +1235,15 @@ chooses the implementation and records it here.
 
 \subsection{Rebalancing}
 \begin{itemize}
-  \item \textbf{Serves}: the service model of the robotaxi company: how idle vehicles move and where they wait
+  \item \textbf{Serves}: the service model of the operator: how idle vehicles move and where they wait
   (Lorenzo, 12 Dec 2026). It is a setting fixed by each experiment, not a knob of the operator (Lorenzo, 12 Dec 2026).
   \item \textbf{Today}: the robotaxi setup rebalances every 1800 s on a 500 m grid (section \emph{Existing
   components used by the study}). In the supplied example, idle vehicles do not return to depots
   (\path{idleVehiclesReturnToDepots} false).
-  \item \textbf{Reads}: the rebalancing strategy with its parameters, and the depots, from the run folder.
+  \item \textbf{Reads}: the rebalancing strategy with its parameters, and the depots, from a run setting that
+  the applier of the owner applies (Lorenzo, 21 Dec 2026; Jira task \emph{Service type and rebalancing as run
+  settings}).
+  \item \textbf{Applier}: the run setting of the rebalancing (Kimia).
   \item \textbf{Changes}: the empty moves of the fleet.
   \item \textbf{Writes}: nothing new is required: the vehicle movements hold the empty moves.
   \item \textbf{Jira}: task \emph{Rebalancing and depots}.
@@ -1056,8 +1257,9 @@ chooses the implementation and records it here.
 \begin{itemize}
   \item \textbf{Serves}: the component \emph{Metric extraction} (section \emph{Components}); its interface and its
   acceptance criteria are there.
-  \item \textbf{Today}: no component computes the metrics of \texttt{scoping.tex}. Section \emph{Data available
-  for the metrics} lists the outputs it can read.
+  \item \textbf{Today}: the core \texttt{zrt.metrics} applies the scheme of \texttt{scoping.tex} (section
+  \emph{Metric extraction}). No quantity provider of a metric of the study exists yet. Section \emph{Data
+  available for the metrics} lists the outputs that the providers can read.
   \item \textbf{Jira}: task \emph{Metric extraction tool}.
 \end{itemize}
 
@@ -1065,8 +1267,9 @@ chooses the implementation and records it here.
 \begin{itemize}
   \item \textbf{Serves}: the flows $T$, $S$, $I$, $R$, $C$ and the derived $\Pi$ and $B$ (\texttt{scoping.tex},
   \emph{Money flows}); part of the component \emph{Metric extraction}.
-  \item \textbf{Today}: no component computes them.
-  \item \textbf{Reads}: the forms of $T$, $S$ and $C$ with their values, and the VAT rate $v$, from the metric
+  \item \textbf{Today}: the core \texttt{zrt.metrics} divides the amounts of the providers by $s$, divides $R$ by
+  $1 + v$, and derives $\Pi$ and $B$. No money-flow provider exists yet.
+  \item \textbf{Reads}: the VAT rate $v$, and the provider of each flow with its form and values, from the metric
   definitions; the fares charged and the incentives paid for each trip; the robotaxi vehicle movements, the rides
   served and the vehicle types.
   \item \textbf{Writes}: the money flows of the metric record.
@@ -1108,6 +1311,7 @@ chooses the implementation and records it here.
 \quadrow{12 Dec 2026}{Merge of the upstream commit \texttt{6e20d2348} (section \emph{Code base}); the conflict in \texttt{RunSimulation} is resolved with the supplier's \texttt{SimulationRunner}}{92 files, among them \path{ch_cmdp/RunSimulation.java} and \path{ch_cmdp/runtime/SimulationRunner.java}}{\texttt{07a29dec0}}
 \quadrow{21 Dec 2026}{The Python package \texttt{zrt} (section \emph{Architecture}): the data objects, the hosts, the run builder, the run executor and the orchestration, the core of the metric extraction, the search driver, the experiment flow and the command line; 282 tests}{\path{phase_1/pipeline/}}{\texttt{31727fca6} to \texttt{531da92b0}}
 \quadrow{21 Dec 2026}{The run records give the start and the end of a job in UTC; before the first run, the results folder of an experiment receives a copy of its three input files, and a resume stops if one of them has changed (sections \emph{Run executor} and \emph{Experiment register}); 290 tests}{\path{phase_1/pipeline/}}{\texttt{00f9a3aee}}
+\quadrow{21 Dec 2026}{\texttt{zrt settings} prints the share, never the jar path; when the flow runs as a job on the public share, its pre-flight check stops a run of more than 47 cores (section \emph{Run file}); the help of \texttt{-{}-overwrite} says that the old run folder is moved aside; the knob \texttt{utility\_weights} has no symbol, because $\omega$ names all the people's knobs; 293 tests}{\path{phase_1/pipeline/}}{\texttt{f92454928}}
 \tabend
 
 \section{Experiments}
@@ -1116,32 +1320,32 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 
 \tabstart{L{2.0cm}L{2.9cm}L{3.2cm}L{1.9cm}L{2.1cm}L{1.5cm}}{Experiment & Purpose & Parameter values & Runs & Result & Status}
 {\raggedright Pilot: robotaxi example with the full population\par} & {\raggedright Check that the robotaxi works at full scale (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplier's robotaxi example, unchanged: 100 vehicles, 2 iterations; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13 Dec 2026: 28 min on 48 cores, peak memory 22 GiB\par} & {\raggedright Passes. Iteration 1: 3,361 rides; 3,039 requests rejected (47\,\%); wait 12.0 min on average, 27.7 min at the 95th percentile; 0.80 passenger km per vehicle km\par} & {\raggedright done\par} \\
-{\raggedright Pilot: reproduce the baseline on Euler\par} & {\raggedright Check that our build and Euler give the supplier's results (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config with the two settings of the stored run: network calibration of \texttt{agent} and \texttt{subpopulations}, iterations 0 to 40; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13--14 Dec 2026: 2~h~04~min on 48 cores, peak memory 29 GiB\par} & {\raggedright Passes. At iteration 40, each share differs from the stored run by 0.000 points. The files of mode shares, scores and travel distances equal those of the stored run (checksums), in all 41 iterations\par} & {\raggedright done\par} \\
+{\raggedright Pilot: reproduce the baseline on Euler\par} & {\raggedright Check that our build and Euler give the supplier's results (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config with the two settings of the stored run: network calibration of \texttt{agent} and \texttt{subpopulations}, iterations 0 to 40; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13--14 Dec 2026: 2~h~04~min on 48 cores, peak memory 29 GiB\par} & {\raggedright Passes. At iteration 40, each mode share differs from the stored run by 0.000 points. The files of mode shares, scores and travel distances equal those of the stored run (checksums), in all 41 iterations\par} & {\raggedright done\par} \\
 {\raggedright Test: one run of the package \texttt{zrt}\par} & {\raggedright Check that the package builds a run folder, submits the job and writes the run record (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, 2 iterations, seed 1; code \texttt{96250dfae}\par} & {\raggedright One run on the public share, 21 Dec 2026: 12 min on 48 cores\par} & {\raggedright Passes at the second submission. The first job script had Windows line ends, which \texttt{sbatch} refuses; commit \texttt{7271eb23f} fixes it\par} & {\raggedright done\par} \\
-{\raggedright Test: the whole flow of the package \texttt{zrt}\par} & {\raggedright Check that the package runs an experiment from its file to the metric records (section \emph{Acceptance of the pilots})\par} & {\raggedright The robotaxi example of \texttt{model-v2}, with the supplied config as reference run; no knob; 2 iterations, seed 1; two metrics: the sum of the shares of all modes in \path{modestats.csv}, and the change of the car share from the reference run; code \texttt{96250dfae}\par} & {\raggedright Two runs on the public share, 21 Dec 2026, on 48 cores: 11 min for the reference run, 24 min for the robotaxi run\par} & {\raggedright Passes. The shares sum to 1.000; after 2 iterations, the car share changes by $-0.36$ points. Two defects found: the run records gave local times without a time zone, and the results did not keep the input files; commit \texttt{00f9a3aee} fixes both\par} & {\raggedright done\par} \\
-{\raggedright Test: the flow as a Slurm job on Euler\par} & {\raggedright Check that the flow runs as a job on Euler and submits the runs itself (section \emph{Acceptance of the pilots})\par} & {\raggedright As the test of the whole flow, with the flow in a job of one core on the public share: first with runs of 48 cores (\texttt{flowtest-2}), then of 47 (\texttt{flowtest-3}); package at commit \texttt{9bbfe44b9}\par} & {\raggedright 21 Dec 2026: \texttt{flowtest-2} cancelled before its first run; \texttt{flowtest-3}: two runs of 7 and 14 min on 47 cores, flow job 23 min\par} & {\raggedright \texttt{flowtest-2} fails: the public share allows 48 cores per user, so the flow job and a run of 48 cores block each other (subsection \emph{Euler facts}). \texttt{flowtest-3} passes: the shares sum to 1.000; the car share changes by $-0.36$ points; the run records give UTC; \texttt{scp} copies the results folder\par} & {\raggedright done\par} \\
+{\raggedright Test: the whole flow of the package \texttt{zrt}\par} & {\raggedright Check that the package runs an experiment from its file to the metric records (section \emph{Acceptance of the pilots})\par} & {\raggedright The robotaxi example of \texttt{model-v2}, with the supplied config as reference run; no knob; 2 iterations, seed 1; two metrics: the sum of the shares of all modes in \path{modestats.csv}, and the change of the car share from the reference run; code \texttt{96250dfae}\par} & {\raggedright Two runs on the public share, 21 Dec 2026, on 48 cores: 11 min for the reference run, 24 min for the robotaxi run\par} & {\raggedright Passes. The mode shares sum to 1.000; after 2 iterations, the car share changes by $-0.36$ points. Two defects found: the run records gave local times without a time zone, and the results did not keep the input files; commit \texttt{00f9a3aee} fixes both\par} & {\raggedright done\par} \\
+{\raggedright Test: the flow as a Slurm job on Euler\par} & {\raggedright Check that the flow runs as a job on Euler and submits the runs itself (section \emph{Acceptance of the pilots})\par} & {\raggedright As the test of the whole flow, with the flow in a job of one core on the public share: first with runs of 48 cores (\texttt{flowtest-2}), then of 47 (\texttt{flowtest-3}); package at commit \texttt{9bbfe44b9}\par} & {\raggedright 21 Dec 2026: \texttt{flowtest-2} cancelled before its first run; \texttt{flowtest-3}: two runs of 7 and 14 min on 47 cores, flow job 23 min\par} & {\raggedright \texttt{flowtest-2} fails: the public share allows 48 cores per user, so the flow job and a run of 48 cores block each other (subsection \emph{What the Euler facts mean for the study}). \texttt{flowtest-3} passes: the mode shares sum to 1.000; the car share changes by $-0.36$ points; the run records give UTC; \texttt{scp} copies the results folder\par} & {\raggedright done\par} \\
 \tabend
 
 \subsection{Acceptance of the pilots}
 
-Each pilot passes or fails by a rule fixed before it runs (Lorenzo, 11 Dec 2026). The \emph{shares} are the shares
+Each pilot passes or fails by a rule fixed before it runs (Lorenzo, 11 Dec 2026). The \emph{mode shares} are the shares
 of bike, car, car passenger, PT and walk, out of the trips of these five modes, in \path{modestats.csv} at the
 last iteration of a run. The \emph{stored run} is the baseline in \path{data/zurich_scenario/simulation_output/},
 at its last iteration, 40. The \emph{spread} is the standard deviation of a metric across random seeds, which
 the noise pilot measures.
 
 \tabstart{L{3.6cm}L{4.6cm}L{6.5cm}}{Pilot & What it checks & Acceptance rule}
-\typerow{Reproduce the baseline on Euler}{our build and Euler give the supplier's results}{each share within 0.5 points of the stored run}
-\typerow{Reference run without the robotaxi}{the run settles, close to the supplier's calibrated run}{each share moves less than 0.1 points over the last 10 iterations, and ends within 1 point of the stored run}
-\typerow{Robotaxi example with the full population}{the robotaxi works at full scale}{the run ends and records at least one ride}
+\typerow{Pilot: reproduce the baseline on Euler}{our build and Euler give the supplier's results}{each mode share within 0.5 points of the stored run}
+\typerow{Reference run without the robotaxi}{the mode shares become stable, close to those of the supplier's calibrated run}{each mode share moves less than 0.1 points over the last 10 iterations, and ends within 1 point of the stored run}
+\typerow{Pilot: robotaxi example with the full population}{the robotaxi works at full scale}{the run ends and records at least one ride}
 \typerow{Noise across random seeds}{how much the metrics vary by chance}{no rule: it measures the spread}
 \typerow{One knob at a time}{each knob acts on the metrics}{for each knob, some metric moves in the expected direction by more than twice its spread}
-\typerow{Test: one run of the package}{the package submits a run and records it}{the run record says completed, and the run folder holds the outputs to keep}
-\typerow{Test: the whole flow of the package}{the package runs an experiment from its file to the metric records}{both runs complete; the metric record of the robotaxi run holds both metrics; the shares of all modes sum to 1, up to rounding}
-\typerow{Test: the flow as a Slurm job}{the flow runs as a job on Euler and submits the runs}{the flow job and both runs complete; the results folder holds the input copies, the run records and the metric record}
+\typerow{Test: one run of the package \texttt{zrt}}{the package submits a run and records it}{the run record says completed, and the run folder holds the outputs to keep}
+\typerow{Test: the whole flow of the package \texttt{zrt}}{the package runs an experiment from its file to the metric records}{both runs complete; the metric record of the robotaxi run holds both metrics; the mode shares sum to 1, up to rounding}
+\typerow{Test: the flow as a Slurm job on Euler}{the flow runs as a job on Euler and submits the runs}{the flow job and both runs complete; the results folder holds the input copies, the run records and the metric record}
 \tabend
 
-Facts read on 11 Dec 2026: in its last 10 iterations, the stored run moved each share by at most 0.07 points.
+Facts read on 11 Dec 2026: in its last 10 iterations, the stored run moved each mode share by at most 0.07 points.
 It lies 0.5 to 4.1 points from the targets in \path{cantonal_target_mode_shares.csv} for the canton of Zurich;
 the comparison is rough, since \path{modestats.csv} counts all agents, not only residents. The 379 target
 counts of the network calibration are not used: on their links, the stored run counts about twice as many
