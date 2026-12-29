@@ -1,7 +1,7 @@
 @startuml classes_data
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 1 of 5): the data objects of zrt.data
+title Phase 1, level 2 (view 1 of 9): the data objects of the runs in zrt.data
 
 package "zrt.data" as P_data {
   class RunFile {
@@ -52,12 +52,30 @@ package "zrt.data" as P_data {
     +load(path) : PersonalSettings
     +require(names) : None
   }
+  class MetricRecord {
+    +run_id: str
+    +reference_run: str
+    +definitions_version: str
+    +values: dict[str, MetricValue]
+    +money_flows: MoneyFlows
+    +diagnostics: dict[str, str]
+    +missing: dict[str, list[str]]
+    +vector(names) : list[float | None]
+  }
+  class MoneyFlows {
+    +T: float
+    +S: float
+    +I: float
+    +R: float
+    +C: float
+    +Pi: float
+    +B: float
+    +from_flows(T, S, I, R, C) : MoneyFlows
+  }
   class "other models" as D_other << (X,#DDDDDD) >> {
     ScenarioRef
     Resources
-    KnobDomains, KnobDomain
-    MetricDefinitions, MetricDefinition
-    MetricRecord, MetricValue, MoneyFlows
+    MetricValue
     SearchResult, PolicyEstimate
     Evaluation, Profile
     Experiment, SearchSettings
@@ -67,6 +85,7 @@ package "zrt.data" as P_data {
     +dump_yaml(obj, path) : None
     +from_yaml_text(text, cls) : Model
     +to_yaml_text(obj) : str
+    +write_text_atomic(path, text) : None
   }
 }
 
@@ -77,6 +96,9 @@ PersonalSettings -[hidden]right- RunRecord
 RunRecord -[hidden]right- RunFile
 RunSettings -[hidden]right- Strategy
 Strategy -[hidden]right- D_other
+MetricRecord -down-> MoneyFlows
+RunRecord -[hidden]right- MetricRecord
+MetricRecord -[hidden]right- F_data
 
 legend bottom left
 <back:#ADD1B2> C </back> a pydantic model (it extends Model)
@@ -86,10 +108,127 @@ legend bottom left
 endlegend
 @enduml
 
+@startuml classes_data_inputs
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 2 of 9): the knobs and the metric definitions in zrt.data
+
+package "zrt.data" as P_in {
+  class KnobDomains {
+    +experiment: str
+    +knobs: list[KnobDomain]
+    +get(knob) : KnobDomain | None
+    +for_owner(owner) : list[KnobDomain]
+    +free_knobs(owner) : list[KnobDomain]
+    +complete(owner, strategy) : Strategy
+    +check_strategy(owner, strategy) : list[str]
+    +check_people(people_knobs) : list[str]
+  }
+  class KnobDomain {
+    +knob: str
+    +type: KnobKind
+    +dimension: int
+    +lower: float | list[float]
+    +upper: float | list[float]
+    +choices: list[str]
+    +unit: str
+    +fixed_value: KnobValue
+    +form: str
+    +owner: Owner
+    +contains(value) : bool
+  }
+  class KnobInfo << (D,#C7E3F0) >> {
+    +owner: Owner
+    +symbol: str
+    +kind: KnobKind
+    +has_form: bool
+  }
+  class "knob functions" as F_knobs << (M,#FFF3B0) >> {
+    +knob_info(name) : KnobInfo
+  }
+  class MetricDefinitions {
+    +experiment: str
+    +version: str
+    +metrics: list[MetricDefinition]
+    +money_flows: MoneyFlowsDefinition
+    +objectives() : list[MetricDefinition]
+    +constraints() : list[MetricDefinition]
+  }
+  class MetricDefinition {
+    +name: str
+    +provider: str
+    +quantity_params: dict[str, KnobValue]
+    +filter: MetricFilter
+    +time_bins: TimeBins
+    +partition_key: str
+    +inner_aggregator: AggregatorSpec
+    +outer_aggregator: AggregatorSpec
+    +weights: str
+    +outer_weights: str
+    +comparison: str
+    +sense: str
+    +role: Role
+    +bound: float
+    +extensive: bool
+    +unit: str
+  }
+  class AggregatorSpec {
+    +name: str
+    +params: dict[str, float]
+  }
+  class TimeBins {
+    +width_s: float
+    +step_s: float
+  }
+  class MetricFilter {
+    +values: dict[str, list[KnobValue]]
+    +time_window: TimeWindow
+  }
+  class TimeWindow {
+    +start_s: float
+    +end_s: float
+  }
+  class MoneyFlowsDefinition {
+    +vat_rate: float
+    +tax: MoneyFlowDefinition
+    +subsidy: MoneyFlowDefinition
+    +incentives: MoneyFlowDefinition
+    +revenue: MoneyFlowDefinition
+    +operating_cost: MoneyFlowDefinition
+  }
+  class MoneyFlowDefinition {
+    +provider: str
+    +form: str
+    +params: dict[str, KnobValue]
+    +extensive: bool
+  }
+}
+
+KnobDomains -down-> KnobDomain
+F_knobs .down.> KnobInfo
+KnobDomain -[hidden]right- F_knobs
+
+MetricDefinitions -down-> MetricDefinition
+MetricDefinitions -down-> MoneyFlowsDefinition
+MetricDefinition -down-> AggregatorSpec
+MetricDefinition -down-> TimeBins
+MetricDefinition -down-> MetricFilter
+MetricFilter -down-> TimeWindow
+MoneyFlowsDefinition -down-> MoneyFlowDefinition
+
+legend bottom left
+<back:#ADD1B2> C </back> a pydantic model (it extends Model)
+<back:#C7E3F0> D </back> a dataclass
+<back:#FFF3B0> M </back> the functions of a module
+<$sym_holds> holds
+<$sym_uses> creates, calls or reads
+endlegend
+@enduml
+
 @startuml classes_hosts_builder
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 2 of 5): classes of zrt.hosts and zrt.builder
+title Phase 1, level 2 (view 3 of 9): classes of zrt.hosts and zrt.builder
 
 package "zrt.builder" as P_build {
   class RunBuilder {
@@ -104,6 +243,7 @@ package "zrt.builder" as P_build {
     +run_id: str
     +run_file: str
     +overrides_file: str
+    +runner_options_file: str
     +build_info_file: str
     +job_script: str
     +outputs_dir: str
@@ -130,10 +270,14 @@ package "zrt.builder" as P_build {
   }
   class RunFolderDraft {
     +run: RunFile
+    +root: str
     +overrides: list[Override]
+    +options: list[RunnerOption]
     +files: dict[str, str]
     +set(key, value, source) : None
+    +add_option(name, value, source) : None
     +add_file(relative_path, text) : None
+    +file_path(relative_path) : str
   }
   class BuildContext << (D,#C7E3F0) >> {
     +settings: PersonalSettings
@@ -147,15 +291,28 @@ package "zrt.builder" as P_build {
     +value: str
     +source: str
   }
+  class RunnerOption << (D,#C7E3F0) >> {
+    +name: str
+    +value: str
+    +source: str
+  }
+  class NestedFileParam << (D,#C7E3F0) >> {
+    +module: str
+    +sets: tuple[str, ...]
+    +param: str
+    +value: str
+  }
   class MatsimConfig {
     +from_text(text) : MatsimConfig
     +get(module, param) : str
     +modules() : list[str]
     +file_params() : list[tuple]
+    +nested_file_params() : list[NestedFileParam]
   }
   class "builder functions" as F_build << (M,#FFF3B0) >> {
     +default_registry() : ApplierRegistry
     +load_overrides(text) : list[Override]
+    +load_runner_options(text) : list[RunnerOption]
   }
 }
 
@@ -209,13 +366,15 @@ package "zrt.hosts" as P_hosts {
 }
 
 RunBuilder -down-> ApplierRegistry
-RunBuilder -down-> RunFolder
+RunBuilder .down.> RunFolder
 RunBuilder ..> BuildError
 ApplierRegistry -down-> Applier
 ApplierRegistry -down-> Check
 Applier ..> RunFolderDraft
 Applier ..> BuildContext
 RunFolderDraft -down-> Override
+RunFolderDraft -down-> RunnerOption
+MatsimConfig .down.> NestedFileParam
 BuildContext -down-> MatsimConfig
 RunFolder -[hidden]right- BuildError
 BuildError -[hidden]right- ApplierRegistry
@@ -244,7 +403,7 @@ endlegend
 @startuml classes_executor_flow
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 3 of 5): classes of zrt.executor, zrt.flow, zrt.report and zrt.cli
+title Phase 1, level 2 (view 4 of 9): classes of zrt.executor, zrt.flow, zrt.report and zrt.cli
 
 package "zrt.cli" as P_cli {
   class "cli functions" as F_cli << (M,#FFF3B0) >> {
@@ -277,6 +436,7 @@ package "zrt.flow" as P_flow {
     +results_dir: Path
     +cache_dir: Path
     +overwrite_inputs: bool
+    +extra_inputs: dict[str, Path]
     +evaluations: list[Evaluation]
     +failed: list[str]
     +domains: KnobDomains
@@ -284,7 +444,10 @@ package "zrt.flow" as P_flow {
     +extractor: MetricExtractor
     +reference_id: str
     +evaluations_path: Path
+    +pending_path: Path
+    +reference_job_path: Path
     +entry_path: Path
+    +lock_path: Path
     +preflight() : list[str]
     +check() : None
     +reference_run_file() : RunFile
@@ -297,8 +460,26 @@ package "zrt.flow" as P_flow {
     +experiment: str
     +evaluations: list[Evaluation]
   }
+  class ReferenceJob {
+    +run_id: str
+    +job_id: str
+    +done: bool
+  }
+  class PendingBatch {
+    +experiment: str
+    +done: bool
+    +runs: list[PendingRun]
+  }
+  class PendingRun {
+    +run_id: str
+    +index: int
+    +profile: Profile
+    +job_id: str
+    +evaluation: Evaluation
+  }
   class "flow functions" as F_flow << (M,#FFF3B0) >> {
     +inside_git_repository(path) : bool
+    +glob_matches(path, pattern) : bool
   }
 }
 
@@ -346,7 +527,7 @@ package "zrt.executor" as P_exec {
   class ExecutorError
   class "slurm functions" as F_slurm << (M,#FFF3B0) >> {
     +JAVA_MODULES: tuple
-    +render_job_script(folder, run, overrides, settings, scenario_dir) : str
+    +render_job_script(folder, run, overrides, settings, scenario_dir, options) : str
     +parse_sacct(text) : tuple
     +map_state(slurm_state) : str
   }
@@ -365,7 +546,10 @@ F_rep .down.> ReportBuilder
 ExperimentFlow -right-> ReportBuilder
 ExperimentFlow .right.> F_rep
 F_rep .down.> ReportNotReady
-ExperimentFlow -down-> EvaluationFile
+ExperimentFlow .down.> EvaluationFile
+ExperimentFlow .down.> ReferenceJob
+ExperimentFlow .down.> PendingBatch
+PendingBatch -down-> PendingRun
 ExperimentFlow -down-> RunBuilder
 ExperimentFlow -down-> MetricExtractor
 ExperimentFlow .down.> SearchDriver
