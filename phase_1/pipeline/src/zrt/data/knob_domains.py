@@ -1,6 +1,7 @@
 """The knob domains of one experiment (spec.tex, Data objects, Knob domains)."""
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any
 
@@ -122,6 +123,16 @@ class KnobDomains(Model):
 
     def free_knobs(self, owner: Owner) -> list[KnobDomain]:
         return [d for d in self.for_owner(owner) if d.fixed_value is None]
+
+    def complete(self, owner: Owner, strategy: Strategy) -> Strategy:
+        """A copy of the strategy with every fixed knob of the owner that it leaves out, at its fixed value."""
+        knobs, forms = dict(strategy.knobs), dict(strategy.forms)
+        for d in self.for_owner(owner):
+            if d.fixed_value is not None and d.knob not in knobs:
+                knobs[d.knob] = copy.deepcopy(d.fixed_value)
+                if d.form is not None:
+                    forms[d.knob] = d.form
+        return Strategy(knobs=knobs, forms=forms)
 
     def _check(self, owner: Owner, knobs: dict, forms: dict) -> list[str]:
         problems: list[str] = []

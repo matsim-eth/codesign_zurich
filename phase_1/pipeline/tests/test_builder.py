@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 import yaml
 
 from zrt.builder import (ApplierRegistry, BuildError, MatsimConfig, RunBuilder, RunFolder, default_registry,
                          load_overrides)
+from zrt.builder.matsim_config import NestedFileParam
 from zrt.data import KnobDomain, KnobDomains, RunFile, Strategy
 from zrt.hosts import CommandResult
 
@@ -97,8 +99,18 @@ def test_matsim_config():
     assert c.get("controller", "lastIteration") == "10"
     assert c.get("controller", "nothing") is None and c.get("nomodule", "x") is None
     assert c.get("toymodule", "tableFile") is None  # inside a parameterset
-    assert c.file_params() == [("toymodule", "inputFile", "data/network.xml.gz"),
-                               ("toymodule", "tableFile", "tables/rates.csv")]
+    # a parameter inside a parameter set is not a parameter of the module
+    assert c.file_params() == [("toymodule", "inputFile", "data/network.xml.gz")]
+    assert c.nested_file_params() == [NestedFileParam("toymodule", ("toyset",), "tableFile", "tables/rates.csv")]
+
+
+def test_nested_file_params_give_the_path_of_parameter_set_types():
+    c = MatsimConfig.from_text(
+        '<config><module name="m"><parameterset type="a"><parameterset type="b">'
+        '<param name="f" value="x.xml" /><param name="n" value="3" />'
+        '</parameterset></parameterset></module></config>')
+    assert c.file_params() == []
+    assert c.nested_file_params() == [NestedFileParam("m", ("a", "b"), "f", "x.xml")]
 
 
 def test_matsim_config_errors():
@@ -106,6 +118,13 @@ def test_matsim_config_errors():
         MatsimConfig.from_text("<config>")
     with pytest.raises(ValueError, match="root element"):
         MatsimConfig.from_text("<other/>")
+
+
+def test_pyproject_declares_what_the_base_install_imports():
+    """scipy is imported without the extra `search`; JsonValue needs pydantic 2.5."""
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    dependencies = text.split("dependencies = [", 1)[1].split("]", 1)[0]
+    assert '"scipy"' in dependencies and '"pydantic>=2.5"' in dependencies
 
 
 # -- registry ----------------------------------------------------------------------------------------
@@ -345,6 +364,16 @@ def test_variant_overrides_file_params(host):
     ov = overrides(host, folder)
     assert ov["toymodule.inputFile"] == (f"{CLONE}/variants/v1/network.xml.gz", "variant:v1")
     assert "toymodule.tableFile" not in ov
+
+
+def test_variant_with_a_file_of_a_parameter_set_is_refused(host):
+    host.respond(r"ls -1 .*variants/v1", CommandResult(0, "rates.csv\n", ""))
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml", "variant": "v1"})
+    with pytest.raises(BuildError) as err:
+        builder(host).build(run)
+    message = str(err.value)
+    for part in ("toymodule", "toyset", "tableFile", "rates.csv", "parameter set"):
+        assert part in message
 
 
 def test_variant_missing(host):

@@ -255,6 +255,7 @@ def test_tolerance_front_contains_the_front_on_random_sets():
 # ----- the hypervolume -----
 
 def test_hypervolume_of_known_sets():
+    pytest.importorskip("botorch")      # the hypervolume of zrt.game.compare is BoTorch's
     assert cmp.hypervolume([[1, 1]], [3, 3]) == pytest.approx(4.0)
     assert cmp.hypervolume([[1, 2], [2, 1]], [3, 3]) == pytest.approx(3.0)
     assert cmp.hypervolume([[1, 2], [2, 1], [2.5, 2.5]], [3, 3]) == pytest.approx(3.0)   # dominated point
@@ -305,6 +306,7 @@ def test_truth_file_round_trip(small_truth, tmp_path):
 
 
 def test_compare_exact_estimate_passes(small_truth, tmp_path):
+    pytest.importorskip("botorch")
     res = _result_from_truth(small_truth, 0.5)
     rep = cmp.compare(res, small_truth)
     assert rep["best_response_share"] == 1.0 and rep["front_in_true_Q"]
@@ -319,6 +321,7 @@ def test_compare_exact_estimate_passes(small_truth, tmp_path):
 
 
 def test_compare_flags_bad_responses_and_infeasible_policies(small_truth):
+    pytest.importorskip("botorch")
     bad = cmp.compare(_result_from_truth(small_truth, 0.5, bad_responses=True), small_truth)
     assert bad["best_response_share"] < 0.9 and not bad["best_response_pass"]
     infeasible = [r for r in small_truth.policies if not r["feasible"]]
@@ -334,6 +337,7 @@ def test_compare_flags_bad_responses_and_infeasible_policies(small_truth):
 
 def test_figure_is_written(small_truth, tmp_path):
     pytest.importorskip("matplotlib")
+    pytest.importorskip("botorch")
     rep = cmp.compare(_result_from_truth(small_truth, 0.5), small_truth)
     assert cmp.plot_fronts(rep, small_truth, tmp_path / "f.png")
     assert (tmp_path / "f.png").stat().st_size > 0

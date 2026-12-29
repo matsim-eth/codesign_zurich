@@ -54,13 +54,25 @@ class SearchDriver:
         self._note = ""
         self._keys: set[str] = set()
         self._fills = 0       # space-filling draws made in the current round
+        self._not_finite: set[str] = set()     # runs already reported for a value that is not finite
 
     # ----- bookkeeping -----
 
     def _completed(self) -> list[Evaluation]:
+        """The completed evaluations with a profit, all objectives and constraints, all of them finite numbers."""
         k, h = len(self.objective_names), len(self.constraint_names)
-        return [e for e in self.evaluations if e.status == "completed" and len(e.objectives) == k
-                and len(e.constraints) == h and e.profit is not None]
+        out: list[Evaluation] = []
+        for e in self.evaluations:
+            if not (e.status == "completed" and len(e.objectives) == k and len(e.constraints) == h
+                    and e.profit is not None):
+                continue
+            if all(math.isfinite(v) for v in (*e.objectives, *e.constraints, e.profit)):
+                out.append(e)
+            elif e.run_id not in self._not_finite:
+                self._not_finite.add(e.run_id)
+                log.warning("search: run %s has a value that is not a finite number; it is left out of the models",
+                            e.run_id)
+        return out
 
     def _round_seed(self, step: int) -> int:
         """The seed of one step of a round: a fixed function of the settings' seed and the evaluations so far."""
@@ -92,7 +104,7 @@ class SearchDriver:
         self._note = ""
         if len(done) < _MIN_COMPLETED:
             self._note = (f"no model could be fitted: {len(done)} runs completed with a profit and the full "
-                          f"objective and constraint vectors, and at least {_MIN_COMPLETED} are needed")
+                          f"objective and constraint vectors, all finite, and at least {_MIN_COMPLETED} are needed")
             return
         X_m = torch.stack([self.space_m.encode(e.profile.municipality) for e in done])
         X_o = torch.stack([self.space_o.encode(e.profile.operator) for e in done])
@@ -291,8 +303,8 @@ class SearchDriver:
         ok_sets = [outcome_sets[i] for i in ok]
         front = [ok[j] for j in (front_indices(ok_sets) if s.delta is None else front_indices_delta(ok_sets, s.delta))]
         # the rule that the next policy proposal would use: a function of the evaluations, not of the calls made
-        rule = "violation" if self.constraint_names and policies and not ok else "hypervolume"
-        method = {"name": "nested BO, shared profit GP", "acquisition_policies": "qLogNEHVI",
+        rule = "violation" if self.constraint_names and policies and not ok else self.municipality.objective_rule
+        method = {"name": "nested BO, shared profit GP", "acquisition_policies": self.municipality.acquisition,
                   "acquisition_responses": "qLogNEI", "epsilon": s.epsilon, "budget_runs": s.budget_runs,
                   "reserve_runs": s.reserve, "policy_rule": rule, "hypervolume_alpha": self.municipality.alpha()}
         if not policies:

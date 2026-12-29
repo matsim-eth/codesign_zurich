@@ -138,7 +138,8 @@ python -m pytest -q
 ```
 
 Check: the last line says `passed`, with no failure. One file only: `python -m pytest -q tests/test_flow.py`.
-The search tests need PyTorch and BoTorch. Without them, they are skipped.
+The search tests, and the four tests of the test game that compute a hypervolume, need PyTorch and BoTorch.
+Without them, they are skipped.
 
 ## 3. The commands
 
@@ -173,16 +174,19 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 ### 3.1 What `zrt experiment` does
 
 1. **Pre-flight check**, before any run. It stops with one message that lists every problem:
-   - a knob in a pilot profile (or a free knob of a search) has no applier, or the run setting
-     `robotaxi_predictions` or `predicted_wait_limit_s` is set and no applier of that name is given. The message
-     names the knob or the setting;
-   - an output that a metric provider needs is not matched by `outputs_to_keep` (patterns of `fnmatch`, for
-     example `*.csv`);
+   - a knob that reaches a run has no applier: a knob of a pilot profile, or any knob of the domains of the
+     municipality or of the operator, fixed knobs included (a pilot profile that leaves out a fixed knob receives
+     its fixed value). Or the run setting `robotaxi_predictions` or `predicted_wait_limit_s` is set and no applier
+     of that name is given. The message names the knob or the setting;
+   - an output that a metric provider needs is not matched by `outputs_to_keep` (bash globs relative to the output
+     folder, as the job uses them: `*` does not cross `/`, so `*.csv` does not match `ITERS/it.1/x.csv`);
    - a search has no objective metric, or no `money_flows` in the metric definitions (the profit would be
      undefined);
    - with `--host euler`, the cache folder is inside a git repository;
    - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
 2. **The reference run**, once. Its record is reused later only if its status is `completed` and its outputs exist.
+   Its job is recorded in `reference_job.yaml` when it is submitted: after a stop, the next call waits for that
+   job instead of submitting a second one.
 3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
 4. After each batch, it writes `evaluations.yaml` and the records of the runs. A constraint is stored as
    `value - bound`: a value of 0 or less means that the constraint holds.
@@ -195,12 +199,15 @@ The results folder holds:
 | `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far, the paths of the input copies |
 | `inputs/experiment.yaml`, `inputs/knob_domains.yaml`, `inputs/metric_definitions.yaml` | byte-for-byte copies of the experiment file, the knob domains and the metric definitions, made before the first run |
 | `evaluations.yaml` | every evaluation so far |
+| `reference_job.yaml` | the last job submitted for the reference run, and whether its record is in the results folder |
 | `search_result.yaml` | the result of a search |
 | `runs/<run id>/run_record.yaml` | the record of a run |
 | `runs/<run id>/metric_record.yaml` | the metrics of a completed run |
 
 The raw outputs of the runs are copied from Euler into `<local_cache_dir>/outputs/<experiment_id>/<run id>/`.
-They are never inside the repository.
+They are never inside the repository. Beside each copy, `<run id>.source.yaml` names the job that produced it. A
+copy that comes from another job is moved aside (to `<run id>.old1`, ...) and copied again. A run that is built or
+submitted again always gets a new copy.
 
 ### 3.2 Stop and resume
 
@@ -365,6 +372,16 @@ It gives the elements of one quantity: a table with a column `element` (unique) 
 optional columns `time` and attributes. Write its import path in the `provider` field of the metric in
 `metric_definitions.yaml`. The `quantity_params` of the metric arrive as `params`.
 
+Rules of the core for the elements:
+
+- `element_difference` refuses an element id that appears twice in one run.
+- The `sum` of no element is 0; every other aggregator of no element gives no value.
+- With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
+  that column can exclude them.
+- `time_bins` needs `partition_key: time_bin`.
+- If the provider or the scheme raises, or the value is not finite, the metric record lists the metric under
+  `missing`, with the reason, and the other metrics are still computed.
+
 ```python
 # my_metrics.py
 import pandas as pd
@@ -389,7 +406,11 @@ metrics:
 ```
 
 The outputs a run keeps are the patterns in `outputs_to_keep` of the run settings. List your files there. The
-pre-flight check stops the experiment if a needed output is not listed.
+pre-flight check stops the experiment if a needed output is not listed. A pattern is a bash glob, relative to the
+output folder of the run: `*` does not cross `/`, so `*.csv` keeps `modestats.csv` but not `ITERS/it.1/x.csv`
+(write `ITERS/it.*/x.csv`). A pattern that starts with `/` or holds `..` is refused. A failed copy fails the job.
+A pattern that matches a folder keeps the whole folder, but the pre-flight check matches each needed file part by
+part: list the needed files themselves.
 
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_metrics:CarShare').needed_outputs)"`
 prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
@@ -416,6 +437,9 @@ money_flows:
   vat_rate: 0.081          # illustrative
   revenue: {provider: "my_money:FareRevenue"}
 ```
+
+An amount that is not finite, or an exception of a provider, gives no money flows: the metric record gives the
+reason under `missing`, with the key `money_flows`.
 
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_money:FareRevenue').needed_outputs)"`
 prints `['money.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
@@ -446,6 +470,13 @@ prints `OK`. After an experiment, the file `report.txt` is in the results folder
 - Results and raw outputs are written outside the repository: the results to the results store clone, the raw
   outputs to `local_cache_dir`. The folders `.venv/`, `results/` and `outputs_cache/` of this folder are ignored by
   git in any case.
-- A run whose metrics are missing counts as failed for the search. The metric record lists what was missing.
+- A run counts as failed for the search when an objective or a constraint is missing or not finite, or when the
+  metric definitions have money flows and the run has none. The metric record lists what was missing, and why.
+  The models of the search use only evaluations whose values are all finite.
+- With one objective, the search proposes the policies by qLogNEI (noisy expected improvement) instead of
+  qLogNEHVI, which needs at least two objectives. The search result names the acquisition used.
 - A rerun of an experiment does not overwrite earlier runs. It reuses the completed reference run and the
   evaluations in the results folder (section 3.2).
+- A scenario variant replaces only the files that a parameter placed directly in a module names. If a variant
+  holds a file that a parameter inside a parameter set names (for example the fleet file in `drt`), the build
+  stops with an error: an override cannot reach a parameter inside a parameter set.

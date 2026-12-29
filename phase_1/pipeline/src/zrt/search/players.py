@@ -196,7 +196,7 @@ class Municipality(Player):
                  hv_approx_min_objectives: int = 4, hv_alpha: float | None = None) -> None:
         self.space_m, self.space_o, self.space = space_m, space_o, space_m
         self.hv_approx_min_objectives, self.hv_alpha = hv_approx_min_objectives, hv_alpha
-        self.rule = ""     # the rule of the last call of `propose`: "violation" or "hypervolume"
+        self.rule = ""     # the rule of the last call of `propose`: "violation" or `objective_rule`
         self.operator = operator
         self.k, self.h = n_objectives, n_constraints
         self.num_restarts, self.raw_samples, self.seed = num_restarts, raw_samples, seed
@@ -247,13 +247,23 @@ class Municipality(Player):
         """The componentwise maximum of O_eps(x_m): the pessimistic point used by the optimisation."""
         return self.worst_outcomes(x_m)[0].max(dim=0).values
 
+    @property
+    def acquisition(self) -> str:
+        """The acquisition that proposes the policies: qLogNEI with one objective, else qLogNEHVI."""
+        return "qLogNEI" if self.k == 1 else "qLogNEHVI"
+
+    @property
+    def objective_rule(self) -> str:
+        """The name of the rule of `propose` once a policy seen is estimated feasible."""
+        return "expected improvement" if self.k == 1 else "hypervolume"
+
     def alpha(self) -> float:
         """The approximation level of qLogNEHVI: 0 (exact) below `hv_approx_min_objectives` objectives.
 
         From that number on, `hv_alpha` if given, else BoTorch's recommendation for the number of objectives
         (`get_default_partitioning_alpha`: 1e-3 for 5, 1e-2 from 6), at least 1e-3.
         """
-        if self.k < self.hv_approx_min_objectives:
+        if self.k == 1 or self.k < self.hv_approx_min_objectives:    # one objective: no hypervolume
             return 0.0
         if self.hv_alpha is not None:
             return float(self.hv_alpha)
@@ -265,7 +275,8 @@ class Municipality(Player):
         With constraints, a GP also models, per constraint, the largest G mean over the estimated BR_eps of each
         policy seen. While no policy seen is estimated feasible, the policies minimise the expected total
         violation sum_j E[max(G_j, 0)] (the rule of SCBO, Eriksson and Poloczek 2021). After that, qLogNEHVI
-        keeps only the policies where these values are <= 0 (outcome constraints).
+        (with one objective, qLogNEI on its nadir) keeps only the policies where these values are <= 0 (outcome
+        constraints).
         """
         dim_m = self.space_m.dim
         if dim_m == 0:
@@ -274,23 +285,29 @@ class Municipality(Player):
         analyses = [self.analyse(x) for x in X]
         if self.h > 0 and not any(a.feasible for a in analyses):
             return self._propose_violation(q, X, analyses)
-        self.rule = "hypervolume"
+        self.rule = self.objective_rule
         nad = torch.stack([a.outcomes.max(dim=0).values for a in analyses])     # (n, k), to be minimised
         Y = -nad                                                       # BoTorch maximises
-        top, low = nad.max(dim=0).values, nad.min(dim=0).values
-        margin = 0.1 * (top - low)
-        margin = torch.where(margin > 0, margin, torch.full_like(margin, 0.1))
-        ref_point = (-top - margin).tolist()
         kwargs = {}
         if self.h > 0:
             gw = torch.stack([a.g_worst for a in analyses])            # (n, h), feasible when <= 0
             Y = torch.cat([Y, gw], dim=-1)
-            kwargs["objective"] = IdentityMCMultiOutputObjective(outcomes=list(range(self.k)))
             kwargs["constraints"] = [(lambda Z, j=j: Z[..., self.k + j]) for j in range(self.h)]
         model = fit_model_list(X, Y)
         self._calls += 1
-        acq = qLogNoisyExpectedHypervolumeImprovement(model, ref_point=ref_point, X_baseline=X, alpha=self.alpha(),
-                                                      sampler=_sampler(self._round_seed + self._calls), **kwargs)
+        sampler = _sampler(self._round_seed + self._calls)
+        if self.k == 1:                             # one objective has no hypervolume: expected improvement
+            kwargs["objective"] = GenericMCObjective(lambda Z, X=None: Z[..., 0])
+            acq = qLogNoisyExpectedImprovement(model, X_baseline=X, sampler=sampler, **kwargs)
+        else:
+            top, low = nad.max(dim=0).values, nad.min(dim=0).values
+            margin = 0.1 * (top - low)
+            margin = torch.where(margin > 0, margin, torch.full_like(margin, 0.1))
+            ref_point = (-top - margin).tolist()
+            if self.h > 0:
+                kwargs["objective"] = IdentityMCMultiOutputObjective(outcomes=list(range(self.k)))
+            acq = qLogNoisyExpectedHypervolumeImprovement(model, ref_point=ref_point, X_baseline=X,
+                                                          alpha=self.alpha(), sampler=sampler, **kwargs)
         return maximise(acq, dim_m, [(0, self.space_m)], q=q, num_restarts=self.num_restarts,
                         raw_samples=self.raw_samples)
 

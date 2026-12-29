@@ -1,6 +1,7 @@
 """Run record and metric record (spec.tex, Data objects)."""
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Literal
 
@@ -48,6 +49,10 @@ class MoneyFlows(Model):
 
     @model_validator(mode="after")
     def _check(self) -> MoneyFlows:
+        # first: every comparison with nan is false, so nan would pass the identities below
+        for name in ("T", "S", "I", "R", "C", "Pi", "B"):
+            if not math.isfinite(getattr(self, name)):
+                raise ValueError(f"money flow {name} is not a finite number")
         tol = 1e-9 * (1 + max(abs(self.T), abs(self.S), abs(self.I), abs(self.R), abs(self.C)))
         if abs(self.Pi - (self.R - self.C - self.T + self.S)) > tol:
             raise ValueError("Pi must equal R - C - T + S")

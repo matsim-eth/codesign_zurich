@@ -14,6 +14,12 @@ log = logging.getLogger(__name__)
 _FLOWS = ("tax", "subsidy", "incentives", "revenue", "operating_cost")
 
 
+def _describe(exc: Exception) -> str:
+    """Type and message of an exception, shortened to 300 characters."""
+    text = f"{type(exc).__name__}: {exc}"
+    return text if len(text) <= 300 else text[:297] + "..."
+
+
 class MetricExtractor:
     """Calls the providers named in the definitions and applies the scheme."""
 
@@ -47,12 +53,22 @@ class MetricExtractor:
                 missing[defn.name] = absent
                 values[defn.name] = MetricValue(value=None, unit=defn.unit, role=defn.role, bound=defn.bound)
                 continue
-            elems = provider.elements(outputs, dict(defn.quantity_params))
-            ref_elems = None
-            if defn.comparison != "none":
-                ref_elems = provider.elements(reference, dict(defn.quantity_params))
-            f = evaluate_metric(defn, elems, ref_elems, s)
-            value = None if math.isnan(f) else float(f)
+            value = None
+            try:  # one failing metric must not lose the rest of the record
+                elems = provider.elements(outputs, dict(defn.quantity_params))
+                ref_elems = None
+                if defn.comparison != "none":
+                    ref_elems = provider.elements(reference, dict(defn.quantity_params))
+                f = float(evaluate_metric(defn, elems, ref_elems, s))
+            except Exception as exc:
+                log.warning("metric %s: %s", defn.name, _describe(exc))
+                missing[defn.name] = [_describe(exc)]
+            else:
+                if math.isfinite(f):
+                    value = f
+                else:
+                    log.warning("metric %s: not a finite value", defn.name)
+                    missing[defn.name] = ["not a finite value"]
             values[defn.name] = MetricValue(value=value, unit=defn.unit, role=defn.role, bound=defn.bound)
         flows = self._money_flows(run, outputs, missing)
         return MetricRecord(
@@ -80,14 +96,32 @@ class MetricExtractor:
         if absent:
             missing["money_flows"] = sorted(set(absent))
             return None
+        failed: list[str] = []
         for name in _FLOWS:
             fd = getattr(mf, name)
-            if fd is not None:
-                amounts[name] = float(self._provider(fd.provider).amount(outputs, run, fd.form, dict(fd.params)))
-        return MoneyFlows.from_flows(
-            T=amounts["tax"] / s,
-            S=amounts["subsidy"] / s,
-            I=amounts["incentives"] / s,
-            R=amounts["revenue"] / (1 + mf.vat_rate) / s,
-            C=amounts["operating_cost"] / s,
-        )
+            if fd is None:
+                continue
+            try:
+                amount = float(self._provider(fd.provider).amount(outputs, run, fd.form, dict(fd.params)))
+                if name == "revenue":
+                    amount /= 1 + mf.vat_rate
+                amounts[name] = amount / s
+            except Exception as exc:
+                failed.append(f"{name}: {_describe(exc)}")
+                continue
+            if not math.isfinite(amounts[name]):
+                failed.append(f"{name}: not a finite number")
+        if not failed:
+            try:  # Pi or B can overflow although every flow is finite
+                return MoneyFlows.from_flows(
+                    T=amounts["tax"],
+                    S=amounts["subsidy"],
+                    I=amounts["incentives"],
+                    R=amounts["revenue"],
+                    C=amounts["operating_cost"],
+                )
+            except ValueError as exc:
+                failed.append(_describe(exc))
+        log.warning("money flows: %s", "; ".join(failed))
+        missing["money_flows"] = failed
+        return None

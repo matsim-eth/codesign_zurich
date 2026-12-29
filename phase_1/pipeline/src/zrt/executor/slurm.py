@@ -52,10 +52,11 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
     if not _TIME.fullmatch(res.time):
         raise ValueError(f"time '{res.time}' is not HH:MM:SS or D-HH:MM:SS")
     for pattern in run.settings.outputs_to_keep:
-        if not _PATTERN.fullmatch(pattern) or ".." in pattern.split("/"):
+        # a pattern is relative to the output folder of the job: it names no file outside it
+        if not _PATTERN.fullmatch(pattern) or pattern.startswith("/") or ".." in pattern.split("/"):
             raise ValueError(
-                f"outputs_to_keep pattern '{pattern}' is not allowed: use only A-Z a-z 0-9 _ . * ? / - "
-                f"and no '..'"
+                f"outputs_to_keep pattern '{pattern}' is not allowed: use only A-Z a-z 0-9 _ . * ? / - , "
+                f"not empty, no leading '/' and no '..'"
             )
     root = folder.root
     check_safe_path(root, "run folder")  # the root enters the #SBATCH lines
@@ -99,10 +100,13 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
     # the last java line has no continuation
     lines[-1] = lines[-1].removesuffix(" \\")
     for pattern in run.settings.outputs_to_keep:
-        # --parents keeps the folders below $OUT: ITERS/it.1/x.csv lands in outputs/ITERS/it.1/x.csv
+        # the folders below $OUT are kept: ITERS/it.1/x.csv lands in outputs/ITERS/it.1/x.csv (no cp --parents,
+        # which the cp of macOS does not have). With set -e, a failed mkdir or cp ends the job with an error;
+        # the two are not joined by &&, which would hide a failed mkdir. A pattern without match copies nothing.
+        dest = _q(root + "/outputs/")
         lines.append(
-            f'cd "$OUT" && for f in {pattern}; do [ -e "$f" ] && cp -a --parents "$f" '
-            f'{_q(root + "/outputs/")}; done || true'
+            f'cd "$OUT" && for f in {pattern}; do if [ -e "$f" ]; then mkdir -p {dest}"$(dirname "$f")"; '
+            f'cp -a "$f" {dest}"$f"; fi; done'
         )
     return "\n".join(lines) + "\n"
 
