@@ -178,13 +178,16 @@ name to see progress messages. A command that fails prints `error: ...` and exit
      municipality or of the operator, fixed knobs included (a pilot profile that leaves out a fixed knob receives
      its fixed value). Or the run setting `robotaxi_predictions` or `predicted_wait_limit_s` is set and no applier
      of that name is given. The message names the knob or the setting;
+   - `scenario` and `reference_scenario` of the experiment differ: a reference run has the scenario of the runs
+     of its experiment. The message names the fields that differ;
    - an output that a metric provider needs is not matched by `outputs_to_keep` (bash globs relative to the output
      folder, as the job uses them: `*` does not cross `/`, so `*.csv` does not match `ITERS/it.1/x.csv`);
    - a search has no objective metric, or no `money_flows` in the metric definitions (the profit would be
      undefined);
    - with `--host euler`, the cache folder is inside a git repository;
    - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
-2. **The reference run**, once. Its record is reused later only if its status is `completed` and its outputs exist.
+2. **The reference run**, once. It has no robotaxi and no knob of the municipality or of the operator. Its record
+   is reused later only if its status is `completed` and its outputs exist.
    Its job is recorded in `reference_job.yaml` when it is submitted: after a stop, the next call waits for that
    job instead of submitting a second one.
 3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
@@ -357,6 +360,23 @@ from zrt.builder import RunBuilder, default_registry
 registry = default_registry()
 registry.register(FleetSize())
 builder = RunBuilder(settings, host, registry)
+```
+
+An applier can also pass an option to the Java runner: `draft.add_option(name, value, source)`. The name is
+`drt-vehicles`, `mode-parameter:<p>` or `cost-parameter:<p>`, with `<p>` of `A-Z a-z 0-9 _ .`; a later call with the
+same name replaces the earlier one. `draft.file_path(relative_path)` gives the path on the host of a file added with
+`add_file`. The options are written to `<run folder>/runner_options.yaml`, and the job script adds one line
+`--<name> <value>` for each. A reference run has no robotaxi: it takes no knob of the municipality or of the
+operator, and the builder does not call the appliers of the settings `robotaxi_predictions` and
+`predicted_wait_limit_s` for it. For example, the robotaxi of a run comes from its fleet file (made-up content):
+
+```python
+class FleetSize:
+    name = "fleet_size"
+
+    def apply(self, value, draft, context):
+        draft.add_file("fleet.xml", f"<!-- {value} vehicles -->\n")     # your fleet file
+        draft.add_option("drt-vehicles", draft.file_path("fleet.xml"), source="fleet_size")
 ```
 
 A check across knobs (for example, the operator stays inside the service area) is a function
