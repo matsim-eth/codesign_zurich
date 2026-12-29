@@ -44,6 +44,30 @@ def set_lt(A: Any, B: Any) -> bool:
     return set_leq(A, B) and not set_leq(B, A)
 
 
+def beats_delta(A: Any, B: Any, delta: Any) -> bool:
+    """A beats B with the tolerances delta: for some i, A + delta_i e_i is below B in the set order.
+
+    `delta` has one positive entry per objective; the set order is `set_leq`.
+    """
+    a, d = _points(A), np.asarray(delta, dtype=float).reshape(-1)
+    if len(a) == 0:
+        return False
+    if a.shape[1] != len(d):
+        raise ValueError(f"delta has {len(d)} entries, the outcomes have {a.shape[1]}")
+    for i in range(len(d)):
+        shifted = a.copy()
+        shifted[:, i] += d[i]
+        if set_leq(shifted, B):
+            return True
+    return False
+
+
+def front_indices_delta(sets: list[Any], delta: Any) -> list[int]:
+    """Indices i such that no j has sets[j] beating sets[i] with the tolerances delta."""
+    return [i for i in range(len(sets)) if not any(beats_delta(sets[j], sets[i], delta)
+                                                   for j in range(len(sets)) if j != i)]
+
+
 def front_indices(sets: list[Any]) -> list[int]:
     """Indices i such that no j has set_lt(sets[j], sets[i])."""
     return [i for i in range(len(sets)) if not any(set_lt(sets[j], sets[i]) for j in range(len(sets)) if j != i)]

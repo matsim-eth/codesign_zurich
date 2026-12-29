@@ -114,11 +114,13 @@ def test_space_categorical_zones_vector_fixed():
         KnobDomain(knob="service_area", type="zones", choices=["z1", "z2", "z3", "z4"]),
     ])
     so = StrategySpace(domains.for_owner("operator"))
-    assert so.dim == 3 + 2    # categorical (3) + vector fare (2); the fixed knobs have no coordinate
+    assert so.dim == 1 + 2    # categorical (1) + vector fare (2); the fixed knobs have no coordinate
     s = Strategy(knobs={"vehicle_type": "van", "fare": [1.0, 4.0], "fleet_size": 4,
                         "start_points": {"rule": "uniform"}}, forms={"fare": "f"})
     x = so.encode(s)
-    assert x.tolist() == [0.0, 0.0, 1.0, 0.5, 0.75]
+    assert x.tolist() == [1.0, 0.5, 0.75]
+    assert so.cat_dims() == {0: [0.0, 0.5, 1.0]} and so.discrete_dims() == {}
+    assert so.decode(torch.tensor([0.4, 0.5, 0.75], dtype=DTYPE)).knobs["vehicle_type"] == "large"
     assert so.decode(x) == s
     assert domains.check_strategy("operator", so.decode(so.sample(1, 4)[0])) == []
     sm = StrategySpace(domains.for_owner("municipality"))
@@ -127,6 +129,8 @@ def test_space_categorical_zones_vector_fixed():
     xz = sm.encode(z)
     assert xz.tolist() == [0.5, 0.0, 1.0, 0.0, 1.0]
     assert sm.decode(xz) == z
+    assert sm.discrete_dims() == {i: [0.0, 1.0] for i in range(1, 5)}
+    assert sm.snap(torch.tensor([0.5, 0.4, 0.6, 0.5, 0.0], dtype=DTYPE)).tolist() == [0.5, 0.0, 1.0, 1.0, 0.0]
     assert sm.decode(torch.tensor([0.5, 0.4, 0.6, 0.5, 0.0], dtype=DTYPE)).knobs["service_area"] == ["z2", "z3"]
     assert domains.check_strategy("municipality", sm.decode(sm.sample(1, 2)[0])) == []
 
@@ -317,3 +321,357 @@ def test_municipality_propose_avoids_infeasible_region():
     mun0 = Municipality(sm, so, op, 2, 0, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=7)
     mun0.update(Xm, Xo, F, None)
     assert mun0.propose(1, seen).shape == (1, 2)
+    assert mun.rule == "hypervolume" and mun0.rule == "hypervolume"
+
+
+# ----- mixed designs -----
+
+def mixed_domains() -> KnobDomains:
+    return KnobDomains(experiment="mixed", knobs=[
+        KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=1.0),
+        KnobDomain(knob="service_area", type="zones", choices=["z1", "z2", "z3"]),
+        KnobDomain(knob="fare", type="real", lower=0.0, upper=10.0, form="per_km"),
+        KnobDomain(knob="fleet_size", type="integer", lower=0, upper=10),
+        KnobDomain(knob="vehicle_type", type="categorical", choices=["small", "large", "van"]),
+    ])
+
+
+def test_proposals_are_valid_designs():
+    dom = mixed_domains()
+    sm, so = StrategySpace(dom.for_owner("municipality")), StrategySpace(dom.for_owner("operator"))
+    assert (sm.dim, so.dim) == (4, 3)
+    Xm, Xo = sm.sample(30, 0), so.sample(30, 1)
+    profit = 1.0 - (Xo[:, 0] - 0.4) ** 2 - (Xo[:, 1] - 0.5) ** 2 - 0.1 * Xo[:, 2] + 0.3 * Xm[:, 0]
+    F = torch.stack([Xm[:, 0] + Xm[:, 1], 1.0 - Xm[:, 0] + Xm[:, 2] + Xm[:, 3]], dim=1)
+    G = (Xm[:, 1] + Xm[:, 2] + Xm[:, 3] - 2.5).reshape(-1, 1)
+    op = make_operator(sm, so, Xm, Xo, profit)
+    mun = Municipality(sm, so, op, 2, 1, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW)
+    mun.update(Xm, Xo, F, G)
+    resp = op.propose(Xm[0], 3)
+    assert resp.shape == (3, 3) and torch.equal(so.snap(resp), resp)
+    pol = mun.propose(2, Xm[:6])
+    assert pol.shape == (2, 4) and torch.equal(sm.snap(pol), pol)
+    for x in resp:
+        assert torch.allclose(so.encode(so.decode(x)), x, atol=1e-12)
+        assert dom.check_strategy("operator", so.decode(x)) == []
+    for x in pol:
+        assert torch.allclose(sm.encode(sm.decode(x)), x, atol=1e-12)
+        assert dom.check_strategy("municipality", sm.decode(x)) == []
+    # the candidates of the best responses are valid designs, each once
+    cand = op._candidates()
+    assert torch.equal(so.snap(cand), cand) and len(torch.unique(cand, dim=0)) == len(cand)
+
+
+# ----- no repeated design -----
+
+def test_driver_never_repeats_a_design():
+    """12 designs exist (4 zone sets x 3 fleet sizes): a budget of 12 must visit each one once."""
+    domains = KnobDomains(experiment="tiny", knobs=[
+        KnobDomain(knob="fleet_size", type="integer", lower=0, upper=2),
+        KnobDomain(knob="service_area", type="zones", choices=["z1", "z2"]),
+    ])
+    log: list[Profile] = []
+
+    def simulate(profiles):
+        out = []
+        for p in profiles:
+            u = p.operator.knobs["fleet_size"] / 2.0
+            zones = len(p.municipality.knobs["service_area"])
+            out.append(Evaluation(run_id=f"t{len(log):03d}", profile=p, status="completed",
+                                  objectives=[zones + 0.1 * u, 2 - zones + 0.1 * (1 - u)], constraints=[],
+                                  profit=1.0 - (u - 0.5 * zones / 2) ** 2))
+            log.append(p)
+        return out
+
+    settings = SearchSettings(epsilon=0.05, budget_runs=12, initial_policies=2, initial_responses=2,
+                              batch_policies=2, batch_responses=2, seed=2)
+    result = SearchDriver(domains, settings, simulate, ["F1", "F2"], [], "tiny",
+                          num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=64).run()
+    keys = [SearchDriver._key(p) for p in log]
+    assert len(keys) == len(set(keys))                 # no design twice
+    assert len(log) == 12 and len(result.evaluations) == 12   # 4 policies x 3 responses: all of them
+    # a design space smaller than the budget: the run stops when it is used up
+    log.clear()
+    settings = settings.model_copy(update={"budget_runs": 20})
+    SearchDriver(domains, settings, simulate, ["F1", "F2"], [], "tiny",
+                 num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=64).run()
+    keys = [SearchDriver._key(p) for p in log]
+    assert len(keys) == len(set(keys)) == 12
+
+
+def test_driver_replaces_repeated_proposals():
+    log, simulate = toy_simulator()
+    driver = _driver(simulate, budget=12)
+    driver.run()
+    evaluated = {SearchDriver._key(e.profile) for e in driver.evaluations}
+    # a proposer that returns only evaluated profiles and a repeated one
+    old = driver.evaluations[0].profile
+    xm, xo = driver.space_m.encode(old.municipality), driver.space_o.encode(old.operator)
+    driver.operator.propose = lambda x_m, q: xo.reshape(1, -1).expand(q, -1)       # type: ignore[method-assign]
+    driver.municipality.propose = lambda q, seen: xm.reshape(1, -1).expand(q, -1)  # type: ignore[method-assign]
+    new = driver._next_profiles(4)
+    keys = [SearchDriver._key(p) for p in new]
+    assert len(new) == 4 and len(set(keys)) == 4 and not (set(keys) & evaluated)
+
+
+# ----- before the first feasible policy -----
+
+def test_municipality_minimises_violation_before_a_feasible_policy():
+    sm, so, Xm, Xo, profit, F, _ = training_data(40)
+    Xm = 0.5 + 0.5 * Xm                                         # every policy seen has t >= 0.5
+    G = (Xm[:, 0] - 0.4).reshape(-1, 1)                         # feasible when t <= 0.4: no point is
+    op = make_operator(sm, so, Xm, Xo, profit)
+    mun = Municipality(sm, so, op, 2, 1, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=7)
+    mun.update(Xm, Xo, F, G)
+    seen = Xm[:8]
+    assert not any(mun.analyse(x).feasible for x in seen)
+    prop = mun.propose(2, seen)
+    assert mun.rule == "violation"
+    assert prop.shape == (2, 2) and torch.equal(sm.snap(prop), prop)
+    assert float(prop[:, 0].min()) < float(seen[:, 0].min())      # below every t seen: nearer to the bound
+    # once a policy is estimated feasible, the rule is the hypervolume
+    mun.propose(1, torch.cat([seen, torch.tensor([[0.1, 0.5]], dtype=DTYPE)]))
+    assert mun.rule == "hypervolume"
+
+
+# ----- approximate hypervolume -----
+
+def test_hypervolume_alpha_rule():
+    sm, so, Xm, Xo, profit, F, G = training_data(20)
+    op = make_operator(sm, so, Xm, Xo, profit)
+
+    def alpha(k, **kw):
+        return Municipality(sm, so, op, k, 0, **kw).alpha()
+
+    assert alpha(2) == alpha(3) == 0.0                           # exact below 4 objectives
+    assert alpha(4) == alpha(5) == 1e-3 and alpha(6) == 1e-2     # BoTorch's value, at least 1e-3
+    assert alpha(4, hv_alpha=0.05) == 0.05 and alpha(3, hv_alpha=0.05) == 0.0
+    assert alpha(3, hv_approx_min_objectives=3) == 1e-3 and alpha(5, hv_approx_min_objectives=6) == 0.0
+    s = SearchSettings(epsilon=0.1, budget_runs=5)
+    assert (s.hv_approx_min_objectives, s.hv_alpha, s.reserve) == (4, None, 0)
+
+
+def test_municipality_propose_with_four_objectives():
+    sm, so, Xm, Xo, profit, F, _ = training_data(30)
+    F4 = torch.cat([F, 1.0 - F], dim=1)
+    op = make_operator(sm, so, Xm, Xo, profit)
+    mun = Municipality(sm, so, op, 4, 0, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=3)
+    mun.update(Xm, Xo, F4, None)
+    pol = mun.propose(1, Xm[:6])
+    assert mun.alpha() == 1e-3 and pol.shape == (1, 2)
+
+
+# ----- uncertainty of BR_eps -----
+
+def test_best_response_probabilities(trained):
+    sm, so, op, mun = trained
+    xm = torch.tensor([0.5, 0.5], dtype=DTYPE)
+    br, mu, _ = op.best_responses(xm)
+    prob = op.best_response_probabilities(xm)
+    assert prob.shape == (len(br),) and bool((prob >= 0).all() and (prob <= 1).all())
+    assert float(prob[int(torch.argmax(mu))]) > 0.0
+    assert mun.analyse(xm).br_prob is None
+    a = mun.analyse(xm, uncertainty=True)
+    assert a.br_prob is not None and len(a.br_prob) == len(a.best)
+    # a huge epsilon: every candidate is an eps-best response in every draw
+    wide = make_operator(sm, so, *training_data(30)[2:5], epsilon=100.0)
+    assert bool((wide.best_response_probabilities(xm) == 1.0).all())
+
+
+def test_result_gives_probabilities_and_old_results_load():
+    result = _driver(toy_simulator()[1], budget=10).run()
+    for pe in result.policies:
+        assert len(pe.best_response_probability) == len(pe.best_responses)
+        assert all(0.0 <= p <= 1.0 for p in pe.best_response_probability)
+    dump = result.model_dump(mode="json")
+    for pe in dump["policies"]:
+        del pe["best_response_probability"]
+    for e in dump["evaluations"]:
+        del e["profile"]["seed"]
+    old = SearchResult.model_validate(dump)
+    assert all(pe.best_response_probability == [] for pe in old.policies)
+    assert all(e.profile.seed is None for e in old.evaluations)
+
+
+# ----- reserve of runs -----
+
+def test_reserve_repeats_the_worst_responses_of_the_front():
+    log, simulate = toy_simulator()
+    settings = SearchSettings(epsilon=0.02, budget_runs=14, initial_policies=3, initial_responses=2,
+                              batch_policies=2, batch_responses=2, seed=1, reserve=4)
+    result = SearchDriver(toy_domains(), settings, simulate, ["F1", "F2"], ["G1"], "toy",
+                          num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128).run()
+    assert len(log) == len(result.evaluations) == 14           # the budget is respected, reserve included
+    assert all(p.seed is None for p in log[:10])
+    tail = log[10:]
+    seeds = [p.seed for p in tail]
+    assert all(s is not None for s in seeds) and len(set(seeds)) == 4
+    policies = [p.municipality for p in log[:10]]
+    assert all(p.municipality in policies for p in tail)       # policies already evaluated
+    assert result.method["reserve_runs"] == 4
+
+
+def test_reserve_larger_than_budget_and_no_reserve():
+    log, simulate = toy_simulator()
+    settings = SearchSettings(epsilon=0.02, budget_runs=3, initial_policies=3, initial_responses=2, seed=1, reserve=5)
+    SearchDriver(toy_domains(), settings, simulate, ["F1", "F2"], ["G1"], "toy",
+                 num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW).run()
+    assert len(log) == 3
+    log, simulate = toy_simulator()
+    _driver(simulate, budget=8).run()
+    assert len(log) == 8 and all(p.seed is None for p in log)
+
+
+# ----- the tolerances delta -----
+
+def test_driver_front_with_delta_and_old_settings():
+    base = dict(epsilon=0.02, budget_runs=10, initial_policies=3, initial_responses=2,
+                batch_policies=2, batch_responses=2, seed=1)
+    plain = SearchDriver(toy_domains(), SearchSettings(**base), toy_simulator()[1], ["F1", "F2"], ["G1"], "toy",
+                         num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128).run()
+    assert plain.delta is None                                  # no delta: the front P_eps, as before
+    driver = SearchDriver(toy_domains(), SearchSettings(**base, delta=[0.05, 0.05]), toy_simulator()[1],
+                          ["F1", "F2"], ["G1"], "toy", num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW,
+                          n_candidates=128)
+    result = driver.run()
+    assert result.delta == [0.05, 0.05]
+    assert SearchResult.model_validate(result.model_dump(mode="json")) == result
+    # the front of the result is the one of the delta relation, and contains the front without delta
+    from zrt.search import front_indices, front_indices_delta
+    ok = [i for i, p in enumerate(result.policies) if p.feasible]
+    sets = [result.policies[i].worst_outcomes for i in ok]
+    assert result.front == [ok[j] for j in front_indices_delta(sets, [0.05, 0.05])]
+    assert {ok[j] for j in front_indices(sets)} <= set(result.front)
+    old = result.model_dump(mode="json")
+    del old["delta"]
+    assert SearchResult.model_validate(old).delta is None
+
+
+def test_delta_is_checked():
+    with pytest.raises(ValueError):
+        SearchSettings(epsilon=0.1, budget_runs=5, delta=[0.1, 0.0])
+    with pytest.raises(ValueError):
+        SearchSettings(epsilon=0.1, budget_runs=5, delta=[])
+    s = SearchSettings(epsilon=0.1, budget_runs=5, delta=[0.1])
+    with pytest.raises(ValueError, match="delta has 1 entries"):
+        SearchDriver(toy_domains(), s, toy_simulator()[1], ["F1", "F2"], [], "toy")
+
+
+# ----- the first design runs once, whatever its runs gave -----
+
+def _failing_simulator(fail_runs: set[int], batches: list[list[Profile]]):
+    """A toy simulator: the runs with these numbers (from 0) fail; the sizes and profiles of the batches are kept."""
+    count = [0]
+
+    def simulate(profiles: list[Profile]) -> list[Evaluation]:
+        batches.append(list(profiles))
+        out = []
+        for p in profiles:
+            n, count[0] = count[0], count[0] + 1
+            if n in fail_runs:
+                out.append(Evaluation(run_id=f"toy-r{n:04d}", profile=p, status="failed"))
+            else:
+                profit, f, g = toy_eval(*toy_values(p))
+                out.append(Evaluation(run_id=f"toy-r{n:04d}", profile=p, status="completed", objectives=f,
+                                      constraints=g, profit=profit))
+        return out
+
+    return simulate
+
+
+def test_failed_runs_of_the_first_design_are_not_run_again():
+    batches: list[list[Profile]] = []
+    result = _driver(_failing_simulator({1, 4}, batches), budget=14).run()
+    assert [len(b) for b in batches] == [6, 4, 4]               # the design once, then regular batches
+    assert len(result.evaluations) == 14
+    keys = [SearchDriver._key(p) for b in batches for p in b]
+    assert len(set(keys)) == 14                                 # no point twice
+    assert result.policies
+
+
+def test_all_runs_of_the_first_design_fail():
+    batches: list[list[Profile]] = []
+    result = _driver(_failing_simulator(set(range(6)), batches), budget=14).run()
+    assert [len(b) for b in batches] == [6, 4, 4]               # no model after the design: space-filling batches
+    assert len(result.evaluations) == 14 and [e.status for e in result.evaluations[:6]] == ["failed"] * 6
+    assert len({SearchDriver._key(e.profile) for e in result.evaluations}) == 14
+
+
+def test_a_prior_with_part_of_the_design_gets_the_remaining_points_only():
+    batches: list[list[Profile]] = []
+    _driver(_failing_simulator(set(), batches), budget=6).run()
+    design = batches[0]
+    prior = [Evaluation(run_id=f"toy-r{i:04d}", profile=p, status="completed", objectives=toy_eval(*toy_values(p))[1],
+                        constraints=toy_eval(*toy_values(p))[2], profit=true_profit(p)) for i, p in enumerate(design[:4])]
+    rest: list[list[Profile]] = []
+    _driver(_failing_simulator(set(), rest), budget=6).run(prior=prior)
+    assert rest == [design[4:]]                                 # the two missing points, and nothing else
+
+
+# ----- a stop and a resume equal one uninterrupted search -----
+
+def _recording_simulator(store: list[Evaluation], stop_at_call: int | None = None, offset: int = 0):
+    """A toy simulator that records every evaluation in `store` and raises KeyboardInterrupt after a batch.
+
+    The stop comes on call number `stop_at_call` (from 1), after the whole batch is recorded, as a crash between
+    two batches would come. The run ids count from `offset`, the number of runs made before.
+    """
+    calls = [0]
+
+    def simulate(profiles: list[Profile]) -> list[Evaluation]:
+        calls[0] += 1
+        out = []
+        for p in profiles:
+            profit, f, g = toy_eval(*toy_values(p))
+            out.append(Evaluation(run_id=f"toy-r{offset + len(store) + len(out):04d}", profile=p, status="completed",
+                                  objectives=f, constraints=g, profit=profit))
+        store.extend(out)
+        if calls[0] == stop_at_call:
+            raise KeyboardInterrupt
+        return out
+
+    return simulate
+
+
+def _resume_driver(simulate, budget: int, reserve: int):
+    settings = SearchSettings(epsilon=0.02, budget_runs=budget, initial_policies=3, initial_responses=2,
+                              batch_policies=2, batch_responses=2, seed=1, reserve=reserve)
+    return SearchDriver(toy_domains(), settings, simulate, ["F1", "F2"], ["G1"], "toy",
+                        num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128)
+
+
+@pytest.mark.parametrize("stop_call", [1, 2, 3])
+def test_stop_and_resume_equal_one_search(stop_call):
+    """Budget 14, reserve 4: the batches are the design (6), one of 4 and the reserve (4); stop after each."""
+    whole: list[Evaluation] = []
+    expected = _resume_driver(_recording_simulator(whole), 14, 4).run()
+    assert len(whole) == 14
+    first: list[Evaluation] = []
+    with pytest.raises(KeyboardInterrupt):
+        _resume_driver(_recording_simulator(first, stop_call), 14, 4).run()
+    assert len(first) == [6, 10, 14][stop_call - 1]
+    second: list[Evaluation] = []
+    resumed = _resume_driver(_recording_simulator(second, offset=len(first)), 14, 4).run(prior=list(first))
+    assert len(first) + len(second) == 14
+    assert resumed.evaluations == expected.evaluations
+    assert [(e.profile, e.objectives, e.profit) for e in resumed.evaluations] == \
+        [(e.profile, e.objectives, e.profit) for e in expected.evaluations]
+    assert resumed.policies == expected.policies and resumed.front == expected.front
+    assert resumed.method == expected.method
+
+
+def test_stop_and_resume_twice_equal_one_search():
+    whole: list[Evaluation] = []
+    expected = _resume_driver(_recording_simulator(whole), 14, 4).run()
+    store: list[Evaluation] = []
+    for stop in (1, 1, None):
+        prior = list(store)
+        sim = _recording_simulator(store, stop)                    # one store: the run ids go on from its length
+        driver = _resume_driver(sim, 14, 4)
+        if stop is None:
+            result = driver.run(prior=prior)
+        else:
+            with pytest.raises(KeyboardInterrupt):
+                driver.run(prior=prior)
+    assert result.evaluations == expected.evaluations and result.policies == expected.policies
+    assert result.front == expected.front

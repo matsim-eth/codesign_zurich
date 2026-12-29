@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
-from zrt.search.setorder import front_indices, set_leq, set_lt, strictly_less, worst_indices
+from zrt.search.setorder import beats_delta, front_indices, front_indices_delta, set_leq, set_lt, strictly_less, worst_indices
 
 
 def test_strictly_less():
@@ -54,3 +55,35 @@ def test_front_indices():
     assert front_indices(sets) == [0, 2]
     assert front_indices([]) == []
     assert front_indices([np.array([[1.0]])]) == [0]
+
+
+def test_beats_delta_boundary():
+    A, B = [[0.0, 0.0]], [[0.5, 0.0]]
+    assert beats_delta(A, B, [0.5, 0.5])            # A + 0.5 e_1 = (0.5, 0) <= (0.5, 0)
+    assert not beats_delta(A, B, [0.51, 0.51])
+    assert not beats_delta(B, A, [0.5, 0.5])
+    with pytest.raises(ValueError):
+        beats_delta(A, B, [0.5])
+
+
+def test_bounded_set_never_beats_itself():
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        A = rng.random((rng.integers(1, 5), 3))
+        assert not beats_delta(A, A, [1e-9, 1.0, 5.0])
+    assert not beats_delta([], [[1.0]], [1.0])
+
+
+def test_front_p_eps_lies_within_front_with_delta():
+    rng = np.random.default_rng(1)
+    for _ in range(30):
+        sets = [rng.random((rng.integers(1, 4), 2)) for _ in range(8)]
+        for delta in ([0.01, 0.01], [0.1, 0.3], [2.0, 2.0]):
+            assert set(front_indices(sets)) <= set(front_indices_delta(sets, delta))
+
+
+def test_front_indices_delta_example():
+    sets = [np.array([[1.0, 1.0]]), np.array([[1.3, 1.0]]), np.array([[0.0, 3.0]])]
+    assert front_indices(sets) == [0, 2]
+    assert front_indices_delta(sets, [0.2, 0.2]) == [0, 2]     # 0 beats 1: 1 + 0.2 <= 1.3 in the first objective
+    assert front_indices_delta(sets, [0.5, 0.5]) == [0, 1, 2]  # 0.5 is more than the gap: 1 is kept

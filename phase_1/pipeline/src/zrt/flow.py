@@ -7,7 +7,9 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
     inputs/knob_domains.yaml     definitions, made before the first run
     inputs/metric_definitions.yaml
     evaluations.yaml             every evaluation so far (the checkpoint of a resume)
-    search_result.yaml           the result of a search
+    pending.yaml                 the batch being run: run ids, profiles, job ids and the evaluations of the runs
+                                 that have ended; a resume finishes it first
+    search_result.yaml          the result of a search
     runs/<run_id>/run_record.yaml
     runs/<run_id>/metric_record.yaml
 
@@ -27,8 +29,8 @@ import yaml
 
 from .builder import BuildError, RunBuilder, RunFolder
 from .data import (Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings, Profile, RunFile,
-                   RunRecord, SearchResult, dump_yaml, load_yaml)
-from .executor import Orchestrator, RunExecutor
+                   RunRecord, SearchResult, dump_yaml, from_yaml_text, load_yaml, write_text_atomic)
+from .executor import JobHandle, Orchestrator, RunExecutor
 from .hosts import Host, LocalHost
 from .metrics import MetricExtractor, RunOutputs
 from .report import ReportBuilder
@@ -41,6 +43,27 @@ class EvaluationFile(Model):
 
     experiment: str
     evaluations: list[Evaluation] = []
+
+
+class PendingRun(Model):
+    """One run of the batch in progress: its place in the batch, its profile, its job and its evaluation."""
+
+    run_id: str
+    index: int
+    profile: Profile
+    job_id: str | None = None            # set when the job is submitted
+    evaluation: Evaluation | None = None  # set when the run has ended
+
+
+class PendingBatch(Model):
+    """The content of pending.yaml: the batch being run, in the order of its profiles.
+
+    `done` is true, with no runs, when the batch has been appended to evaluations.yaml.
+    """
+
+    experiment: str
+    done: bool = True
+    runs: list[PendingRun] = []
 
 
 def inside_git_repository(path: Path) -> bool:
@@ -88,6 +111,7 @@ class ExperimentFlow:
         self.evaluations: list[Evaluation] = []
         self.failed: list[str] = []          # the run ids of a pilot that did not complete
         self._loaded = False
+        self._pending: PendingBatch | None = None    # the interrupted batch that a resume finishes first
 
     # -- files -------------------------------------------------------------------------------------
 
@@ -128,6 +152,10 @@ class ExperimentFlow:
         return self.results_dir / "evaluations.yaml"
 
     @property
+    def pending_path(self) -> Path:
+        return self.results_dir / "pending.yaml"
+
+    @property
     def entry_path(self) -> Path:
         return self.results_dir / "experiment_entry.yaml"
 
@@ -147,8 +175,20 @@ class ExperimentFlow:
         if self.evaluations_path.is_file():
             self.evaluations = load_yaml(self.evaluations_path, EvaluationFile).evaluations
             log.info("resuming with %d earlier evaluations", len(self.evaluations))
+        self._pending = None
+        if self.pending_path.is_file():
+            batch = load_yaml(self.pending_path, PendingBatch)
+            if not batch.done:
+                if {r.run_id for r in batch.runs} <= {e.run_id for e in self.evaluations}:
+                    log.info("the pending batch is already in the evaluations")   # the stop came between two writes
+                    self._save_pending(PendingBatch(experiment=self.experiment.experiment_id, done=True))
+                else:
+                    self._pending = batch
+                    log.info("a batch of %d runs was interrupted: it is finished first", len(batch.runs))
         pattern = re.compile(rf"^{re.escape(self.experiment.experiment_id)}-r(\d+)$")
         names = [e.run_id for e in self.evaluations]
+        if self._pending is not None:
+            names += [r.run_id for r in self._pending.runs]
         runs = self.results_dir / "runs"
         if runs.is_dir():
             names += [p.name for p in runs.iterdir() if p.is_dir()]
@@ -204,9 +244,7 @@ class ExperimentFlow:
             "status": status,
             "runs": sorted(p.name for p in runs.iterdir() if p.is_dir()) if runs.is_dir() else [],
         }
-        self.entry_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.entry_path.open("w", encoding="utf-8", newline="\n") as f:
-            f.write(yaml.safe_dump(entry, sort_keys=False, allow_unicode=True))
+        write_text_atomic(self.entry_path, yaml.safe_dump(entry, sort_keys=False, allow_unicode=True))
 
     # -- pre-flight --------------------------------------------------------------------------------
 
@@ -276,9 +314,12 @@ class ExperimentFlow:
 
     def run_file_for(self, profile: Profile, index: int) -> RunFile:
         exp = self.experiment
+        settings = exp.run_settings
+        if profile.seed is not None:      # a repeated run of the search's reserve has its own seed
+            settings = settings.model_copy(update={"seed": profile.seed})
         return RunFile(run_id=f"{exp.experiment_id}-r{index:04d}", experiment=exp.experiment_id,
                        scenario=exp.scenario, municipality=profile.municipality, operator=profile.operator,
-                       reference_run=self.reference_id, settings=exp.run_settings)
+                       reference_run=self.reference_id, settings=settings)
 
     # -- outputs -----------------------------------------------------------------------------------
 
@@ -356,11 +397,14 @@ class ExperimentFlow:
         """Run the profiles and return one evaluation each, in the same order (the search driver's simulator)."""
         reference = self.ensure_reference()
         self._load_state()
-        defs = self.definitions
-        objective_names = [m.name for m in defs.objectives()]
-        constraints = defs.constraints()
-        runs = [self.run_file_for(p, self._counter + i) for i, p in enumerate(profiles)]  # type: ignore[operator]
+        self._finish_pending(reference)
+        first = self._counter
+        runs = [self.run_file_for(p, first + i) for i, p in enumerate(profiles)]  # type: ignore[operator]
         self._counter += len(profiles)  # type: ignore[operator]
+        batch = PendingBatch(experiment=self.experiment.experiment_id, done=False,
+                             runs=[PendingRun(run_id=r.run_id, index=first + i, profile=p)  # type: ignore[operator]
+                                   for i, (r, p) in enumerate(zip(runs, profiles))])
+        self._save_pending(batch)       # before the first run is built: a stop from here on is resumable
 
         results: dict[int, Evaluation] = {}
         folders: dict[int, RunFolder] = {}
@@ -373,16 +417,112 @@ class ExperimentFlow:
             except Exception as exc:  # a failure while building one run must not stop the experiment
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
                 results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}")[1]
-        order = sorted(folders)
-        records = self.orchestrator.run_all([folders[i] for i in order]) if order else []
-        for i, record in zip(order, records):
+            if i in results:
+                batch.runs[i].evaluation = results[i]
+        self._save_pending(batch)
+        return self._run_batch(batch, runs, folders, results, reference)
+
+    def _save_pending(self, batch: PendingBatch) -> None:
+        dump_yaml(batch, self.pending_path)
+
+    def _run_batch(self, batch: PendingBatch, runs: list[RunFile], folders: dict[int, RunFolder],
+                   results: dict[int, Evaluation], reference: RunOutputs,
+                   handles: dict[str, JobHandle] | None = None) -> list[Evaluation]:
+        """Run the folders of a batch, record each run as it ends, then append the batch to the evaluations.
+
+        `results` holds the evaluations already known, by position in the batch. `handles` maps the run id of a
+        job submitted by an earlier process to its handle: the job is polled, not submitted again. The batch is
+        appended to evaluations.yaml in the order of its profiles, and pending.yaml is marked done after that.
+        """
+        defs = self.definitions
+        objective_names = [m.name for m in defs.objectives()]
+        constraints = defs.constraints()
+        position = {run.run_id: i for i, run in enumerate(runs)}
+
+        def settle(i: int, record: RunRecord) -> None:
             self._save_record(record)
             results[i] = self._evaluate(runs[i], folders[i], record, reference, objective_names, constraints)
+            batch.runs[i].evaluation = results[i]
+            self._save_pending(batch)
+
+        def on_record(folder: RunFolder, record: RunRecord) -> None:
+            settle(position[folder.run_id], record)
+
+        def on_submit(folder: RunFolder, handle: JobHandle) -> None:
+            batch.runs[position[folder.run_id]].job_id = handle.job_id
+            self._save_pending(batch)
+
+        order = sorted(folders)
+        known = handles or {}
+        old = {k: known[folders[i].run_id] for k, i in enumerate(order) if folders[i].run_id in known}
+        records = (self.orchestrator.run_all([folders[i] for i in order], on_record=on_record,
+                                             on_submit=on_submit, handles=old) if order else [])
+        for i, record in zip(order, records):
+            if i not in results:      # the callback of the orchestrator did not settle this run
+                settle(i, record)
         new = [results[i] for i in range(len(runs))]
         self.evaluations.extend(new)
         self._save_evaluations()
+        self._save_pending(PendingBatch(experiment=self.experiment.experiment_id, done=True))
+        self._pending = None
         self._write_entry("running")
         return new
+
+    def _final_record(self, folder: RunFolder) -> RunRecord | None:
+        """The final record of a run of an interrupted batch, from the results folder or the run folder."""
+        path = self._record_path(folder.run_id)
+        try:
+            if path.is_file():
+                return load_yaml(path, RunRecord)
+            if self.host.exists(folder.record_file):
+                record = from_yaml_text(self.host.read_text(folder.record_file), RunRecord)
+                return record if record.run_id == folder.run_id else None
+        except Exception as exc:     # a record cut by the stop: the run is polled or run again
+            log.warning("the record of run %s cannot be read: %s", folder.run_id, exc)
+        return None
+
+    def _finish_pending(self, reference: RunOutputs) -> None:
+        """Finish the batch that an earlier process left (pending.yaml not done), then append it to the evaluations.
+
+        A run with an evaluation in the file keeps it. A run with a final record is evaluated from that record.
+        A run with a job id is polled until its job ends. A run without a job is submitted now. The run ids of
+        the batch are the ones it had, in the order of its profiles.
+        """
+        batch = self._pending
+        if batch is None:
+            return
+        runs = [self.run_file_for(r.profile, r.index) for r in batch.runs]
+        results = {i: r.evaluation for i, r in enumerate(batch.runs) if r.evaluation is not None}
+        folders: dict[int, RunFolder] = {}
+        handles: dict[int, JobHandle] = {}
+        defs = self.definitions
+        for i, run in enumerate(runs):
+            if i in results:
+                continue
+            folder = self._folder(run.run_id)
+            record = self._final_record(folder)
+            if record is not None:
+                folders[i] = folder
+                self._save_record(record)
+                results[i] = self._evaluate(run, folder, record, reference,
+                                            [m.name for m in defs.objectives()], defs.constraints())
+                batch.runs[i].evaluation = results[i]
+                continue
+            try:
+                if not self.host.exists(folder.run_file):       # stopped before the folder was built
+                    folder = self.builder.build(run, self.domains, overwrite=True)
+            except Exception as exc:
+                log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
+                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}")[1]
+                batch.runs[i].evaluation = results[i]
+                continue
+            folders[i] = folder
+            if batch.runs[i].job_id is not None:
+                handles[i] = JobHandle(run_id=run.run_id, job_id=batch.runs[i].job_id, folder=folder)
+        todo = {i: f for i, f in folders.items() if i not in results}
+        log.info("finishing the interrupted batch: %d runs, %d evaluated, %d to poll, %d to submit",
+                 len(runs), len(results), len(handles), len(todo) - len(handles))
+        self._run_batch(batch, runs, todo, results, reference, {runs[i].run_id: h for i, h in handles.items()})
 
     def _evaluate(self, run: RunFile, folder: RunFolder, record: RunRecord, reference: RunOutputs,
                   objective_names: list[str], constraints: list) -> Evaluation:
@@ -414,7 +554,7 @@ class ExperimentFlow:
         self.check()
         self._load_state()
         self._write_entry("running")
-        self.ensure_reference()
+        self._finish_pending(self.ensure_reference())
         result: SearchResult | None = None
         self.failed = []
         if exp.search is None:

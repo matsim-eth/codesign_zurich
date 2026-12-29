@@ -199,6 +199,19 @@ def test_run_files_of_the_flow(tmp_path):
     run = flow.run_file_for(profile(0.1, 0.2, 3.0, 4), 7)
     assert run.run_id == "toy-r0007" and run.reference_run == "toy-ref"
     assert run.operator.knobs["fleet_size"] == 4
+    assert run.settings.seed == flow.experiment.run_settings.seed     # no seed in the profile: the experiment's
+
+
+def test_reserve_run_gets_its_own_seed(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    base = flow.experiment.run_settings.seed
+    p = profile(0.1, 0.2, 3.0, 4).model_copy(update={"seed": base + 1234})
+    run = flow.run_file_for(p, 3)
+    assert run.settings.seed == base + 1234
+    assert run.settings.iterations == flow.experiment.run_settings.iterations      # the rest is unchanged
+    assert flow.experiment.run_settings.seed == base                               # the experiment is not changed
+    assert flow.run_file_for(profile(0.1, 0.2, 3.0, 4), 4).settings.seed == base
 
 
 def test_simulate_order_and_objective_signs(tmp_path):

@@ -141,3 +141,38 @@ def test_sleeps_use_the_poll_interval():
     orch.sleep = seen.append
     orch.run_all(folders)
     assert seen and set(seen) == {3.0}
+
+
+def test_callbacks_are_called_once_per_run_with_the_final_record():
+    states = {"e1-r0001": ["RUNNING", "RUNNING", "COMPLETED"], "e1-r0002": ["COMPLETED"],
+              "e1-r0003": ["PENDING", "FAILED"]}
+    host, folders, ex, orch, ids = setup(states=states, fail_sbatch={"e1-r0004"}, n=4, max_parallel=2)
+    seen: list[tuple[str, str]] = []
+    jobs: dict[str, str] = {}
+    records = orch.run_all(folders, on_record=lambda f, r: seen.append((f.run_id, r.status)),
+                           on_submit=lambda f, h: jobs.update({f.run_id: h.job_id}))
+    assert sorted(i for i, _ in seen) == ids                       # once per run, whatever the way it ended
+    assert dict(seen) == {r.run_id: r.status for r in records}
+    assert [r.status for r in records] == ["completed", "completed", "failed", "failed"]
+    assert set(jobs) == set(ids[:3])                               # the fourth submission failed: no job
+    assert all(jobs[r.run_id] == r.slurm_job_id for r in records[:3])
+
+
+def test_a_failing_callback_does_not_stop_the_other_runs():
+    host, folders, ex, orch, ids = setup(n=3)
+
+    def broken(folder, record):
+        raise RuntimeError("disk full")
+
+    records = orch.run_all(folders, on_record=broken)
+    assert [r.status for r in records] == ["completed"] * 3
+
+
+def test_a_job_of_an_earlier_process_is_polled_and_not_submitted_again():
+    host, folders, ex, orch, ids = setup(n=3, max_parallel=1)
+    first = ex.submit(folders[1])                                  # the earlier process submitted run 2
+    ex.submit_order.clear()
+    seen: list[str] = []
+    records = orch.run_all(folders, on_record=lambda f, r: seen.append(f.run_id), handles={1: first})
+    assert ex.submit_order == [ids[0], ids[2]]
+    assert [r.status for r in records] == ["completed"] * 3 and sorted(seen) == ids
