@@ -531,22 +531,30 @@ $c_{\text{km}}$, $\eta$, $v$ and $\bar B$ are inputs of the game file. They are 
 calibrated model, and recorded in section \emph{Experiments} with each run of the game.
 
 \blockhead{True answer}
-For a class $c$, the logit probabilities $P_c(m)$ give the expected number of choices of $m$, and
+The true answer is the one of the game at the sample size $s$ of the search. A run keeps
+$\lceil s\, n_c \rceil$ persons of class $c$, and its values are divided by $s$. The true answer counts the same
+persons and divides by the same $s$. For a class $c$, the logit probabilities $P_c(m)$ give the expected number of
+choices of $m$, and
 $\ln \sum_m e^{V_m} + \gamma_{\mathrm{E}}$, with $\gamma_{\mathrm{E}}$ the Euler--Mascheroni constant, is the
 expected utility of the choice. Every metric and money flow above is a sum or a mean of such terms over fixed persons,
 so its expected value over the seed has a closed form. A separate program, \texttt{zrt.game.truth}, which does not
 import \texttt{zrt.search}, evaluates it on a grid of the knob domains and computes $\mathrm{BR}_\varepsilon$,
 $W_\varepsilon$, $O_\varepsilon$, $Q_\varepsilon$, $P_\varepsilon$ and $P_{\varepsilon,\delta}$ (\texttt{scoping.tex},
-\emph{Target}) by enumeration.
+\emph{Target}) by enumeration. Its option \texttt{-{}-sample-size} gives $s$, which is
+\texttt{run\_settings.sample\_size} of the experiment file. The output records $\varepsilon$, $\delta$ and $s$.
 
 \blockhead{Measures of the search}
-The module \texttt{zrt.game.compare} compares a search result with the true answer. It reports:
+The module \texttt{zrt.game.compare} compares a search result with the true answer. It refuses a result and a true
+answer with a different $\varepsilon$, $\delta$ or $s$. The search result does not record $s$: the program reads it
+from the experiment file, by default the copy \path{inputs/experiment.yaml} beside the search result. It reports:
 \begin{itemize}
   \item the share of the policies evaluated whose estimated $\varepsilon$-best responses all have a true profit
   within $\varepsilon + \delta_\Pi$ of the true best, with $\delta_\Pi$ 1\,\% of the range of the true profit;
   \item whether every policy of the estimated front lies in the true $Q_\varepsilon$;
-  \item the hypervolume of the true worst outcomes of the estimated front, as a share of that of the true
-  $P_{\varepsilon,\delta}$, from the componentwise worst point of the true $O_\varepsilon$.
+  \item a hypervolume share. The numerator is the hypervolume of the true worst outcomes of the policies of the
+  estimated front that lie in the true $Q_\varepsilon$; a policy outside $Q_\varepsilon$ adds nothing. The
+  denominator is the hypervolume of the true $P_{\varepsilon,\delta}$. The reference point of both is the
+  componentwise worst point of the true $O_\varepsilon$ over $Q_\varepsilon$.
 \end{itemize}
 The targets of the first and the third measure, at least 90\,\% each, belong to the Jira task \emph{Budget of runs},
 which fixes the budget (Lorenzo, 22 Dec 2026).
@@ -586,6 +594,14 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   submitting a second one. Beside each local copy of the outputs of a run, a file names the job that produced
   them; a copy of another job is moved aside and fetched again, and a run built or submitted again always gets a
   new copy.
+  \item \textbf{Lock and resume} (Lorenzo, 29 Dec 2026; Jira task \emph{Fixes from Ilia's review of pull request
+  \#5}): one flow runs on a results folder at a time. At its start, the flow creates the file \path{flow.lock}
+  there, with its process id and start time in UTC, and it removes the file at its end, also after an error. While
+  the file exists, another call stops. On a resume, a run of the pending batch counts as built only when its folder
+  has \path{build_info.yaml}, which the run builder writes last, and its run file has the knobs and the seed of the
+  run. Any other folder is moved aside and built again; its job, if it has one, is cancelled, and the run is
+  submitted again. A run record counts only if it belongs to the job of the pending batch. With the game host, the
+  game file is copied with the other inputs, and a change of it stops a resume.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -720,6 +736,8 @@ Keys (Lorenzo, 21 Dec 2026): \texttt{experiment} and \texttt{knobs}. Each entry 
 \texttt{unit}, \texttt{fixed\_value} and \texttt{form}. The package fixes the owner and the type
 of a knob. A free placement knob is not searched. The form is checked against the form of the domains, and the
 applier of the knob implements it.
+The bounds of an integer knob are integers. A free knob, without \texttt{fixed\_value}, has at least two values,
+and so has each component of a free integer knob: a knob with one value is a fixed knob (Lorenzo, 29 Dec 2026).
 
 \subsection{Experiment file}
 
@@ -833,6 +851,7 @@ One per experiment.
 \typerow{feasible policies}{for each policy, whether the estimated constraints hold on all its estimated $\varepsilon$-best responses (the estimated set $Q_\varepsilon$)}{---}
 \typerow{front}{the indices of the policies of the estimated front $P_{\varepsilon,\delta}$}{---}
 \typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
+\typerow{versions}{the versions of Python, torch and BoTorch that made the result (Lorenzo, 29 Dec 2026)}{a seeded search repeats only with the same versions; \path{phase_1/pipeline/constraints.txt} lists the tested versions}
 \tabend
 
 \subsection{Results folder}
@@ -1483,6 +1502,7 @@ chooses the implementation and records it here.
 \quadrow{29 Dec 2026}{Runner options and reference runs (Jira task \emph{Reference run: same scenario, runner options from appliers}; section \emph{Run builder}): an applier may pass \texttt{-{}-drt-vehicles}, \texttt{-{}-mode-parameter:<p>} and \texttt{-{}-cost-parameter:<p>}, written to \path{runner_options.yaml}; the pre-flight check stops an experiment whose two scenarios differ; a reference run takes no knob of the municipality, and the builder calls no applier of the robotaxi settings for it; the example experiment uses the supplied config for both scenarios; 483 tests}{\path{phase_1/pipeline/}}{\texttt{d0888710f}}
 \quadrow{29 Dec 2026}{The report command (Jira task \emph{Report command after the experiments}; section \emph{Report builder}): \texttt{zrt report} builds the report once every experiment of the report file is done; \texttt{zrt experiment} marks its experiment done, then calls the same function, and leaves the report for later when another experiment is not done; the pre-flight check reads the report file; 504 tests}{\path{phase_1/pipeline/}}{\texttt{5222904e7}}
 \quadrow{29 Dec 2026}{The fixes of the review of the polish (Jira task \emph{Fixes from Ilia's review of pull request \#3}; section \emph{Metric extraction}): a money flow has the key \texttt{extensive}, and only an extensive flow is divided by $s$; a part of zero total weight is left out of the outer aggregation; the ratio to the reference needs $m(r_0) > 0$. \texttt{scoping.tex} states the seven rules of the review; 521 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}}{\texttt{190c75544}}
+\quadrow{29 Dec 2026}{The fixes of the review of the test game (Jira task \emph{Fixes from Ilia's review of pull request \#5}; sections \emph{Test game}, \emph{Experiment register}, \emph{Knob domains} and \emph{Search result}): the true answer at the sample size $s$; the hypervolume share over the front policies in the true $Q_\varepsilon$, with $P_{\varepsilon,\delta}$ as denominator; the comparison refuses another $\varepsilon$, $\delta$ or $s$; tests that compare the estimate with the true answer; a lock of the results folder; a resume that rebuilds a folder without \path{build_info.yaml} or of another run; the game file among the input copies; knob domains with one value refused; the versions of Python, torch and BoTorch in the search result, and \path{constraints.txt}; 559 tests}{\path{phase_1/pipeline/}}{\texttt{91bef6d58}}
 \tabend
 
 \section{Experiments}
