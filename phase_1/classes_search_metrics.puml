@@ -42,6 +42,7 @@ package "zrt.search.players" as PP {
     +begin_round(seed) : None
     +update(X_m, X_o, profit) : None
     +best_responses(x_m) : tuple[Tensor, Tensor, Tensor]
+    +best_response_draws(x_m, n_draws, seed) : tuple[Tensor, Tensor, Tensor]
     +best_response_probabilities(x_m) : Tensor
     +propose(x_m, q) : Tensor
     +improve(profile, direction, t_max) : Strategy | None
@@ -52,6 +53,7 @@ package "zrt.search.players" as PP {
     +operator: Operator
     +k: int
     +h: int
+    +feasibility_level: float
     +num_restarts: int
     +raw_samples: int
     +seed: int
@@ -75,6 +77,7 @@ package "zrt.search.players" as PP {
     +feasible: bool
     +g_worst: Tensor | None
     +br_prob: Tensor | None
+    +p_feasible: float | None
   }
 }
 

@@ -24,6 +24,7 @@ from zrt.data import (
     RunSettings,
     ScenarioRef,
     SearchResult,
+    SearchSettings,
     Strategy,
     TimeBins,
     TimeWindow,
@@ -489,6 +490,14 @@ def test_search_result_and_experiment():
         Experiment(**{**exp.model_dump(), "max_parallel": 0})
     with pytest.raises(ValidationError):
         Experiment(**{**exp.model_dump(), "status": "paused"})
+
+
+def test_feasibility_level_of_the_search_settings():
+    assert SearchSettings(epsilon=0.1, budget_runs=5).feasibility_level == 0.95
+    assert SearchSettings(epsilon=0.1, budget_runs=5, feasibility_level=0.8).feasibility_level == 0.8
+    for level in (0, 1, -0.1, 1.5):
+        with pytest.raises(ValidationError):
+            SearchSettings(epsilon=0.1, budget_runs=5, feasibility_level=level)
 
 
 # ---------------------------------------------------------------- YAML round trips of the examples

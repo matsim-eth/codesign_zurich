@@ -50,7 +50,8 @@ class SearchDriver:
                                          len(constraint_names), num_restarts=num_restarts,
                                          raw_samples=raw_samples, seed=seed,
                                          hv_approx_min_objectives=settings.hv_approx_min_objectives,
-                                         hv_alpha=settings.hv_alpha)
+                                         hv_alpha=settings.hv_alpha,
+                                         feasibility_level=settings.feasibility_level)
         self.evaluations: list[Evaluation] = []
         self._ready = False
         self._note = ""
@@ -298,6 +299,7 @@ class SearchDriver:
                     outcome_std=a.std.tolist(),
                     feasible=a.feasible,
                     best_response_probability=[] if a.br_prob is None else a.br_prob.tolist(),
+                    feasible_probability=a.p_feasible,
                 ))
                 outcome_sets.append(a.outcomes)
                 feasible.append(a.feasible)
@@ -308,7 +310,8 @@ class SearchDriver:
         rule = "violation" if self.constraint_names and policies and not ok else self.municipality.objective_rule
         method = {"name": "nested BO, shared profit GP", "acquisition_policies": self.municipality.acquisition,
                   "acquisition_responses": "qLogNEI", "epsilon": s.epsilon, "budget_runs": s.budget_runs,
-                  "reserve_runs": s.reserve, "policy_rule": rule, "hypervolume_alpha": self.municipality.alpha()}
+                  "reserve_runs": s.reserve, "policy_rule": rule, "hypervolume_alpha": self.municipality.alpha(),
+                  "feasibility_level": s.feasibility_level}
         if not policies:
             method["note"] = self._note or "no policy estimate: no model could be fitted"
         return SearchResult(
