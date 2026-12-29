@@ -101,9 +101,25 @@ def toy_outputs(knobs_m: dict, knobs_o: dict) -> tuple[str, str]:
     return modes, money
 
 
+class OutputsHost(FakeHost):
+    """A FakeHost that records what is fetched and copies a single file to the target itself, as real hosts do."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fetched: list[str] = []
+
+    def get(self, remote: str, local: Path) -> None:
+        self.fetched.append(remote)
+        if remote in self.files:
+            Path(local).parent.mkdir(parents=True, exist_ok=True)
+            Path(local).write_text(self.files[remote], encoding="utf-8")
+        else:
+            super().get(remote, local)
+
+
 def make_host(tmp_path: Path, fail: set[str] = frozenset()) -> tuple[FakeHost, list[str]]:
     """A fake host: sbatch writes the run's synthetic outputs into tmp_path/outputs/<run id>."""
-    host = FakeHost()
+    host = OutputsHost()
     host.files[f"{SCEN}/toy_config.xml"] = CONFIG
     host.respond(r"describe --tags", CommandResult(0, "model-v2\n", ""))
     submitted: list[str] = []
@@ -747,6 +763,75 @@ def test_the_cache_of_a_polled_run_is_not_retired(tmp_path):
     make_flow(tmp_path, host, extra).run()
     assert submitted == ["toy-ref", "toy-r0000"]
     assert cache.is_dir() and not cache.with_name("toy-r0000.old1").exists()
+
+
+def _cached(cache: Path) -> list[str]:
+    return sorted(p.relative_to(cache).as_posix() for p in cache.rglob("*") if p.is_file())
+
+
+def _run_with_outputs(tmp_path: Path, files: dict[str, str]):
+    """A flow with the default outputs, and one completed run whose output folder on the host holds `files`."""
+    host, _ = make_host(tmp_path)
+    for name, text in files.items():
+        host.files[f"/home/u/zrt_runs/toy/toy-r0000/outputs/{name}"] = text
+    flow = make_flow(tmp_path, host, {}, outputs_for=None)
+    record = RunRecord(run_id="toy-r0000", status="completed", code_version="abcdef1", slurm_job_id="100",
+                       end_time="2026-01-01T01:00:00Z")
+    return host, flow, flow._folder("toy-r0000"), record
+
+
+def test_only_the_needed_outputs_reach_the_cache(tmp_path):
+    host, _ = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    job = next(fn for pattern, fn in host.responses if pattern.pattern == "sbatch")
+
+    def with_extra_files(command: str) -> CommandResult:
+        result = job(command)
+        root = re.search(r"sbatch --parsable '?([^' ]+)", command).group(1).rsplit("/", 1)[0]
+        for name in ("events.xml", "other.csv", "ITERS/it.1/x.csv"):
+            host.files[f"{root}/outputs/{name}"] = "extra"
+        return result
+
+    host.responses.insert(0, (re.compile("sbatch"), with_extra_files))
+    flow = make_flow(tmp_path, host, {}, outputs_for=None)
+    ev = flow.simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    for run_id in ("toy-ref", "toy-r0000"):
+        assert _cached(tmp_path / "cache" / "outputs" / "toy" / run_id) == ["modestats.csv", "money.csv"]
+    assert ev.status == "completed" and ev.objectives[0] == pytest.approx(toy_car(0.2, 0.3, 4.0))
+    rec = load_yaml(flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord)
+    assert rec.missing == {} and rec.money_flows is not None
+
+
+def test_a_needed_output_in_a_folder_keeps_its_path(tmp_path, monkeypatch):
+    monkeypatch.setitem(PROVIDERS, "toy:share", NestedProvider())
+    host, flow, folder, record = _run_with_outputs(
+        tmp_path, {"ITERS/it.1/x.csv": "x", "ITERS/it.1/y.csv": "y", "money.csv": "m"})
+    assert _cached(flow.outputs_for(folder, record).root) == ["ITERS/it.1/x.csv", "money.csv"]
+
+
+def test_a_second_call_for_the_same_job_fetches_nothing(tmp_path):
+    host, flow, folder, record = _run_with_outputs(tmp_path, {"modestats.csv": "a", "money.csv": "m"})
+    flow.outputs_for(folder, record)
+    assert len(host.fetched) == 2
+    assert _cached(flow.outputs_for(folder, record).root) == ["modestats.csv", "money.csv"]
+    assert len(host.fetched) == 2
+
+
+def test_an_output_needed_later_is_added_to_the_cache(tmp_path):
+    host, flow, folder, record = _run_with_outputs(tmp_path, {"modestats.csv": "a"})
+    out = flow.outputs_for(folder, record)
+    assert _cached(out.root) == ["modestats.csv"] and out.missing(["money.csv"]) == ["money.csv"]
+    host.files[f"{folder.outputs_dir}/money.csv"] = "m"
+    assert _cached(flow.outputs_for(folder, record).root) == ["modestats.csv", "money.csv"]
+    assert [p.rsplit("/", 1)[1] for p in host.fetched] == ["modestats.csv", "money.csv"]
+    assert not out.root.with_name("toy-r0000.old1").exists()
+
+
+def test_a_missing_output_folder_leaves_no_cache(tmp_path):
+    host, flow, folder, record = _run_with_outputs(tmp_path, {})
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        flow.outputs_for(folder, record)
+    assert not (tmp_path / "cache" / "outputs" / "toy" / "toy-r0000").exists()
 
 
 # -- pre-flight: the patterns of the outputs ------------------------------------------------------------

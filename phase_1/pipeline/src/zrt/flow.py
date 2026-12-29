@@ -15,8 +15,8 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
     runs/<run_id>/run_record.yaml
     runs/<run_id>/metric_record.yaml
 
-The raw outputs of the runs are copied to `<local_cache_dir>/outputs/<experiment_id>/<run_id>/`, outside every
-git repository. Beside each copy, `<run_id>.source.yaml` names the job that produced it.
+The raw outputs that the providers need are copied to `<local_cache_dir>/outputs/<experiment_id>/<run_id>/`,
+outside every git repository. Beside each copy, `<run_id>.source.yaml` names the job that produced it.
 """
 from __future__ import annotations
 
@@ -291,6 +291,21 @@ class ExperimentFlow:
         ex = self.extractor
         return (ex.provider if hasattr(ex, "provider") else ex._provider)(import_path)  # type: ignore[attr-defined]
 
+    def _provider_paths(self) -> list[str]:
+        """The import paths of every quantity provider and money-flow provider of the metric definitions."""
+        defs = self.definitions
+        paths = [m.provider for m in defs.metrics]
+        if defs.money_flows is not None:
+            paths += [fd.provider for fd in (defs.money_flows.tax, defs.money_flows.subsidy,
+                                             defs.money_flows.incentives, defs.money_flows.revenue,
+                                             defs.money_flows.operating_cost) if fd is not None]
+        return list(dict.fromkeys(paths))
+
+    def _needed_outputs(self) -> list[str]:
+        """The output files that the providers read, each once, as paths relative to the output folder."""
+        return sorted({needed for path in self._provider_paths()
+                       for needed in self._provider(path).needed_outputs})  # type: ignore[attr-defined]
+
     def _needed_knobs(self) -> list[str]:
         exp = self.experiment
         names: set[str] = set(exp.scenario.people_knobs) | set(exp.reference_scenario.people_knobs)
@@ -318,13 +333,8 @@ class ExperimentFlow:
             problems.append(f"scenario and reference_scenario differ in {', '.join(fields)}: a reference run has "
                             f"the scenario of the runs of its experiment")
         defs = self.definitions
-        paths = [m.provider for m in defs.metrics]
-        if defs.money_flows is not None:
-            paths += [fd.provider for fd in (defs.money_flows.tax, defs.money_flows.subsidy,
-                                             defs.money_flows.incentives, defs.money_flows.revenue,
-                                             defs.money_flows.operating_cost) if fd is not None]
         keep = exp.run_settings.outputs_to_keep
-        for path in dict.fromkeys(paths):
+        for path in self._provider_paths():
             for needed in self._provider(path).needed_outputs:  # type: ignore[attr-defined]
                 if not any(glob_matches(needed, pattern) for pattern in keep):
                     problems.append(f"provider '{path}' needs the output '{needed}', which no pattern of "
@@ -414,8 +424,16 @@ class ExperimentFlow:
                 log.info("the cache of run %s is not from job %s: it is fetched again", folder.run_id,
                          record.slurm_job_id)
                 self._retire_cache(folder.run_id)
-        if not cache.exists():
-            self.host.get(folder.outputs_dir, cache)
+        fresh = not cache.exists()
+        if fresh and not self.host.exists(folder.outputs_dir):
+            raise FileNotFoundError(f"the output folder {folder.outputs_dir} of run {folder.run_id} does not exist")
+        cache.mkdir(parents=True, exist_ok=True)
+        # only what the providers read is copied; a file of the same job that is needed since then is added
+        for needed in self._needed_outputs():
+            remote = f"{folder.outputs_dir}/{needed}"
+            if not (cache / needed).exists() and self.host.exists(remote):
+                self.host.get(remote, cache / needed)
+        if fresh:      # written last: a copy that was interrupted has no source and is fetched again
             write_text_atomic(source, yaml.safe_dump(made_by, sort_keys=False))
         return RunOutputs(cache, folder.run_id, sample)
 
