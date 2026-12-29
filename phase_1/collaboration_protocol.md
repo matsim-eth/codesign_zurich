@@ -90,14 +90,26 @@ merged.
   ```
 
 - A reviewer writes each doubt about some lines as a comment on them: in the tab *Files changed*, move the mouse
-  over the line, click the blue comment icon, write the doubt, and click *Start a review*. A doubt about the
-  whole pull request goes into the summary of the review.
-- To send the review, click *Submit review*, write the summary, choose *Request changes* while a doubt is open
-  (otherwise *Approve*), and click *Submit review*. Until then, only the reviewer sees the comments.
+  over the line, click the blue icon *Add comment*, and write the doubt. Click *Start a review* for the first
+  comment, and *Add review comment* for the next ones. A doubt about the whole pull request goes into the summary
+  of the review.
+- To send the review, click the green button *Submit review*, write the summary, choose *Request changes* while a
+  doubt is open (otherwise *Approve*; *Comment* is selected by default), and click *Submit review*. Until then,
+  only the reviewer sees the comments.
 - The author answers below each comment, pushes the fixes to the same branch, and asks for a new review with the
   icon *Re-request review* next to the reviewer's name, under *Reviewers*. When a doubt is answered, the reviewer
-  who wrote it clicks *Resolve conversation* under it. GitHub merges into `cmdp_codesign` only when every
-  conversation on the code is resolved.
+  who wrote it clicks *Resolve conversation* under it. This is our convention: GitHub lets the author, and anyone
+  with write access, resolve a conversation too.
+- After the fixes, the reviewer sends a new review of the type *Approve*. Resolving the conversations does not lift
+  the state *Changes requested*: GitHub keeps the merge blocked until the reviewer approves. A doubt in the summary
+  of a review is not a conversation, so only this state holds it.
+- GitHub merges into `cmdp_codesign` only when every conversation on the code is resolved. A pull request based on
+  another branch, in a stack, gets this rule when it is retargeted to `cmdp_codesign`.
+- In a stack of pull requests, each based on the branch of the one before:
+  - a fault that an earlier pull request brought in, and that a later one still has, gets its comment on the
+    earlier pull request; the summary of the review of the later one names it;
+  - the fixes of a pull request on which others are stacked go into a new pull request at the top of the stack.
+    The author answers below each comment with the commit that fixes it.
 - Work outside the pull request, such as a fault in other code, goes into a Jira issue (section 4), linked in a
   comment. A decision reached in a review goes into the Jira issue of the pull request, as
   "Decided (name, date): ..." (section 2).
