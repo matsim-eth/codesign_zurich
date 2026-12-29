@@ -1,0 +1,38 @@
+# The test game (phase_1/spec.tex, Test game): robustness test, the search without a stop. Invented values.
+# The full search of experiment_full_s1.yaml under another id. It is the reference for experiment_robust_resume.yaml:
+#   zrt experiment examples/game/experiment_robust_whole.yaml --host game
+experiment_id: game-robust-whole
+purpose: Robustness test of the search driver on the synthetic game, the search without a stop, 150 runs.
+scenario:
+  model_tag: game-v1
+  config: game_config.xml
+reference_scenario:
+  model_tag: game-v1
+  config: game_config.xml
+knob_domains: knob_domains.yaml
+metric_definitions: metric_definitions.yaml
+run_settings:
+  sample_size: 1.0
+  iterations: 1
+  seed: 1
+  resources:
+    cpus: 1
+    mem_per_cpu_mb: 2560
+    java_heap_gb: 1
+    time: "00:10:00"
+  code_version: 9a3e5c1
+  outputs_to_keep:
+    - game_persons.csv
+    - game_fleet.csv
+search:
+  epsilon: 25.0
+  delta: [20.0, 0.01]        # car vehicle-km; CHF of money utility
+  budget_runs: 150           # 10 policies x 4 responses in the first design, then batches of 4 x 3
+  reserve: 10                # the last 10 runs re-evaluate the worst eps-best responses of the front
+  initial_policies: 10
+  initial_responses: 4
+  batch_policies: 4
+  batch_responses: 3
+  seed: 0
+max_parallel: 1
+status: planned

@@ -140,8 +140,109 @@ def test_comparison_needs_reference_and_columns_are_checked():
         evaluate_metric(defn(time_bins={"width_s": 10}, partition_key="time_bin"), table([1.0]), None, 1.0)
 
 
-def test_ratio_with_zero_reference_is_nan():
-    assert np.isnan(evaluate_metric(defn(comparison="ratio"), table([1.0]), table([0.0]), 1.0))
+@pytest.mark.parametrize("m_0", [0.0, -2.0])
+def test_ratio_needs_a_positive_reference(m_0):
+    with pytest.raises(ValueError, match=rf"metric 'm': the ratio to the reference needs m\(r_0\) > 0, "
+                                         rf"but m\(r_0\) = {m_0}"):
+        evaluate_metric(defn(comparison="ratio"), table([1.0]), table([m_0]), 1.0)
+
+
+def test_element_difference_refuses_repeated_ids():
+    r = pd.DataFrame({"element": ["a", "a"], "value": [10.0, 20.0]})
+    r0 = pd.DataFrame({"element": ["a", "a"], "value": [4.0, 5.0]})
+    d = defn(comparison="element_difference", inner_aggregator=agg("sum"))
+    with pytest.raises(ValueError, match="metric 'm'.*1 repeated element ids in the run and 1 in the reference"):
+        evaluate_metric(d, r, r0, 1.0)
+    with pytest.raises(ValueError, match="0 repeated element ids in the run and 1 in the reference"):
+        evaluate_metric(d, r.iloc[:1], r0, 1.0)
+
+
+def test_filtered_sum_of_no_element_is_zero():
+    d = defn(filter={"values": {"mode": ["robotaxi"]}}, inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    df = table([1.0, 2.0], mode=["car", "pt"])
+    assert evaluate_metric(d, df, None, 1.0) == 0.0
+    assert evaluate_metric(d, df.iloc[0:0], None, 1.0) == 0.0
+    assert evaluate_metric(d.model_copy(update={"comparison": "difference"}), df, df, 1.0) == 0.0
+
+
+def test_parts_of_no_element():
+    df = table([1.0], mode=["car"], g=["a"], time=[0.0]).iloc[0:0]
+    for kw in (dict(partition_key="g"), dict(partition_key="time_bin", time_bins={"width_s": 3600})):
+        assert np.isnan(evaluate_metric(defn(outer_aggregator=agg("mean"), **kw), df, None, 1.0))
+        assert evaluate_metric(defn(outer_aggregator=agg("sum"), **kw), df, None, 1.0) == 0.0
+        d = defn(outer_aggregator=agg("sum"), outer_weights="count", **kw)
+        assert evaluate_metric(d, df, None, 1.0) == 0.0
+    # with no partition key the whole set is one part: its mean is missing, whatever the outer aggregator
+    for outer in (agg("sum"), agg("share_above", theta=0.0)):
+        assert np.isnan(evaluate_metric(defn(outer_aggregator=outer), df, None, 1.0))
+
+
+def test_unused_category_is_not_a_part():
+    df = table([1.0, 3.0], g=pd.Categorical(["a", "a"], categories=["a", "b"]))
+    d = defn(partition_key="g", inner_aggregator=agg("sum"), outer_aggregator=agg("mean"))
+    assert evaluate_metric(d, df, None, 1.0) == 4.0
+
+
+def test_missing_partition_key_forms_one_more_part(caplog):
+    df = table([1.0, 2.0, 60.0, 40.0], g=["a", "b", None, float("nan")])
+    d = defn(partition_key="g", inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    with caplog.at_level("WARNING", logger="zrt.metrics.scheme"):
+        assert evaluate_metric(d, df, None, 1.0) == 103.0
+    assert "metric m: 2 elements have no value of the partition key 'g'" in caplog.text
+    # None and NaN fall in the same part: the parts are 1, 2 and 100
+    assert evaluate_metric(d.model_copy(update={"outer_aggregator": AggregatorSpec(name="max")}),
+                           df, None, 1.0) == 100.0
+    d = defn(partition_key="g", filter={"values": {"g": ["a", "b"]}}, inner_aggregator=agg("sum"),
+             outer_aggregator=agg("sum"))
+    assert evaluate_metric(d, df, None, 1.0) == 3.0
+
+
+def test_time_bins_need_the_time_bin_partition_key():
+    for key in (None, "mode"):
+        with pytest.raises(ValueError, match="metric 'm': time_bins needs partition_key 'time_bin'"):
+            defn(time_bins={"width_s": 3600}, partition_key=key)
+
+
+@pytest.mark.parametrize("inner", [
+    agg("mean"), agg("share_above", theta=0.0), agg("quantile", zeta=0.5),
+    agg("power_mean", rho=2.0), agg("kolm_pollak", alpha=1.0),
+])
+def test_part_of_zero_weight_is_left_out(inner, caplog):
+    # delays per hour, weighted by the vehicles of one category; the second hour has none of them
+    df = table([2.0, 4.0, 9.0, 9.0], time=[0, 60, 3600, 3660], n=[1.0, 1.0, 0.0, 0.0])
+    d = defn(time_bins={"width_s": 3600}, partition_key="time_bin", weights="n", inner_aggregator=inner)
+    with caplog.at_level("INFO", logger="zrt.metrics.scheme"):
+        v = evaluate_metric(d, df, None, 1.0)
+    assert v == pytest.approx(evaluate_metric(d, df.iloc[:2], None, 1.0))
+    assert np.isfinite(v)
+    assert "metric m: 1 parts of zero total weight left out" in caplog.text
+
+
+def test_part_of_zero_weight_leaves_out_its_outer_weight():
+    df = table([1.0, 5.0, 100.0], g=["a", "b", "c"], w=[1.0, 1.0, 0.0], n=[1.0, 3.0, 50.0])
+    d = defn(partition_key="g", weights="w", outer_weights="n")
+    assert evaluate_metric(d, df, None, 1.0) == pytest.approx(4.0)  # (1 * 1 + 5 * 3) / 4
+    d = defn(partition_key="g", weights="w", outer_weights="count", outer_aggregator=agg("sum"))
+    assert evaluate_metric(d, df, None, 1.0) == 6.0
+
+
+@pytest.mark.parametrize("outer", ["mean", "sum"])
+def test_all_parts_of_zero_weight_is_nan(outer):
+    df = table([2.0, 4.0], g=["a", "b"], w=[0.0, 0.0])
+    kw = dict(weights="w", outer_aggregator=agg(outer))
+    assert np.isnan(evaluate_metric(defn(partition_key="g", **kw), df, None, 1.0))
+    assert np.isnan(evaluate_metric(defn(**kw), df, None, 1.0))
+
+
+def test_part_of_zero_weight_with_a_nan_value_is_nan():
+    df = table([2.0, float("nan")], g=["a", "b"], w=[1.0, 0.0])
+    assert np.isnan(evaluate_metric(defn(partition_key="g", weights="w"), df, None, 1.0))
+
+
+def test_zero_weight_part_is_kept_by_an_aggregator_without_weights():
+    df = table([2.0, 4.0], g=["a", "b"], w=[1.0, 0.0])
+    d = defn(partition_key="g", weights="w", inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    assert evaluate_metric(d, df, None, 1.0) == 6.0
 
 
 # ---- load_object ----
@@ -306,6 +407,116 @@ def test_extractor_money_flow_missing_outputs(tmp_path):
     ext = MetricExtractor(definitions(money), lambda p: ToyQuantity() if p == "toy:Q" else Needy({"R": 1.0}))
     rec = ext.extract(make_run(), r, r)
     assert rec.money_flows is None and rec.missing["money_flows"] == ["trips.csv"]
+
+
+class Broken(ToyQuantity):
+    def elements(self, outputs, params):
+        raise KeyError("x" * 1000)
+
+
+def test_extractor_one_failing_metric_keeps_the_others(tmp_path, caplog):
+    defs = MetricDefinitions(
+        experiment="x", version="v1",
+        metrics=[
+            defn(name="broken", provider="toy:B"),
+            defn(name="geo", provider="toy:Q", inner_aggregator=agg("power_mean", rho=0.0)),
+            defn(name="avg", provider="toy:Q", role="objective"),
+        ],
+    )
+    r = make_outputs(tmp_path, "r", [-1.0, 3.0])
+    ext = MetricExtractor(defs, lambda p: Broken() if p == "toy:B" else ToyQuantity())
+    with caplog.at_level("WARNING", logger="zrt.metrics.extractor"):
+        rec = ext.extract(make_run(), r, r)
+    assert rec.values["avg"].value == pytest.approx(1.0)
+    assert rec.values["broken"].value is None and rec.values["geo"].value is None
+    assert rec.missing["geo"] == ["ValueError: power_mean needs positive values"]
+    assert rec.missing["broken"][0].startswith("KeyError: 'xxx") and len(rec.missing["broken"][0]) <= 300
+    assert "metric broken" in caplog.text and "metric geo" in caplog.text
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_extractor_value_that_is_not_finite(tmp_path, caplog, bad):
+    r = make_outputs(tmp_path, "r", [1.0, bad])
+    with caplog.at_level("WARNING", logger="zrt.metrics.extractor"):
+        rec = MetricExtractor(definitions(), lambda p: ToyQuantity()).extract(make_run(), r, r)
+    assert rec.values["avg"].value is None
+    assert rec.missing["avg"] == ["not a finite value"]
+    assert "metric avg" in caplog.text
+
+
+@pytest.mark.parametrize("m_0, value", [(0.0, None), (-2.0, None), (4.0, 0.5)])
+def test_extractor_ratio_to_the_reference(tmp_path, m_0, value):
+    defs = MetricDefinitions(experiment="x", version="v1",
+                             metrics=[defn(name="rel", provider="toy:Q", comparison="ratio", role="objective")])
+    r = make_outputs(tmp_path, "r", [2.0])
+    r0 = make_outputs(tmp_path, "r0", [m_0])
+    rec = MetricExtractor(defs, lambda p: ToyQuantity()).extract(make_run(), r, r0)
+    assert rec.values["rel"].value == value
+    if value is None:
+        assert rec.missing == {"rel": [f"ValueError: metric 'rel': the ratio to the reference needs m(r_0) > 0, "
+                                       f"but m(r_0) = {m_0}"]}
+    else:
+        assert rec.missing == {}
+
+
+@pytest.mark.parametrize("kw, fee", [({}, 1000.0), ({"extensive": True}, 1000.0), ({"extensive": False}, 100.0)])
+def test_extractor_money_flow_that_is_a_lump_sum(tmp_path, kw, fee):
+    from zrt.data import MoneyFlowDefinition, MoneyFlowsDefinition
+
+    money = MoneyFlowsDefinition(
+        vat_rate=0.0, tax=MoneyFlowDefinition(provider="toy:T", params={"flow": "T"}, **kw),
+        revenue=MoneyFlowDefinition(provider="toy:T", params={"flow": "R"}))
+    r = make_outputs(tmp_path, "r", [1.0], sample_size=0.1)
+    prov = FlowProvider({"T": 100.0, "R": 30.0})
+    ext = MetricExtractor(definitions(money), lambda p: ToyQuantity() if p == "toy:Q" else prov)
+    f = ext.extract(make_run(), r, r).money_flows
+    assert (f.T, f.R) == pytest.approx((fee, 300.0))
+
+
+class Raising(FlowProvider):
+    def amount(self, outputs, run, form, params):
+        raise ValueError("no fares")
+
+
+@pytest.mark.parametrize("provider, reason", [
+    (FlowProvider({"R": float("nan")}), "revenue: not a finite number"),
+    (FlowProvider({"R": float("-inf")}), "revenue: not a finite number"),
+    (Raising({}), "revenue: ValueError: no fares"),
+])
+def test_extractor_money_flow_that_fails(tmp_path, caplog, provider, reason):
+    from zrt.data import MoneyFlowDefinition, MoneyFlowsDefinition
+
+    money = MoneyFlowsDefinition(
+        vat_rate=0.0, revenue=MoneyFlowDefinition(provider="toy:R", params={"flow": "R"}))
+    r = make_outputs(tmp_path, "r", [1.0])
+    ext = MetricExtractor(definitions(money), lambda p: ToyQuantity() if p == "toy:Q" else provider)
+    with caplog.at_level("WARNING", logger="zrt.metrics.extractor"):
+        rec = ext.extract(make_run(), r, r)
+    assert rec.money_flows is None and rec.missing["money_flows"] == [reason]
+    assert rec.values["avg"].value == 2.0
+    assert "money flows" in caplog.text and reason in caplog.text
+
+
+def test_extractor_money_flows_that_overflow(tmp_path):
+    from zrt.data import MoneyFlowDefinition, MoneyFlowsDefinition
+
+    money = MoneyFlowsDefinition(
+        vat_rate=0.0, revenue=MoneyFlowDefinition(provider="toy:R", params={"flow": "R"}))
+    r = make_outputs(tmp_path, "r", [1.0])  # sample size 0.5: the division gives inf
+    ext = MetricExtractor(definitions(money),
+                          lambda p: ToyQuantity() if p == "toy:Q" else FlowProvider({"R": 1.5e308}))
+    rec = ext.extract(make_run(), r, r)
+    assert rec.money_flows is None and rec.missing["money_flows"] == ["revenue: not a finite number"]
+
+
+@pytest.mark.parametrize("name", ["T", "S", "I", "R", "C", "Pi", "B"])
+def test_money_flows_must_be_finite(name):
+    from zrt.data import MoneyFlows
+
+    flows = dict(T=0.0, S=0.0, I=0.0, R=0.0, C=0.0, Pi=0.0, B=0.0)
+    for bad in (float("nan"), float("inf")):
+        with pytest.raises(ValueError, match=f"money flow {name} is not a finite number"):
+            MoneyFlows(**{**flows, name: bad})
 
 
 # ---- ModeShares ----

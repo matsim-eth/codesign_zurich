@@ -96,6 +96,9 @@ class RunFile(Model):
             if self.operator.knobs:
                 names = ", ".join(self.operator.knobs)
                 raise ValueError(f"a reference run has no robotaxi: operator knobs set ({names})")
+            if self.municipality.knobs:
+                names = ", ".join(self.municipality.knobs)
+                raise ValueError(f"a reference run has no knob of the municipality: municipality knobs set ({names})")
         elif self.reference_run is None:
             raise ValueError("reference_run is required when is_reference is false")
         problems: list[str] = []

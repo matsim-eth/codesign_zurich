@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 import yaml
 
 from zrt.builder import (ApplierRegistry, BuildError, MatsimConfig, RunBuilder, RunFolder, default_registry,
-                         load_overrides)
+                         load_overrides, load_runner_options)
+from zrt.builder.matsim_config import NestedFileParam
 from zrt.data import KnobDomain, KnobDomains, RunFile, Strategy
 from zrt.hosts import CommandResult
 
@@ -97,8 +99,18 @@ def test_matsim_config():
     assert c.get("controller", "lastIteration") == "10"
     assert c.get("controller", "nothing") is None and c.get("nomodule", "x") is None
     assert c.get("toymodule", "tableFile") is None  # inside a parameterset
-    assert c.file_params() == [("toymodule", "inputFile", "data/network.xml.gz"),
-                               ("toymodule", "tableFile", "tables/rates.csv")]
+    # a parameter inside a parameter set is not a parameter of the module
+    assert c.file_params() == [("toymodule", "inputFile", "data/network.xml.gz")]
+    assert c.nested_file_params() == [NestedFileParam("toymodule", ("toyset",), "tableFile", "tables/rates.csv")]
+
+
+def test_nested_file_params_give_the_path_of_parameter_set_types():
+    c = MatsimConfig.from_text(
+        '<config><module name="m"><parameterset type="a"><parameterset type="b">'
+        '<param name="f" value="x.xml" /><param name="n" value="3" />'
+        '</parameterset></parameterset></module></config>')
+    assert c.file_params() == []
+    assert c.nested_file_params() == [NestedFileParam("m", ("a", "b"), "f", "x.xml")]
 
 
 def test_matsim_config_errors():
@@ -106,6 +118,13 @@ def test_matsim_config_errors():
         MatsimConfig.from_text("<config>")
     with pytest.raises(ValueError, match="root element"):
         MatsimConfig.from_text("<other/>")
+
+
+def test_pyproject_declares_what_the_base_install_imports():
+    """scipy is imported without the extra `search`; JsonValue needs pydantic 2.5."""
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    dependencies = text.split("dependencies = [", 1)[1].split("]", 1)[0]
+    assert '"scipy"' in dependencies and '"pydantic>=2.5"' in dependencies
 
 
 # -- registry ----------------------------------------------------------------------------------------
@@ -274,6 +293,37 @@ def test_robotaxi_settings_need_appliers(host):
     assert overrides(host, folder)["toymodule.waitLimit"] == ("600.0", "predicted_wait_limit_s")
 
 
+def test_reference_run_skips_the_appliers_of_the_robotaxi_settings(host):
+    called: list[str] = []
+
+    class RobotaxiSetting:
+        """A toy applier of a robotaxi setting: it records the call, sets an override and adds a runner option."""
+
+        def __init__(self, name: str):
+            self.name = name
+
+        def apply(self, value, draft, context):
+            called.append(self.name)
+            draft.set(f"toymodule.{self.name}", value, self.name)
+            draft.add_option(f"mode-parameter:{self.name}", 1.0, self.name)
+
+    names = ["robotaxi_predictions", "predicted_wait_limit_s"]
+    reg = registry(*[RobotaxiSetting(n) for n in names])
+    settings = {**run_file().settings.model_dump(), "robotaxi_predictions": {"wait": 300.0},
+                "predicted_wait_limit_s": 600.0}
+    ref = run_file(run_id="ref", is_reference=True, reference_run=None, municipality={"knobs": {}},
+                   operator={"knobs": {}}, settings=settings)
+    folder = builder(host, reg).build(ref)
+    assert called == []
+    assert not {f"toymodule.{n}" for n in names} & set(overrides(host, folder))
+    assert load_runner_options(host.files[folder.runner_options_file]) == []
+
+    folder = builder(host, reg).build(run_file(settings=settings))
+    assert called == names
+    assert {f"toymodule.{n}" for n in names} <= set(overrides(host, folder))
+    assert [o.source for o in load_runner_options(host.files[folder.runner_options_file])] == names
+
+
 def test_existing_folder_and_overwrite(host):
     b = builder(host)
     b.build(run_file())
@@ -304,14 +354,96 @@ def test_no_move_when_the_folder_is_new(host):
     assert not any(c.startswith("mv ") for c in host.commands)
 
 
-def test_reference_run_checks_only_municipality_and_people_knobs(host):
-    ref = run_file(is_reference=True, reference_run=None, operator={"knobs": {}},
-                   municipality={"knobs": {"tax_rates": 0.1}})
-    builder(host).build(ref, domains())  # fleet_size is free in the domains but a reference has no robotaxi
-    bad = run_file(is_reference=True, reference_run=None, operator={"knobs": {}},
-                   municipality={"knobs": {"tax_rates": 5.0}})
-    with pytest.raises(BuildError, match="tax_rates"):
-        builder(host).build(bad, domains())
+def test_reference_run_checks_only_people_knobs(host):
+    """A reference run has no knob of the municipality or of the operator, so their free knobs are not missing."""
+    ref = run_file(is_reference=True, reference_run=None, municipality={"knobs": {}}, operator={"knobs": {}})
+    builder(host).build(ref, domains())  # tax_rates and fleet_size are free in the domains
+    people = KnobDomains(experiment="exp1", knobs=[
+        *domains().knobs, KnobDomain(knob="utility_weights", type="real", lower=0.0, upper=1.0)])
+    bad = run_file(run_id="r2", is_reference=True, reference_run=None, municipality={"knobs": {}},
+                   operator={"knobs": {}},
+                   scenario={"model_tag": "model-v2", "config": "toy_config.xml",
+                             "people_knobs": {"utility_weights": 5.0}})
+    with pytest.raises(BuildError, match="utility_weights"):
+        builder(host).build(bad, people)
+
+
+# -- runner options ----------------------------------------------------------------------------------
+
+class FleetWriter:
+    """A toy applier: writes a file and passes it to the runner, and sets two parameters."""
+
+    name = "fleet_size"
+
+    def apply(self, value, draft, context):
+        draft.add_file("fleet.xml", f"<fleet size='{value}'/>\n")
+        draft.add_option("drt-vehicles", draft.file_path("fleet.xml"), self.name)
+        draft.add_option("mode-parameter:toy.asc", -1.5, self.name)
+        draft.add_option("cost-parameter:toyFare_1", 2, self.name)
+
+
+class OptionWriter:
+    """A toy applier: adds one runner option with a given name and value."""
+
+    name = "fleet_size"
+
+    def __init__(self, option: str, value: object):
+        self.option, self.value = option, value
+
+    def apply(self, value, draft, context):
+        draft.add_option(self.option, self.value, self.name)
+
+
+def with_applier(applier) -> ApplierRegistry:
+    return ApplierRegistry([Setter("tax_rates", "toymodule.tax"), applier])
+
+
+def test_draft_add_option_replaces_same_name_and_file_path_is_in_the_run_folder():
+    from zrt.builder import RunFolderDraft
+    d = RunFolderDraft(run_file(), "/home/u/zrt_runs/exp1/r1")
+    d.add_option("drt-vehicles", "a.xml", "x")
+    d.add_option("mode-parameter:toy.asc", 1.0, "x")
+    d.add_option("drt-vehicles", "b.xml", "y")
+    assert [(o.name, o.value, o.source) for o in d.options] == [
+        ("mode-parameter:toy.asc", "1.0", "x"), ("drt-vehicles", "b.xml", "y")]
+    assert d.file_path("sub/fleet.xml") == "/home/u/zrt_runs/exp1/r1/files/sub/fleet.xml"
+
+
+def test_file_path_without_a_run_folder_is_an_error():
+    from zrt.builder import RunFolderDraft
+    with pytest.raises(ValueError, match="run folder"):
+        RunFolderDraft(run_file()).file_path("fleet.xml")
+
+
+def test_build_writes_the_runner_options(host):
+    folder = builder(host, with_applier(FleetWriter())).build(run_file())
+    assert folder.runner_options_file == f"{folder.root}/runner_options.yaml"
+    options = load_runner_options(host.files[folder.runner_options_file])
+    assert [(o.name, o.value, o.source) for o in options] == [
+        ("drt-vehicles", f"{folder.root}/files/fleet.xml", "fleet_size"),
+        ("mode-parameter:toy.asc", "-1.5", "fleet_size"),
+        ("cost-parameter:toyFare_1", "2", "fleet_size")]
+    assert host.files[f"{folder.root}/files/fleet.xml"] == "<fleet size='5'/>\n"
+
+
+def test_build_writes_an_empty_list_without_runner_options(host):
+    folder = builder(host).build(run_file())
+    assert yaml.safe_load(host.files[folder.runner_options_file]) == []
+    assert load_runner_options("") == []
+
+
+@pytest.mark.parametrize("name", ["config:controller.lastIteration", "config-path", "mode-parameter:",
+                                  "mode-parameter:a b", "cost-parameter:a;b", "drt-vehicles:x", "drt-vehicles\n"])
+def test_runner_option_with_another_name_is_refused(host, name):
+    with pytest.raises(BuildError, match="runner option.*fleet_size"):
+        builder(host, with_applier(OptionWriter(name, "1"))).build(run_file())
+    assert not any(f.startswith("/home/u/zrt_runs") for f in host.files)  # nothing was written
+
+
+@pytest.mark.parametrize("value", ["a\nb", "a\rb"])
+def test_runner_option_value_with_a_line_break_is_refused(host, value):
+    with pytest.raises(BuildError, match="drt-vehicles.*fleet_size.*line break"):
+        builder(host, with_applier(OptionWriter("drt-vehicles", value))).build(run_file())
 
 
 @pytest.mark.parametrize("field, value", [("config", "../x.xml"), ("config", "a/../x.xml"), ("config", "a b.xml"),
@@ -345,6 +477,16 @@ def test_variant_overrides_file_params(host):
     ov = overrides(host, folder)
     assert ov["toymodule.inputFile"] == (f"{CLONE}/variants/v1/network.xml.gz", "variant:v1")
     assert "toymodule.tableFile" not in ov
+
+
+def test_variant_with_a_file_of_a_parameter_set_is_refused(host):
+    host.respond(r"ls -1 .*variants/v1", CommandResult(0, "rates.csv\n", ""))
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml", "variant": "v1"})
+    with pytest.raises(BuildError) as err:
+        builder(host).build(run)
+    message = str(err.value)
+    for part in ("toymodule", "toyset", "tableFile", "rates.csv", "parameter set"):
+        assert part in message
 
 
 def test_variant_missing(host):

@@ -1,0 +1,39 @@
+# The test game (phase_1/spec.tex, Test game): the full search of 150 runs at sample size 0.1 (more noise).
+# Invented values. Run it with the game host (README, Test game):
+#   zrt experiment examples/game/experiment_full_s01.yaml --host game
+# Compare with the true answer: python -m zrt.game.truth and python -m zrt.game.compare (README, Test game).
+experiment_id: game-full-s01
+purpose: Acceptance test of the search driver on the synthetic game, 150 runs, sample size 0.1.
+scenario:
+  model_tag: game-v1
+  config: game_config.xml
+reference_scenario:
+  model_tag: game-v1
+  config: game_config.xml
+knob_domains: knob_domains.yaml
+metric_definitions: metric_definitions.yaml
+run_settings:
+  sample_size: 0.1
+  iterations: 1
+  seed: 1
+  resources:
+    cpus: 1
+    mem_per_cpu_mb: 2560
+    java_heap_gb: 1
+    time: "00:10:00"
+  code_version: 9a3e5c1
+  outputs_to_keep:
+    - game_persons.csv
+    - game_fleet.csv
+search:
+  epsilon: 25.0
+  delta: [20.0, 0.01]        # car vehicle-km; CHF of money utility
+  budget_runs: 150           # 10 policies x 4 responses in the first design, then batches of 4 x 3
+  reserve: 10                # the last 10 runs re-evaluate the worst eps-best responses of the front
+  initial_policies: 10
+  initial_responses: 4
+  batch_policies: 4
+  batch_responses: 3
+  seed: 0
+max_parallel: 1
+status: planned

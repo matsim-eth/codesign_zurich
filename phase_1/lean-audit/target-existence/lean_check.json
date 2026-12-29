@@ -1,0 +1,324 @@
+{
+  "file": "PaperFormalization.lean",
+  "file_sha256": "3358bcc8eed315d4d9e05e5590e122ff57c12a9ac3112709a7f526e38f475f05",
+  "checked_at": "2026-12-22T13:03:21",
+  "live": true,
+  "lean_version": "4.36.0-rc2",
+  "mathlib_rev": "9d581dfff2e41de989072ea63abf3daf69311520",
+  "escapes": [],
+  "returncode": 0,
+  "errors": [],
+  "sorry_warnings": [],
+  "other_warnings": [],
+  "theorems": [
+    {
+      "name": "TargetExistence.prec_iff_lt",
+      "line": 126,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.isGreatest_maxProfit",
+      "line": 129,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.mem_BR_iff",
+      "line": 137,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Data.BR_subset",
+      "line": 150,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Data.W_subset",
+      "line": 152,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.isCompact_BR",
+      "line": 155,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.BR_nonempty",
+      "line": 169,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.continuousOn_F_coord",
+      "line": 178,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step1_isGreatest",
+      "line": 185,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.isCompact_F_BR",
+      "line": 193,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.exists_maximal_above",
+      "line": 198,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.exists_W_above",
+      "line": 213,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.O_nonempty",
+      "line": 219,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.Assumption1.O_le_s",
+      "line": 224,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step2_isGreatest",
+      "line": 231,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step2_sSup",
+      "line": 240,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.single_nonneg",
+      "line": 247,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step3_ineq",
+      "line": 257,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step4_decrease",
+      "line": 277,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step4_lower",
+      "line": 302,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step6_trans",
+      "line": 315,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.SetLtDelta.trans",
+      "line": 323,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step5_6_exists",
+      "line": 332,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.prop_1a",
+      "line": 363,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.prop_1b",
+      "line": 376,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.step7_strict",
+      "line": 391,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.prop_1c",
+      "line": 406,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.bddBelow_iff",
+      "line": 417,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.PDelta_eq_Q_of_k_zero",
+      "line": 428,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.P_eq_Q_of_k_zero",
+      "line": 435,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.witness_assumption1",
+      "line": 452,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.witness_prop_1",
+      "line": 462,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.eps_nonneg_needed",
+      "line": 479,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "name": "TargetExistence.prop_1c_short",
+      "line": 521,
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    }
+  ],
+  "nonstandard_axioms": [],
+  "axioms_not_found": [],
+  "ok": true
+}

@@ -6,11 +6,12 @@ import shlex
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal
 
+from zrt.builder.appliers import RUNNER_OPTION_NAME
 from zrt.data import PersonalSettings, RunFile
 from zrt.hosts import check_safe_path
 
 if TYPE_CHECKING:
-    from zrt.builder.appliers import Override
+    from zrt.builder.appliers import Override, RunnerOption
     from zrt.builder.builder import RunFolder
 
 JAVA_MODULES = ("stack/2024-06 gcc/12.2.0", "openjdk/25.0.2_10")  # spec, Euler facts; one module load each
@@ -43,8 +44,10 @@ def _no_break(text: str, what: str) -> None:
 
 
 def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override],
-                      settings: PersonalSettings, scenario_dir: str) -> str:
-    """The text of job.sbatch: Slurm header, modules, the java call with one override per line, the copy of outputs."""
+                      settings: PersonalSettings, scenario_dir: str,
+                      options: list[RunnerOption] | None = None) -> str:
+    """The text of job.sbatch: Slurm header, modules, the java call with one override or runner option per line,
+    the copy of outputs."""
     res = run.settings.resources
     account = res.share or settings.euler_share
     if not _ACCOUNT.fullmatch(account):
@@ -52,10 +55,11 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
     if not _TIME.fullmatch(res.time):
         raise ValueError(f"time '{res.time}' is not HH:MM:SS or D-HH:MM:SS")
     for pattern in run.settings.outputs_to_keep:
-        if not _PATTERN.fullmatch(pattern) or ".." in pattern.split("/"):
+        # a pattern is relative to the output folder of the job: it names no file outside it
+        if not _PATTERN.fullmatch(pattern) or pattern.startswith("/") or ".." in pattern.split("/"):
             raise ValueError(
-                f"outputs_to_keep pattern '{pattern}' is not allowed: use only A-Z a-z 0-9 _ . * ? / - "
-                f"and no '..'"
+                f"outputs_to_keep pattern '{pattern}' is not allowed: use only A-Z a-z 0-9 _ . * ? / - , "
+                f"not empty, no leading '/' and no '..'"
             )
     root = folder.root
     check_safe_path(root, "run folder")  # the root enters the #SBATCH lines
@@ -69,6 +73,11 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
         _no_break(text, what)
     for o in overrides:
         _no_break(str(o.value), f"value of override '{o.key}'")
+    options = options or []
+    for p in options:  # the builder checks both too
+        if not RUNNER_OPTION_NAME.fullmatch(p.name):
+            raise ValueError(f"runner option {p.name!r} is not allowed in a job script")
+        _no_break(str(p.value), f"value of runner option '{p.name}'")
     # one new output folder per job: MATSim stops when its output folder is not empty
     out_var = f"$SCRATCH/zrt_runs/{folder.experiment}/{folder.run_id}/output-$SLURM_JOB_ID"
     lines = [
@@ -96,13 +105,17 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
         if not _KEY.fullmatch(o.key):
             raise ValueError(f"override key '{o.key}' has characters that are not allowed")
         lines.append(f"  --config:{o.key} {shlex.quote(str(o.value))} \\")
+    lines += [f"  --{p.name} {shlex.quote(str(p.value))} \\" for p in options]
     # the last java line has no continuation
     lines[-1] = lines[-1].removesuffix(" \\")
     for pattern in run.settings.outputs_to_keep:
-        # --parents keeps the folders below $OUT: ITERS/it.1/x.csv lands in outputs/ITERS/it.1/x.csv
+        # the folders below $OUT are kept: ITERS/it.1/x.csv lands in outputs/ITERS/it.1/x.csv (no cp --parents,
+        # which the cp of macOS does not have). With set -e, a failed mkdir or cp ends the job with an error;
+        # the two are not joined by &&, which would hide a failed mkdir. A pattern without match copies nothing.
+        dest = _q(root + "/outputs/")
         lines.append(
-            f'cd "$OUT" && for f in {pattern}; do [ -e "$f" ] && cp -a --parents "$f" '
-            f'{_q(root + "/outputs/")}; done || true'
+            f'cd "$OUT" && for f in {pattern}; do if [ -e "$f" ]; then mkdir -p {dest}"$(dirname "$f")"; '
+            f'cp -a "$f" {dest}"$f"; fi; done'
         )
     return "\n".join(lines) + "\n"
 

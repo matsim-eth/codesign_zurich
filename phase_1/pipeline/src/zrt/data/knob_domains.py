@@ -1,6 +1,7 @@
 """The knob domains of one experiment (spec.tex, Data objects, Knob domains)."""
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any
 
@@ -89,13 +90,31 @@ class KnobDomain(Model):
             for i in range(self.dimension):
                 if self._bound(self.lower, i) > self._bound(self.upper, i):
                     raise ValueError(f"knob '{name}' needs lower <= upper")
+                if self.type == "integer" and not all(float(self._bound(b, i)).is_integer()
+                                                      for b in (self.lower, self.upper)):
+                    raise ValueError(f"knob '{name}' is an integer knob: lower and upper must be integers")
         if self.type in ("categorical", "zones") and not self.choices:
             raise ValueError(f"knob '{name}' needs choices")
         if self.fixed_value is not None and not self.contains(self.fixed_value):
             raise ValueError(f"knob '{name}': fixed_value {self.fixed_value!r} is outside the domain")
         if self.form is not None and not info.has_form:
             raise ValueError(f"knob '{name}' has no form")
+        if self.fixed_value is None:
+            self._check_free()
         return self
+
+    def _check_free(self) -> None:
+        """A free knob has at least two values, and so has each component of a free integer knob (BoTorch needs
+        two values on each discrete coordinate).
+        """
+        one: list[bool] = []
+        if self.type in ("real", "integer"):
+            one = [self._bound(self.lower, i) == self._bound(self.upper, i) for i in range(self.dimension)]
+        if (one and all(one)) or (self.type == "categorical" and len(set(self.choices or [])) < 2):
+            raise ValueError(f"knob '{self.knob}': a knob with one value is a fixed knob: give it fixed_value")
+        if self.type == "integer" and any(one):
+            raise ValueError(f"knob '{self.knob}': component {one.index(True)} has one value; each component of a "
+                             f"free integer knob needs two values (or give the whole knob a fixed_value)")
 
 
 class KnobDomains(Model):
@@ -122,6 +141,16 @@ class KnobDomains(Model):
 
     def free_knobs(self, owner: Owner) -> list[KnobDomain]:
         return [d for d in self.for_owner(owner) if d.fixed_value is None]
+
+    def complete(self, owner: Owner, strategy: Strategy) -> Strategy:
+        """A copy of the strategy with every fixed knob of the owner that it leaves out, at its fixed value."""
+        knobs, forms = dict(strategy.knobs), dict(strategy.forms)
+        for d in self.for_owner(owner):
+            if d.fixed_value is not None and d.knob not in knobs:
+                knobs[d.knob] = copy.deepcopy(d.fixed_value)
+                if d.form is not None:
+                    forms[d.knob] = d.form
+        return Strategy(knobs=knobs, forms=forms)
 
     def _check(self, owner: Owner, knobs: dict, forms: dict) -> list[str]:
         problems: list[str] = []

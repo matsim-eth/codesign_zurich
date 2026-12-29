@@ -1,0 +1,41 @@
+# The test game (phase_1/spec.tex, Test game): the metrics and the money flows, on the outputs of the game.
+# Invented values; vat_rate equals vat_rate of game.yaml.
+experiment: game-quick
+version: game-1
+metrics:
+  - name: car_vehicle_km                  # F_1
+    provider: "zrt.game.providers:CarVehicleKm"
+    inner_aggregator: {name: sum}
+    outer_aggregator: {name: sum}
+    comparison: difference
+    extensive: true
+    sense: minimise
+    role: objective
+    unit: vehicle-km
+  - name: low_income_money_utility        # F_2
+    provider: "zrt.game.providers:MoneyUtility"
+    filter:
+      values:
+        income: [low]
+    inner_aggregator: {name: mean}
+    outer_aggregator: {name: mean}
+    comparison: difference
+    sense: maximise
+    role: objective
+    unit: CHF
+  - name: net_spending                    # -B, at most the bound
+    provider: "zrt.game.providers:NetSpending"
+    inner_aggregator: {name: sum}
+    outer_aggregator: {name: sum}
+    extensive: true
+    sense: minimise
+    role: constraint
+    bound: 800.0
+    unit: CHF
+money_flows:
+  vat_rate: 0.081
+  tax: {provider: "zrt.game.providers:Tax"}
+  subsidy: {provider: "zrt.game.providers:Subsidy"}
+  incentives: {provider: "zrt.game.providers:Incentives"}
+  revenue: {provider: "zrt.game.providers:Revenue"}
+  operating_cost: {provider: "zrt.game.providers:OperatingCost"}

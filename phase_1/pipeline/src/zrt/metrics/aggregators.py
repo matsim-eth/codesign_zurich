@@ -6,11 +6,19 @@ from scipy.special import logsumexp
 
 from ..data import AggregatorSpec
 
+# the aggregators that divide by the total weight; sum, max and min ignore the weights
+DIVIDES_BY_WEIGHT = ("mean", "share_above", "quantile", "power_mean", "kolm_pollak")
+
 
 def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | None = None) -> float:
-    """Aggregate values y_i with weights w_i >= 0 (default 1). Empty input gives nan."""
+    """Aggregate values y_i with weights w_i >= 0 (default 1).
+
+    The sum of no values is 0; every other aggregator of no values is nan. A value that is nan gives nan.
+    """
     y = np.asarray(values, dtype=float).ravel()
     if y.size == 0:
+        return 0.0 if spec.name == "sum" else float("nan")
+    if np.isnan(y).any():
         return float("nan")
     if weights is None:
         w = np.ones_like(y)
@@ -28,7 +36,7 @@ def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | No
         return float(y.max())
     if name == "min":
         return float(y.min())
-    if total <= 0:
+    if not total > 0:  # no weight at all, or a weight that is nan
         return float("nan")
     if name == "mean":
         return float((w * y).sum() / total)

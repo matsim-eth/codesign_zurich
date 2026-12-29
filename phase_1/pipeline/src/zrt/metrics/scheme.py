@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ..data import MetricDefinition
-from .aggregators import aggregate
+from .aggregators import DIVIDES_BY_WEIGHT, aggregate
 
 log = logging.getLogger(__name__)
 
@@ -58,20 +58,33 @@ def _prepare(defn: MetricDefinition, df: pd.DataFrame, sample_size: float) -> pd
 
 def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
     """m = A_out({A_in(part)}) on prepared elements."""
-    if len(df) == 0:
-        return float("nan")
-    if defn.partition_key is None:
+    key = defn.partition_key
+    if key is None:
         groups = [df]
     else:
-        groups = [g for _, g in df.groupby(defn.partition_key, sort=True)]
+        unkeyed = int(df[key].isna().sum())
+        if unkeyed:
+            log.warning("metric %s: %d elements have no value of the partition key '%s'; they form one more part",
+                        defn.name, unkeyed, key)
+        groups = [g for _, g in df.groupby(key, sort=True, dropna=False, observed=True)]
     parts, part_w = [], []
+    left_out = 0
     for g in groups:
+        y = g["value"].to_numpy(dtype=float)
         w = g[defn.weights].to_numpy(dtype=float) if defn.weights else None
-        parts.append(aggregate(defn.inner_aggregator, g["value"].to_numpy(dtype=float), w))
+        if (w is not None and defn.inner_aggregator.name in DIVIDES_BY_WEIGHT
+                and y.size and not np.isnan(y).any() and np.all(w == 0)):
+            left_out += 1
+            continue
+        parts.append(aggregate(defn.inner_aggregator, y, w))
         if defn.outer_weights == "count":
             part_w.append(float(len(g)))
         elif defn.outer_weights is not None:
             part_w.append(float(g[defn.outer_weights].astype(float).sum()))
+    if left_out:
+        log.info("metric %s: %d parts of zero total weight left out", defn.name, left_out)
+        if not parts:  # not the value of an empty set: the sum of no part would be 0
+            return float("nan")
     outer_w = np.array(part_w, dtype=float) if defn.outer_weights is not None else None
     return aggregate(defn.outer_aggregator, np.array(parts, dtype=float), outer_w)
 
@@ -87,9 +100,19 @@ def evaluate_metric(
     Rules:
     - Empty parts: a part with no element is absent. This holds for the time bins too: a bin that no element
       reaches is not created, so an outer `mean` over the bins averages over the non-empty bins only.
+    - No element: without a partition key there is always exactly one part, the whole set, even when it is
+      empty. With a partition key, an empty set has no parts and the outer aggregator receives no value.
+      The `sum` of no values is 0, every other aggregator of no values is nan. So a plain sum of no element
+      is 0, and a mean over the hours of no element is nan.
+    - Missing partition key: the elements without a value of the key form one more part, and a warning gives
+      their number. A filter on that column can exclude them.
     - Outer weights: see `MetricDefinition.outer_weights`.
+    - Zero weight: a part whose weights are all 0 has no value when the inner aggregator divides by the total
+      weight (every aggregator but `sum`, `max` and `min`). It is left out of the outer aggregation, with its
+      outer weight. If every part is left out, the metric is nan. A part with a nan value still gives nan.
+    - `ratio` needs m(r0) > 0 and raises otherwise.
     - `element_difference` compares the elements present in both runs; elements found in one run only are
-      dropped, and a warning gives their numbers.
+      dropped, and a warning gives their numbers. An element id repeated within one run is an error.
     """
     _check_columns(defn, elements, "run")
     c = defn.comparison
@@ -105,10 +128,18 @@ def evaluate_metric(
         if c == "difference":
             m = m_r - m_0
         else:
-            m = m_r / m_0 if m_0 != 0 else float("nan")
+            if not m_0 > 0:
+                raise ValueError(f"metric '{defn.name}': the ratio to the reference needs m(r_0) > 0, "
+                                 f"but m(r_0) = {m_0}")
+            m = m_r / m_0
     elif c == "element_difference":
+        rep_r, rep_0 = (int(t["element"][t["element"].duplicated()].nunique(dropna=False))
+                        for t in (elements, reference))
+        if rep_r or rep_0:
+            raise ValueError(f"metric '{defn.name}': element_difference needs unique element ids, but there are "
+                             f"{rep_r} repeated element ids in the run and {rep_0} in the reference run")
         ref = reference[["element", "value"]].rename(columns={"value": "_value_ref"})
-        merged = elements.merge(ref, on="element", how="inner")
+        merged = elements.merge(ref, on="element", how="inner", validate="one_to_one")
         matched = merged["element"].nunique()
         lost_r = elements["element"].nunique() - matched
         lost_0 = reference["element"].nunique() - matched

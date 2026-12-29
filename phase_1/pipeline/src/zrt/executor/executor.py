@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import yaml
 
-from zrt.builder.appliers import load_overrides
+from zrt.builder.appliers import load_overrides, load_runner_options
 from zrt.builder.builder import RunFolder
 from zrt.data import PersonalSettings, RunFile, RunRecord, from_yaml_text, to_yaml_text
 from zrt.hosts import Host
@@ -86,8 +86,11 @@ class RunExecutor:
         self.settings.require("scenario_dir")
         run = self._read_run(folder)
         overrides = load_overrides(self.host.read_text(folder.overrides_file))
+        options = []
+        if self.host.exists(folder.runner_options_file):  # an older run folder has none
+            options = load_runner_options(self.host.read_text(folder.runner_options_file))
         scenario_dir = self.host.expand(self.settings.scenario_dir)
-        script = render_job_script(folder, run, overrides, self.settings, scenario_dir)
+        script = render_job_script(folder, run, overrides, self.settings, scenario_dir, options)
         self._check_sources(run, scenario_dir)
         self.host.write_text(folder.job_script, script)
         result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True, check=False)

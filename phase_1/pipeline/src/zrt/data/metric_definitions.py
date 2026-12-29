@@ -97,6 +97,9 @@ class MetricDefinition(Model):
             raise ValueError(f"metric '{self.name}' is not a constraint and has no bound")
         if self.partition_key == "time_bin" and self.time_bins is None:
             raise ValueError(f"metric '{self.name}': partition_key 'time_bin' needs time_bins")
+        if self.time_bins is not None and self.partition_key != "time_bin":
+            raise ValueError(f"metric '{self.name}': time_bins needs partition_key 'time_bin' "
+                             f"(without it the bins are ignored)")
         if self.outer_weights is not None:
             if not self.outer_weights.strip():
                 raise ValueError(f"metric '{self.name}': outer_weights is empty")
@@ -106,9 +109,14 @@ class MetricDefinition(Model):
 
 
 class MoneyFlowDefinition(Model):
+    """One money flow. An `extensive` amount is divided by the sample size; a lump sum, such as a fixed fee per
+    day, has `extensive: false` and keeps its amount.
+    """
+
     provider: str
     form: str | None = None
     params: dict[str, KnobValue] = {}
+    extensive: bool = True
 
 
 class MoneyFlowsDefinition(Model):

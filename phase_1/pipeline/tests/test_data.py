@@ -135,6 +135,15 @@ def test_reference_rules():
         RunFile(**run_dict(reference_run=None))
 
 
+def test_reference_run_has_no_knob_of_the_municipality():
+    with pytest.raises(ValidationError, match="no knob of the municipality.*tax_rates, subsidy_rates"):
+        RunFile(**run_dict(is_reference=True, reference_run=None,
+                           municipality={"knobs": {"tax_rates": [0.1], "subsidy_rates": 0.2}}))
+    # the knobs of the people belong to the scenario
+    RunFile(**run_dict(is_reference=True, reference_run=None,
+                       scenario={"model_tag": "m", "people_knobs": {"utility_weights": [1.0]}}))
+
+
 def test_knob_owner_checks_name_the_knob():
     with pytest.raises(ValidationError, match="knob 'fleet_size' in municipality.knobs has owner 'operator'"):
         RunFile(**run_dict(municipality={"knobs": {"fleet_size": 3}}))
@@ -532,3 +541,62 @@ def test_dump_yaml_creates_parent_and_keeps_order(tmp_path):
     assert load_yaml(p, RunFile) == run
     with pytest.raises(ValidationError):
         from_yaml_text("run_id: x\n", RunFile)
+
+
+def test_atomic_write_leaves_the_old_file_when_the_replace_fails(tmp_path, monkeypatch):
+    import os
+
+    run = RunFile(**run_dict())
+    p = tmp_path / "run.yaml"
+    dump_yaml(run, p)
+    old = p.read_bytes()
+    other = run.model_copy(update={"run_id": "r2"})
+
+    def broken(src, dst):
+        raise OSError("killed during the write")
+
+    monkeypatch.setattr(os, "replace", broken)
+    with pytest.raises(OSError, match="killed"):
+        dump_yaml(other, p)
+    assert p.read_bytes() == old and load_yaml(p, RunFile) == run          # the old file, whole
+    assert [q.name for q in tmp_path.iterdir()] == ["run.yaml"]            # no temporary file is left behind
+    monkeypatch.undo()
+    dump_yaml(other, p)
+    assert load_yaml(p, RunFile) == other and [q.name for q in tmp_path.iterdir()] == ["run.yaml"]
+
+
+# ---------------------------------------------------------------- domains that break the search
+
+
+@pytest.mark.parametrize("kw", [dict(lower=0.5, upper=10), dict(lower=0, upper=9.5),
+                                dict(dimension=2, lower=0, upper=[3, 4.5]),
+                                dict(lower=0.5, upper=10, fixed_value=3)])
+def test_an_integer_knob_needs_integer_bounds(kw):
+    with pytest.raises(ValidationError, match="lower and upper must be integers"):
+        dom(**kw)
+
+
+@pytest.mark.parametrize("kw", [
+    dict(knob="fleet_size", type="integer", lower=4, upper=4),
+    dict(knob="tax_rates", type="real", lower=0.0, upper=0.0),
+    dict(knob="tax_rates", type="real", dimension=2, lower=[0.0, 1.0], upper=[0.0, 1.0]),
+    dict(knob="vehicle_type", type="categorical", choices=["small"]),
+    dict(knob="vehicle_type", type="categorical", choices=["small", "small"]),
+])
+def test_a_free_knob_with_one_value_is_refused(kw):
+    with pytest.raises(ValidationError, match="a knob with one value is a fixed knob: give it fixed_value"):
+        KnobDomain(**kw)
+
+
+def test_each_component_of_a_free_integer_knob_has_two_values():
+    with pytest.raises(ValidationError, match="component 1 has one value"):
+        dom(dimension=2, lower=[0, 3], upper=[5, 3])
+
+
+def test_domains_with_two_values_or_a_fixed_value_are_accepted():
+    dom(lower=4, upper=5)
+    dom(lower=4, upper=4, fixed_value=4)
+    KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=0.0, fixed_value=0.0)
+    KnobDomain(knob="tax_rates", type="real", dimension=2, lower=0.0, upper=[0.0, 1.0])    # continuous coordinates
+    KnobDomain(knob="vehicle_type", type="categorical", choices=["small"], fixed_value="small")
+    KnobDomain(knob="service_area", type="zones", choices=["z1"])                          # in or out: two values
