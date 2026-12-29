@@ -305,3 +305,27 @@ def test_the_game_file_is_an_input_of_a_game_experiment_only(tmp_path, monkeypat
                  host_name], host_factory=lambda n, s, **o: FakeHost())
     assert code == 0
     assert seen["extra_inputs"] == ({"game": EXAMPLES / "game" / "game.yaml"} if host_name == "game" else {})
+
+
+@pytest.mark.parametrize("options, accepted", [((), False), (("--accept-platform",), True)])
+def test_accept_platform_reaches_the_flow(tmp_path, monkeypatch, options, accepted):
+    from zrt import cli as cli_module
+
+    seen = {}
+
+    class StubFlow:
+        failed: list[str] = []
+        results_dir = tmp_path / "results"
+
+        def __init__(self, *a, **kw):
+            seen.update(kw)
+
+        def run(self):
+            return None
+
+    monkeypatch.setattr(cli_module, "ExperimentFlow", StubFlow)
+    settings = tmp_path / "settings.yaml"
+    settings.write_text(f"local_cache_dir: {(tmp_path / 'cache').as_posix()}\n", encoding="utf-8")
+    code = main(["--settings", str(settings), "experiment", str(EXAMPLES / "game" / "experiment.yaml"), "--host",
+                 "game", *options])
+    assert code == 0 and seen["accept_platform"] is accepted

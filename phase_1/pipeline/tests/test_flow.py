@@ -9,11 +9,12 @@ import pandas as pd
 import pytest
 import yaml
 
+from zrt import flow as flow_module
 from zrt.builder import ApplierRegistry, RunBuilder
 from zrt.data import (Experiment, KnobDomains, MetricDefinitions, MetricRecord, Profile, RunFile, RunRecord,
                       SearchResult, Strategy, dump_yaml, from_yaml_text, load_yaml)
 from zrt.executor import Orchestrator, RunExecutor
-from zrt.flow import EvaluationFile, ExperimentFlow
+from zrt.flow import EvaluationFile, ExperimentFlow, PlatformFile
 from zrt.hosts import CommandResult, LocalHost
 from zrt.metrics import MetricExtractor, RunOutputs
 
@@ -422,6 +423,113 @@ def test_search_resume_passes_the_prior_evaluations(tmp_path, monkeypatch):
     flow2.run()
     assert [e.run_id for e in seen["prior"]] == ["toy-r0000"]
     assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+
+
+# -- platform of a search ------------------------------------------------------------------------------
+
+SEARCH = {"search": {"epsilon": 0.02, "budget_runs": 12}}
+
+
+class OneRunDriver:
+    """Stands in for the search driver: one batch of one run."""
+
+    def __init__(self, domains, settings, simulator, objectives, constraints, experiment):
+        self.simulator = simulator
+
+    def run(self, prior=None):
+        new = self.simulator([profile(0.2, 0.3, 4.0, 5)])
+        return SearchResult(experiment="toy", epsilon=0.02, objective_names=["car_share", "pt_share"],
+                            evaluations=(prior or []) + new, policies=[], front=[])
+
+
+@pytest.fixture
+def one_run_driver(monkeypatch):
+    pytest.importorskip("torch")
+    pytest.importorskip("botorch")
+    import zrt.search.driver as driver_module
+
+    monkeypatch.setattr(driver_module, "SearchDriver", OneRunDriver)
+
+
+def _platforms(flow: ExperimentFlow) -> list:
+    return load_yaml(flow.platforms_path, PlatformFile).platforms
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+def _change_platform(monkeypatch) -> None:
+    versions, system = flow_module.library_versions(), flow_module.platform_record()
+    monkeypatch.setattr(flow_module, "library_versions", lambda: {**versions, "numpy": "0.0", "commit": "other"})
+    monkeypatch.setattr(flow_module, "platform_record",
+                        lambda: {**system, "system": "other system", "processor": "other"})
+
+
+def test_a_search_records_its_platform_once(tmp_path, one_run_driver):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, SEARCH)
+    flow.run()
+    first = _platforms(flow)
+    assert len(first) == 1 and first[0].from_evaluation == 0
+    assert first[0].versions == flow_module.library_versions()
+    assert first[0].platform == flow_module.platform_record()
+    make_flow(tmp_path, host, SEARCH).run()
+    assert _platforms(flow) == first                       # the same platform adds nothing
+
+
+def test_a_resume_on_another_platform_stops_and_changes_nothing(tmp_path, one_run_driver, monkeypatch):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, SEARCH)
+    flow.run()
+    before, runs = _files(flow.results_dir), list(submitted)
+    _change_platform(monkeypatch)
+    with pytest.raises(ValueError) as info:
+        make_flow(tmp_path, host, SEARCH).run()
+    msg = str(info.value)
+    assert "numpy: " in msg and "-> 0.0" in msg and "-> other system" in msg
+    assert "processor" not in msg and "commit" not in msg
+    assert "new experiment id" in msg and "--accept-platform" in msg
+    assert _files(flow.results_dir) == before and submitted == runs
+
+
+def test_an_accepted_platform_is_appended_after_an_interrupted_batch(tmp_path, one_run_driver, monkeypatch, caplog):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, SEARCH)
+    flow.run()                                              # one evaluation, chosen on the first platform
+
+    def stop(*a, **kw):
+        raise KeyboardInterrupt
+
+    again = make_flow(tmp_path, host, SEARCH)
+    again.orchestrator.run_all = stop
+    with pytest.raises(KeyboardInterrupt):
+        again.simulate([profile(0.3, 0.3, 4.0, 5), profile(0.4, 0.3, 4.0, 5)])
+    _change_platform(monkeypatch)
+    last = make_flow(tmp_path, host, SEARCH, accept_platform=True)
+    last.run()
+    entries = _platforms(last)
+    assert [e.from_evaluation for e in entries] == [0, 3]      # 1 stored and the 2 of the interrupted batch
+    assert entries[1].versions["numpy"] == "0.0" and entries[1].platform["system"] == "other system"
+    assert "numpy: " in caplog.text
+    make_flow(tmp_path, host, SEARCH).run()                    # the last entry counts: nothing to accept
+    assert _platforms(last) == entries
+
+
+def test_a_pilot_writes_no_platform_file(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    flow.run()
+    assert not flow.platforms_path.exists()
+
+
+def test_evaluations_without_a_platform_file_give_a_warning(tmp_path, one_run_driver, caplog):
+    host, _ = make_host(tmp_path)
+    make_flow(tmp_path, host, SEARCH).simulate([profile(0.2, 0.3, 4.0, 5)])
+    flow = make_flow(tmp_path, host, SEARCH)
+    flow.run()
+    assert "no platform is recorded for the first 1 evaluations" in caplog.text
+    assert [e.from_evaluation for e in _platforms(flow)] == [1]
 
 
 # -- pre-flight ----------------------------------------------------------------------------------------
