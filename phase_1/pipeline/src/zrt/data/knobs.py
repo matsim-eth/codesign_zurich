@@ -1,0 +1,38 @@
+"""The knobs of the study (scoping.tex, section Knobs)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+Owner = Literal["municipality", "operator", "people"]
+KnobKind = Literal["real", "integer", "categorical", "zones", "placement"]
+
+
+@dataclass(frozen=True)
+class KnobInfo:
+    owner: Owner
+    symbol: str
+    kind: KnobKind
+    has_form: bool = False
+
+
+KNOBS: dict[str, KnobInfo] = {
+    "tax_rates": KnobInfo("municipality", "gamma", "real"),
+    "subsidy_rates": KnobInfo("municipality", "psi", "real"),
+    "incentives": KnobInfo("municipality", "d", "real", has_form=True),
+    "service_area": KnobInfo("municipality", "Z", "zones"),
+    "fleet_size": KnobInfo("operator", "N", "integer"),
+    "start_points": KnobInfo("operator", "", "placement"),
+    "vehicle_type": KnobInfo("operator", "", "categorical"),
+    "fare": KnobInfo("operator", "f", "real", has_form=True),
+    "utility_weights": KnobInfo("people", "omega", "real"),
+    "added_demand": KnobInfo("people", "", "categorical"),
+}
+
+
+def knob_info(name: str) -> KnobInfo:
+    """The description of a knob; the KeyError names the knob and lists the known ones."""
+    try:
+        return KNOBS[name]
+    except KeyError:
+        raise KeyError(f"unknown knob '{name}'; known knobs: {', '.join(KNOBS)}") from None

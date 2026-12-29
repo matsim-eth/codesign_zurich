@@ -1,0 +1,215 @@
+"""The command line: `zrt <command>` (or `python -m zrt <command>`)."""
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+import yaml
+
+from .builder import ApplierRegistry, RunBuilder, RunFolder, default_registry
+from .data import (Experiment, KnobDomains, MetricDefinitions, PersonalSettings, RunFile, from_yaml_text,
+                   load_yaml)
+from .executor import Orchestrator, RunExecutor
+from .flow import ExperimentFlow
+from .hosts import Host, LocalHost, SshHost
+from .report import load_report_builder
+
+KINDS = {"run": RunFile, "domains": KnobDomains, "metrics": MetricDefinitions, "experiment": Experiment}
+SETTING_KEYS = ("euler_user", "ssh_auth_sock", "euler_share", "runs_root", "scenario_dir", "results_store_dir",
+                "local_cache_dir", "jar_path")
+SHOWN_VALUES = ("euler_share", "jar_path")      # the other values are personal and are never printed
+DEFAULTS = ("local_cache_dir",)                 # shown as "default" when the value is the default one
+
+HostFactory = Callable[[str, PersonalSettings], Host]
+
+
+def make_host(name: str, settings: PersonalSettings) -> Host:
+    """The host of a command: "local" is this computer, "euler" is the cluster over SSH."""
+    if name == "local":
+        return LocalHost()
+    if name == "euler":
+        return SshHost.from_settings(settings)
+    raise ValueError(f"unknown host '{name}' (use local or euler)")
+
+
+def _registry(appliers: list[str]) -> ApplierRegistry:
+    registry = default_registry()
+    for path in appliers:
+        registry.register(ApplierRegistry.load(path))
+    return registry
+
+
+def _say(text: str = "") -> None:
+    sys.stdout.write(text + "\n")
+
+
+# -- commands ------------------------------------------------------------------------------------------
+
+def cmd_settings(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    for key in SETTING_KEYS:
+        value = getattr(settings, key)
+        if key in SHOWN_VALUES:
+            _say(f"{key}: {value}")
+        elif key in DEFAULTS and value == type(settings).model_fields[key].default:
+            _say(f"{key}: default")
+        else:
+            _say(f"{key}: {'set' if value is not None else 'not set'}")
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    path = Path(args.file)
+    obj = load_yaml(path, KINDS[args.kind])
+    if args.kind == "experiment":
+        domains = load_yaml(path.parent / obj.knob_domains, KnobDomains)
+        load_yaml(path.parent / obj.metric_definitions, MetricDefinitions)
+        problems: list[str] = []
+        for i, p in enumerate(obj.profiles):
+            problems += [f"profile {i}: {m}" for m in domains.check_strategy("municipality", p.municipality)]
+            problems += [f"profile {i}: {m}" for m in domains.check_strategy("operator", p.operator)]
+        problems += domains.check_people(obj.scenario.people_knobs)
+        if problems:
+            raise ValueError("; ".join(problems))
+    _say(f"OK: {path} is a valid {args.kind} file")
+    return 0
+
+
+def _domains(args: argparse.Namespace) -> KnobDomains | None:
+    return load_yaml(args.domains, KnobDomains) if args.domains else None
+
+
+def cmd_build(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    host = factory(args.host, settings)
+    run = load_yaml(args.run_file, RunFile)
+    folder = RunBuilder(settings, host, _registry(args.applier)).build(run, _domains(args), overwrite=args.overwrite)
+    _say(f"built {folder.root}")
+    return 0
+
+
+def _folder_of(host: Host, root: str, settings: PersonalSettings) -> RunFolder:
+    """The run folder at `root`; it must be `<runs_root>/<experiment>/<run_id>`, as the builder makes it."""
+    settings.require("runs_root")
+    root = host.expand(root).rstrip("/")
+    run = from_yaml_text(host.read_text(f"{root}/run_file.yaml"), RunFile)
+    runs_root = host.expand(settings.runs_root).rstrip("/")  # type: ignore[arg-type]
+    expected = f"{runs_root}/{run.experiment}/{run.run_id}"
+    if root != expected:
+        raise ValueError(f"the run folder {root} is not {expected}: a run folder lies at "
+                         f"<runs_root>/<experiment>/<run_id>; build it again with 'zrt build'")
+    return RunFolder(root=root, experiment=run.experiment, run_id=run.run_id)
+
+
+def _say_record(record) -> int:
+    _say(f"run {record.run_id}: {record.status}" + (f" ({record.message})" if record.message else ""))
+    return 0 if record.status == "completed" else 1
+
+
+def cmd_submit(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    host = factory(args.host, settings)
+    executor = RunExecutor(settings, host)
+    folder = _folder_of(host, args.run_folder, settings)
+    if args.wait:
+        return _say_record(executor.run(folder))
+    handle = executor.submit(folder)
+    _say(f"submitted run {handle.run_id} as job {handle.job_id}")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    host = factory(args.host, settings)
+    run = load_yaml(args.run_file, RunFile)
+    folder = RunBuilder(settings, host, _registry(args.applier)).build(run, _domains(args), overwrite=args.overwrite)
+    return _say_record(RunExecutor(settings, host).run(folder))
+
+
+def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    host = factory(args.host, settings)
+    path = Path(args.experiment_file)
+    experiment = load_yaml(path, Experiment)
+    report = load_report_builder(args.report_builder) if args.report_builder else None
+    builder = RunBuilder(settings, host, _registry(args.applier))
+    orchestrator = Orchestrator(RunExecutor(settings, host), max_parallel=experiment.max_parallel)
+    flow = ExperimentFlow(experiment, path, settings, host, builder=builder, orchestrator=orchestrator,
+                          report_builder=report, report_file=Path(args.report_file) if args.report_file else None,
+                          results_dir=Path(args.results_dir) if args.results_dir else None,
+                          overwrite_inputs=args.overwrite)
+    result = flow.run()
+    _say(f"experiment {experiment.experiment_id} done; results in {flow.results_dir}")
+    if result is not None:
+        _say(f"policies: {len(result.policies)}, in the front: {len(result.front)}")
+    if flow.failed:
+        _say(f"{len(flow.failed)} run(s) of the pilot failed: {', '.join(flow.failed)}")
+        return 1
+    return 0
+
+
+# -- parser --------------------------------------------------------------------------------------------
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="zrt", description="Pipeline of the Zurich robotaxi study.")
+    p.add_argument("--settings", help="the personal settings file (default: phase_1/settings.local.yaml)")
+    p.add_argument("-v", "--verbose", action="store_true", help="show progress messages")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def host_arg(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--host", choices=["local", "euler"], default="euler", help="where the run lives")
+
+    def applier_arg(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--applier", action="append", default=[], metavar="PACKAGE.MODULE:NAME",
+                        help="a knob applier to register (repeat the option for several)")
+
+    sub.add_parser("settings", help="show which personal settings are set")
+
+    sp = sub.add_parser("validate", help="check a data file")
+    sp.add_argument("kind", choices=sorted(KINDS))
+    sp.add_argument("file")
+
+    sp = sub.add_parser("build", help="build the run folder of a run file")
+    sp.add_argument("run_file")
+    sp.add_argument("--domains", help="knob domains file: check the strategies against it")
+    sp.add_argument("--overwrite", action="store_true", help="replace the files of an existing run folder")
+    host_arg(sp)
+    applier_arg(sp)
+
+    sp = sub.add_parser("submit", help="submit the job of a built run folder")
+    sp.add_argument("run_folder", help="the run folder on the host")
+    sp.add_argument("--wait", action="store_true", help="wait for the job and write its record")
+    host_arg(sp)
+
+    sp = sub.add_parser("run", help="build, submit and wait for one run file")
+    sp.add_argument("run_file")
+    sp.add_argument("--domains")
+    sp.add_argument("--overwrite", action="store_true")
+    host_arg(sp)
+    applier_arg(sp)
+
+    sp = sub.add_parser("experiment", help="run an experiment: its reference run, then its profiles or its search")
+    sp.add_argument("experiment_file")
+    sp.add_argument("--report-builder", metavar="PACKAGE.MODULE:NAME", help="report builder to call at the end")
+    sp.add_argument("--report-file", help="the report file given to the report builder")
+    sp.add_argument("--results-dir", help="the results folder (default: <results_store_dir>/experiments/<id>)")
+    sp.add_argument("--overwrite", action="store_true",
+                    help="replace the stored copies of the input files when they differ from the current files")
+    host_arg(sp)
+    applier_arg(sp)
+    return p
+
+
+_HANDLERS = {"settings": cmd_settings, "validate": cmd_validate, "build": cmd_build, "submit": cmd_submit,
+             "run": cmd_run, "experiment": cmd_experiment}
+
+
+def main(argv: Sequence[str] | None = None, *, host_factory: HostFactory = make_host) -> int:
+    """Run one command; return 0 on success and 1 on an error that is reported on stderr."""
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(message)s")
+    try:
+        settings = PersonalSettings.load(Path(args.settings) if args.settings else None)
+        return _HANDLERS[args.command](args, settings, host_factory)
+    except (ValueError, OSError, RuntimeError, KeyError, ImportError, AttributeError, TypeError,
+            yaml.YAMLError) as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 1

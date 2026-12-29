@@ -8,4 +8,6 @@ ssh_auth_sock:       # the socket of your SSH agent, for example ~/.ssh/euler-ag
 euler_share:         # the share that your jobs use, for example public
 runs_root:           # on Euler: the root folder of your runs
 scenario_dir:        # on Euler: the folder scenario of your clone of the model store
-results_store_dir:   # on your work computer: your clone of the results store
+results_store_dir:   # on the computer that runs the experiment: your clone of the results store
+local_cache_dir:     # on the computer that runs the experiment: a folder outside every git repository for the raw outputs of runs (default ~/.cache/zrt)
+jar_path:            # on Euler: the jar of the model, as the job script expands it (default $HOME/codesign_zurich/switzerland/target/switzerland.jar)

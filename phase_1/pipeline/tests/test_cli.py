@@ -1,0 +1,194 @@
+"""Tests of the command line with a fake host (illustrative values only)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from zrt.cli import main, make_host
+from zrt.data import RunFile
+from zrt.hosts import CommandResult, LocalHost
+
+from fakes import FakeHost
+
+CONFIG = """<?xml version="1.0" ?>
+<config>
+  <module name="controller"><param name="lastIteration" value="10" /></module>
+  <module name="global"><param name="randomSeed" value="1" /></module>
+</config>
+"""
+SECRET = "/tmp/secret-agent.sock"
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+class ToyTax:
+    name = "tax_rates"
+
+    def apply(self, value, draft, context):
+        draft.set("toy.tax", value, "tax_rates")
+
+
+@pytest.fixture
+def settings_file(tmp_path) -> Path:
+    path = tmp_path / "settings.local.yaml"
+    path.write_text(yaml.safe_dump({
+        "euler_user": "someone", "ssh_auth_sock": SECRET, "runs_root": "/home/u/zrt_runs",
+        "scenario_dir": "/home/u/model/scenario", "euler_share": "public"}))
+    return path
+
+
+@pytest.fixture
+def host() -> FakeHost:
+    h = FakeHost()
+    h.files["/home/u/model/scenario/toy_config.xml"] = CONFIG
+    h.respond(r"describe --tags", CommandResult(0, "model-v2\n", ""))
+    h.respond(r"sbatch", CommandResult(0, "777\n", ""))
+    return h
+
+
+def run_file_path(tmp_path, knobs=None) -> Path:
+    data = {
+        "run_id": "r1", "experiment": "exp1", "reference_run": "exp1-ref",
+        "scenario": {"model_tag": "model-v2", "config": "toy_config.xml"},
+        "municipality": {"knobs": knobs or {}},
+        "settings": {"sample_size": 0.01, "iterations": 5, "seed": 1, "code_version": "abcdef1",
+                     "resources": {"cpus": 8, "mem_per_cpu_mb": 2560, "java_heap_gb": 10}},
+    }
+    path = tmp_path / "run.yaml"
+    path.write_text(yaml.safe_dump(data))
+    return path
+
+
+def cli(settings_file, host, *args) -> int:
+    return main(["--settings", str(settings_file), *args], host_factory=lambda name, s: host)
+
+
+def test_settings_never_prints_personal_values(settings_file, host, capsys):
+    assert cli(settings_file, host, "settings") == 0
+    out = capsys.readouterr().out
+    assert "ssh_auth_sock: set" in out and "euler_user: set" in out and "results_store_dir: not set" in out
+    assert SECRET not in out and "someone" not in out and "/home/u" not in out
+
+
+def test_missing_settings_file_is_an_error(tmp_path, host, capsys):
+    assert main(["--settings", str(tmp_path / "none.yaml"), "settings"], host_factory=lambda n, s: host) == 1
+    assert "settings.template.yaml" in capsys.readouterr().err
+
+
+def test_validate_run_domains_metrics_and_experiment(settings_file, host, capsys):
+    assert cli(settings_file, host, "validate", "run", str(EXAMPLES / "run_file_robotaxi.yaml")) == 0
+    assert cli(settings_file, host, "validate", "domains", str(EXAMPLES / "knob_domains.yaml")) == 0
+    assert cli(settings_file, host, "validate", "metrics", str(EXAMPLES / "metric_definitions.yaml")) == 0
+    assert cli(settings_file, host, "validate", "experiment", str(EXAMPLES / "experiment.yaml")) == 0
+    assert capsys.readouterr().out.count("OK") == 4
+
+
+def test_validate_names_the_bad_knob(settings_file, host, tmp_path, capsys):
+    data = yaml.safe_load((EXAMPLES / "experiment.yaml").read_text())
+    data["profiles"][0]["operator"]["knobs"]["fleet_size"] = 9999
+    for name in ("knob_domains.yaml", "metric_definitions.yaml"):
+        (tmp_path / name).write_text((EXAMPLES / name).read_text())
+    path = tmp_path / "experiment.yaml"
+    path.write_text(yaml.safe_dump(data))
+    assert cli(settings_file, host, "validate", "experiment", str(path)) == 1
+    assert "fleet_size" in capsys.readouterr().err
+
+
+def test_build_writes_the_run_folder(settings_file, host, tmp_path, capsys):
+    path = run_file_path(tmp_path, {"tax_rates": 0.1})
+    assert cli(settings_file, host, "build", str(path), "--applier", "test_cli:ToyTax") == 0
+    assert "built /home/u/zrt_runs/exp1/r1" in capsys.readouterr().out
+    assert "toy.tax" in host.files["/home/u/zrt_runs/exp1/r1/overrides.yaml"]
+    run = yaml.safe_load(host.files["/home/u/zrt_runs/exp1/r1/run_file.yaml"])
+    assert RunFile.model_validate(run).run_id == "r1"
+
+
+def test_build_without_applier_names_the_knob(settings_file, host, tmp_path, capsys):
+    path = run_file_path(tmp_path, {"tax_rates": 0.1})
+    assert cli(settings_file, host, "build", str(path)) == 1
+    assert "tax_rates" in capsys.readouterr().err
+
+
+def test_build_twice_needs_overwrite(settings_file, host, tmp_path):
+    path = run_file_path(tmp_path)
+    assert cli(settings_file, host, "build", str(path)) == 0
+    assert cli(settings_file, host, "build", str(path)) == 1
+    assert cli(settings_file, host, "build", str(path), "--overwrite") == 0
+
+
+def test_submit_then_run(settings_file, host, tmp_path, capsys):
+    path = run_file_path(tmp_path)
+    assert cli(settings_file, host, "build", str(path)) == 0
+    assert cli(settings_file, host, "submit", "/home/u/zrt_runs/exp1/r1") == 0
+    assert "job 777" in capsys.readouterr().out
+    host.respond(r"sacct", CommandResult(0, "COMPLETED|2026-01-01T00:00:00|2026-01-01T01:00:00\n", ""))
+    assert cli(settings_file, host, "run", str(path), "--overwrite") == 0
+    assert "r1: completed" in capsys.readouterr().out
+
+
+def test_make_host():
+    assert isinstance(make_host("local", None), LocalHost)
+    with pytest.raises(ValueError, match="unknown host"):
+        make_host("moon", None)
+
+
+# -- examples, results folder, exit codes, run folder ---------------------------------------------------
+
+def test_every_example_file_validates(settings_file, host, capsys):
+    for kind, name in (("run", "run_file_robotaxi.yaml"), ("run", "run_file_reference.yaml"),
+                       ("domains", "knob_domains.yaml"), ("metrics", "metric_definitions.yaml"),
+                       ("experiment", "experiment.yaml")):
+        assert cli(settings_file, host, "validate", kind, str(EXAMPLES / name)) == 0, name
+    assert capsys.readouterr().out.count("OK") == 5
+
+
+def test_readme_build_examples_work_without_domains(settings_file, host, capsys):
+    host.files["/home/u/model/scenario/robotaxi_example/zurich_drt_config.xml"] = CONFIG
+    host.files["/home/u/model/scenario/zurich_config.xml"] = CONFIG
+    assert cli(settings_file, host, "build", str(EXAMPLES / "run_file_robotaxi.yaml")) == 0
+    assert cli(settings_file, host, "build", str(EXAMPLES / "run_file_reference.yaml")) == 0
+    assert "built /home/u/zrt_runs/example-pilot/example-r0001" in capsys.readouterr().out
+
+
+def test_settings_shows_the_cache_default(settings_file, host, capsys):
+    assert cli(settings_file, host, "settings") == 0
+    assert "local_cache_dir: default" in capsys.readouterr().out
+
+
+def test_experiment_without_results_folder_stops_with_a_clear_message(settings_file, host, capsys):
+    assert cli(settings_file, host, "experiment", str(EXAMPLES / "experiment.yaml")) == 1
+    assert "results_store_dir" in capsys.readouterr().err
+
+
+def test_experiment_exit_code_and_count_of_failed_runs(settings_file, host, tmp_path, monkeypatch, capsys):
+    import zrt.cli as cli_module
+
+    seen = {}
+
+    class FakeFlow:
+        failed = ["x-r0001", "x-r0003"]
+        results_dir = tmp_path
+
+        def __init__(self, *a, results_dir=None, **kw):
+            seen["results_dir"] = results_dir
+
+        def run(self):
+            return None
+
+    monkeypatch.setattr(cli_module, "ExperimentFlow", FakeFlow)
+    assert cli(settings_file, host, "experiment", str(EXAMPLES / "experiment.yaml"),
+               "--results-dir", str(tmp_path)) == 1
+    assert "2 run(s) of the pilot failed" in capsys.readouterr().out
+    assert seen["results_dir"] == tmp_path
+    FakeFlow.failed = []
+    assert cli(settings_file, host, "experiment", str(EXAMPLES / "experiment.yaml")) == 0
+
+
+def test_submit_refuses_a_folder_outside_runs_root(settings_file, host, tmp_path, capsys):
+    path = run_file_path(tmp_path)
+    assert cli(settings_file, host, "build", str(path)) == 0
+    for name in [n for n in host.files if n.startswith("/home/u/zrt_runs/exp1/r1/")]:
+        host.files[name.replace("/home/u/zrt_runs/exp1/r1", "/home/u/elsewhere/r1")] = host.files[name]
+    assert cli(settings_file, host, "submit", "/home/u/elsewhere/r1") == 1
+    assert "/home/u/zrt_runs/exp1/r1" in capsys.readouterr().err

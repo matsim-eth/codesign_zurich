@@ -1,0 +1,434 @@
+"""The experiment flow: from the experiment file to the search result and the report hook.
+
+Layout of the results folder (default `<results_store_dir>/experiments/<experiment_id>/`):
+
+    experiment_entry.yaml        the experiment's entry: id, purpose, settings, status, runs so far, input copies
+    inputs/experiment.yaml       byte-for-byte copies of the experiment file, the knob domains and the metric
+    inputs/knob_domains.yaml     definitions, made before the first run
+    inputs/metric_definitions.yaml
+    evaluations.yaml             every evaluation so far (the checkpoint of a resume)
+    search_result.yaml           the result of a search
+    runs/<run_id>/run_record.yaml
+    runs/<run_id>/metric_record.yaml
+
+The raw outputs of the runs are copied to `<local_cache_dir>/outputs/<experiment_id>/<run_id>/`, outside every
+git repository.
+"""
+from __future__ import annotations
+
+import fnmatch
+import logging
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+import yaml
+
+from .builder import BuildError, RunBuilder, RunFolder
+from .data import (Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings, Profile, RunFile,
+                   RunRecord, SearchResult, dump_yaml, load_yaml)
+from .executor import Orchestrator, RunExecutor
+from .hosts import Host, LocalHost
+from .metrics import MetricExtractor, RunOutputs
+from .report import ReportBuilder
+
+log = logging.getLogger(__name__)
+
+
+class EvaluationFile(Model):
+    """The content of evaluations.yaml."""
+
+    experiment: str
+    evaluations: list[Evaluation] = []
+
+
+def inside_git_repository(path: Path) -> bool:
+    """Whether `path`, or a folder above it, holds a `.git` entry."""
+    p = Path(path).expanduser().resolve()
+    return any((q / ".git").exists() for q in [p, *p.parents])
+
+
+class ExperimentFlow:
+    """Runs one experiment: the reference run, then the profiles (a pilot) or the search."""
+
+    def __init__(self, experiment: Experiment, experiment_file: Path, settings: PersonalSettings, host: Host, *,
+                 builder: RunBuilder | None = None, orchestrator: Orchestrator | None = None,
+                 extractor: MetricExtractor | None = None,
+                 outputs_for: Callable[[RunFolder, RunRecord], RunOutputs] | None = None,
+                 report_builder: ReportBuilder | None = None, report_file: Path | None = None,
+                 results_dir: Path | None = None, cache_dir: Path | None = None,
+                 overwrite_inputs: bool = False) -> None:
+        self.experiment = experiment
+        self.overwrite_inputs = overwrite_inputs
+        self._stored_inputs: dict[str, str] | None = None
+        self.experiment_file = Path(experiment_file)
+        self.settings = settings
+        self.host = host
+        self.builder = builder if builder is not None else RunBuilder(settings, host)
+        self.orchestrator = (orchestrator if orchestrator is not None
+                             else Orchestrator(RunExecutor(settings, host), max_parallel=experiment.max_parallel))
+        self._extractor = extractor
+        self._custom_outputs = outputs_for is not None
+        self.outputs_for = outputs_for if outputs_for is not None else self._default_outputs
+        self.report_builder = report_builder
+        self.report_file = Path(report_file) if report_file is not None else None
+        if results_dir is not None:
+            self.results_dir = Path(results_dir)
+        elif settings.results_store_dir is not None:
+            self.results_dir = Path(settings.results_store_dir).expanduser() / "experiments" / experiment.experiment_id
+        else:
+            raise ValueError("no results folder: set results_store_dir in your personal settings "
+                             "(phase_1/settings.local.yaml) or pass --results-dir")
+        self.cache_dir = (Path(cache_dir) if cache_dir is not None else Path(settings.local_cache_dir)).expanduser()
+        self._domains: KnobDomains | None = None
+        self._definitions: MetricDefinitions | None = None
+        self._ref_outputs: RunOutputs | None = None
+        self._counter: int | None = None
+        self.evaluations: list[Evaluation] = []
+        self.failed: list[str] = []          # the run ids of a pilot that did not complete
+        self._loaded = False
+
+    # -- files -------------------------------------------------------------------------------------
+
+    @property
+    def domains(self) -> KnobDomains:
+        if self._domains is None:
+            self._domains = load_yaml(self.experiment_file.parent / self.experiment.knob_domains, KnobDomains)
+        return self._domains
+
+    @property
+    def definitions(self) -> MetricDefinitions:
+        if self._definitions is None:
+            self._definitions = load_yaml(self.experiment_file.parent / self.experiment.metric_definitions,
+                                          MetricDefinitions)
+        return self._definitions
+
+    @property
+    def extractor(self) -> MetricExtractor:
+        if self._extractor is None:
+            self._extractor = MetricExtractor(self.definitions)
+        return self._extractor
+
+    @property
+    def reference_id(self) -> str:
+        return f"{self.experiment.experiment_id}-ref"
+
+    def _run_dir(self, run_id: str) -> Path:
+        return self.results_dir / "runs" / run_id
+
+    def _record_path(self, run_id: str) -> Path:
+        return self._run_dir(run_id) / "run_record.yaml"
+
+    def _metric_path(self, run_id: str) -> Path:
+        return self._run_dir(run_id) / "metric_record.yaml"
+
+    @property
+    def evaluations_path(self) -> Path:
+        return self.results_dir / "evaluations.yaml"
+
+    @property
+    def entry_path(self) -> Path:
+        return self.results_dir / "experiment_entry.yaml"
+
+    def _folder(self, run_id: str) -> RunFolder:
+        self.settings.require("runs_root")
+        root = self.host.expand(self.settings.runs_root).rstrip("/")  # type: ignore[arg-type]
+        exp = self.experiment.experiment_id
+        return RunFolder(root=f"{root}/{exp}/{run_id}", experiment=exp, run_id=run_id)
+
+    # -- state: checkpoint and resume --------------------------------------------------------------
+
+    def _load_state(self) -> None:
+        """Read the evaluations of an earlier call and set the next run index after the highest one recorded."""
+        if self._loaded:
+            return
+        self._loaded = True
+        if self.evaluations_path.is_file():
+            self.evaluations = load_yaml(self.evaluations_path, EvaluationFile).evaluations
+            log.info("resuming with %d earlier evaluations", len(self.evaluations))
+        pattern = re.compile(rf"^{re.escape(self.experiment.experiment_id)}-r(\d+)$")
+        names = [e.run_id for e in self.evaluations]
+        runs = self.results_dir / "runs"
+        if runs.is_dir():
+            names += [p.name for p in runs.iterdir() if p.is_dir()]
+        indices = [int(m.group(1)) for n in names if (m := pattern.match(n))]
+        self._counter = max(indices) + 1 if indices else 0
+
+    def _save_evaluations(self) -> None:
+        dump_yaml(EvaluationFile(experiment=self.experiment.experiment_id, evaluations=self.evaluations),
+                  self.evaluations_path)
+
+    def _input_sources(self) -> dict[str, Path]:
+        """The three input files by their key, resolved as the flow resolves them to load them."""
+        folder = self.experiment_file.parent
+        return {"experiment": self.experiment_file, "knob_domains": folder / self.experiment.knob_domains,
+                "metric_definitions": folder / self.experiment.metric_definitions}
+
+    def _store_inputs(self) -> dict[str, str]:
+        """Copy the input files, byte for byte, to `<results_dir>/inputs/`; return their paths relative to it.
+
+        A copy that exists and differs from its source stops the experiment, unless `overwrite_inputs` is set:
+        then the copy is replaced.
+        """
+        if self._stored_inputs is not None:  # checked and copied at the first call only
+            return self._stored_inputs
+        sources = self._input_sources()
+        copies = {key: self.results_dir / "inputs" / f"{key}.yaml" for key in sources}
+        data = {key: path.read_bytes() for key, path in sources.items()}
+        if not self.overwrite_inputs:
+            for key, copy in copies.items():
+                if copy.is_file() and copy.read_bytes() != data[key]:
+                    raise ValueError(f"the inputs changed since the experiment started: {sources[key].name} differs "
+                                     f"from its stored copy {copy}. Restore the file, use a new experiment id, "
+                                     f"or pass --overwrite to replace the copies")
+        for key, copy in copies.items():
+            if not copy.is_file() or copy.read_bytes() != data[key]:
+                if copy.is_file():
+                    log.warning("the input %s differs from its stored copy and the copy is replaced; the "
+                                "evaluations already stored were computed with the old inputs", sources[key].name)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_bytes(data[key])
+        self._stored_inputs = {key: copy.relative_to(self.results_dir).as_posix() for key, copy in copies.items()}
+        return self._stored_inputs
+
+    def _write_entry(self, status: str) -> None:
+        exp = self.experiment
+        runs = self.results_dir / "runs"
+        entry = {
+            "experiment_id": exp.experiment_id,
+            "purpose": exp.purpose,
+            "files": self._store_inputs(),
+            "run_settings": exp.run_settings.model_dump(mode="json"),
+            "epsilon": exp.search.epsilon if exp.search is not None else None,
+            "status": status,
+            "runs": sorted(p.name for p in runs.iterdir() if p.is_dir()) if runs.is_dir() else [],
+        }
+        self.entry_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.entry_path.open("w", encoding="utf-8", newline="\n") as f:
+            f.write(yaml.safe_dump(entry, sort_keys=False, allow_unicode=True))
+
+    # -- pre-flight --------------------------------------------------------------------------------
+
+    def _provider(self, import_path: str) -> object:
+        ex = self.extractor
+        return (ex.provider if hasattr(ex, "provider") else ex._provider)(import_path)  # type: ignore[attr-defined]
+
+    def _needed_knobs(self) -> list[str]:
+        exp = self.experiment
+        names: set[str] = set(exp.scenario.people_knobs) | set(exp.reference_scenario.people_knobs)
+        if exp.search is None:
+            for p in exp.profiles:
+                names |= set(p.municipality.knobs) | set(p.operator.knobs)
+        else:
+            names |= {d.knob for owner in ("municipality", "operator") for d in self.domains.free_knobs(owner)}
+        return sorted(names)
+
+    def preflight(self) -> list[str]:
+        """Every problem that would make the experiment fail after the reference run has used cluster time."""
+        exp, problems = self.experiment, []
+        registry = getattr(self.builder, "registry", None)
+        if registry is not None:
+            problems += [f"no applier for knob '{n}'" for n in self._needed_knobs() if registry.get(n) is None]
+            for name in ("robotaxi_predictions", "predicted_wait_limit_s"):
+                if getattr(exp.run_settings, name) and registry.get(name) is None:
+                    problems.append(f"no applier for setting '{name}'")
+        defs = self.definitions
+        paths = [m.provider for m in defs.metrics]
+        if defs.money_flows is not None:
+            paths += [fd.provider for fd in (defs.money_flows.tax, defs.money_flows.subsidy,
+                                             defs.money_flows.incentives, defs.money_flows.revenue,
+                                             defs.money_flows.operating_cost) if fd is not None]
+        keep = exp.run_settings.outputs_to_keep
+        for path in dict.fromkeys(paths):
+            for needed in self._provider(path).needed_outputs:  # type: ignore[attr-defined]
+                if not any(fnmatch.fnmatchcase(needed, pattern) for pattern in keep):
+                    problems.append(f"provider '{path}' needs the output '{needed}', which no pattern of "
+                                    f"run_settings.outputs_to_keep matches")
+        if exp.search is not None:
+            if not defs.objectives():
+                problems.append("a search needs at least one metric with the role objective")
+            if defs.money_flows is None:
+                problems.append("a search needs money_flows in the metric definitions "
+                                "(without them the profit is undefined)")
+        if not self._custom_outputs and not isinstance(self.host, LocalHost) and inside_git_repository(self.cache_dir):
+            problems.append(f"the outputs cache folder {self.cache_dir} is inside a git repository; "
+                            f"set local_cache_dir to a folder outside every repository")
+        return problems
+
+    def check(self) -> None:
+        """Raise ValueError with one message that lists every problem of the pre-flight."""
+        problems = self.preflight()
+        if problems:
+            raise ValueError("pre-flight check failed:\n" + "\n".join(f"- {p}" for p in problems))
+
+    # -- run files ---------------------------------------------------------------------------------
+
+    def reference_run_file(self) -> RunFile:
+        return RunFile(run_id=self.reference_id, experiment=self.experiment.experiment_id,
+                       scenario=self.experiment.reference_scenario, is_reference=True,
+                       settings=self.experiment.run_settings)
+
+    def run_file_for(self, profile: Profile, index: int) -> RunFile:
+        exp = self.experiment
+        return RunFile(run_id=f"{exp.experiment_id}-r{index:04d}", experiment=exp.experiment_id,
+                       scenario=exp.scenario, municipality=profile.municipality, operator=profile.operator,
+                       reference_run=self.reference_id, settings=exp.run_settings)
+
+    # -- outputs -----------------------------------------------------------------------------------
+
+    def _cache_path(self, run_id: str) -> Path:
+        return self.cache_dir / "outputs" / self.experiment.experiment_id / run_id
+
+    def _default_outputs(self, folder: RunFolder, record: RunRecord) -> RunOutputs:
+        sample = self.experiment.run_settings.sample_size
+        if isinstance(self.host, LocalHost):
+            return RunOutputs(Path(folder.outputs_dir), folder.run_id, sample)
+        if inside_git_repository(self.cache_dir):
+            raise ValueError(f"the outputs cache folder {self.cache_dir} is inside a git repository; "
+                             f"set local_cache_dir to a folder outside every repository")
+        cache = self._cache_path(folder.run_id)
+        if not cache.exists():
+            self.host.get(folder.outputs_dir, cache)
+        return RunOutputs(cache, folder.run_id, sample)
+
+    def _retire_cache(self, run_id: str) -> None:
+        """Move the cache of a run that is run again out of the way, so that old outputs are never read."""
+        cache = self._cache_path(run_id)
+        if cache.exists():
+            n = 1
+            while cache.with_name(f"{run_id}.old{n}").exists():
+                n += 1
+            cache.rename(cache.with_name(f"{run_id}.old{n}"))
+
+    # -- runs --------------------------------------------------------------------------------------
+
+    def _save_record(self, record: RunRecord) -> None:
+        dump_yaml(record, self._record_path(record.run_id))
+
+    def ensure_reference(self) -> RunOutputs:
+        """Build and run r0 once; reuse its record when it is completed and its outputs exist."""
+        if self._ref_outputs is not None:
+            return self._ref_outputs
+        self._store_inputs()  # the inputs are kept before the first run is submitted
+        folder = self._folder(self.reference_id)
+        path = self._record_path(self.reference_id)
+        if path.is_file():
+            record = load_yaml(path, RunRecord)
+            if record.status == "completed":
+                try:
+                    outputs = self.outputs_for(folder, record)
+                    if not Path(outputs.root).is_dir():
+                        raise FileNotFoundError(f"{outputs.root} does not exist")
+                except Exception as exc:
+                    log.warning("the outputs of the reference run %s cannot be read (%s); running it again",
+                                self.reference_id, exc)
+                else:
+                    log.info("reusing the record of the reference run %s", self.reference_id)
+                    self._ref_outputs = outputs
+                    return outputs
+            else:
+                log.warning("the record of the reference run %s says %s; running it again",
+                            self.reference_id, record.status)
+        self._retire_cache(self.reference_id)
+        built = self.builder.build(self.reference_run_file(), overwrite=True)
+        record = self.orchestrator.run_all([built])[0]
+        self._save_record(record)
+        if record.status != "completed":
+            raise RuntimeError(f"the reference run {self.reference_id} did not complete: "
+                               f"{record.status}, {record.message}")
+        self._ref_outputs = self.outputs_for(folder, record)
+        return self._ref_outputs
+
+    def _failed(self, run: RunFile, message: str) -> tuple[RunRecord, Evaluation]:
+        record = RunRecord(run_id=run.run_id, status="failed", code_version=run.settings.code_version,
+                           message=message)
+        self._save_record(record)
+        profile = Profile(municipality=run.municipality, operator=run.operator)
+        return record, Evaluation(run_id=run.run_id, profile=profile, status="failed")
+
+    def simulate(self, profiles: list[Profile]) -> list[Evaluation]:
+        """Run the profiles and return one evaluation each, in the same order (the search driver's simulator)."""
+        reference = self.ensure_reference()
+        self._load_state()
+        defs = self.definitions
+        objective_names = [m.name for m in defs.objectives()]
+        constraints = defs.constraints()
+        runs = [self.run_file_for(p, self._counter + i) for i, p in enumerate(profiles)]  # type: ignore[operator]
+        self._counter += len(profiles)  # type: ignore[operator]
+
+        results: dict[int, Evaluation] = {}
+        folders: dict[int, RunFolder] = {}
+        for i, run in enumerate(runs):
+            try:
+                folders[i] = self.builder.build(run, self.domains, overwrite=True)
+            except BuildError as exc:
+                log.warning("run %s cannot be built: %s", run.run_id, exc)
+                results[i] = self._failed(run, str(exc))[1]
+            except Exception as exc:  # a failure while building one run must not stop the experiment
+                log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
+                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}")[1]
+        order = sorted(folders)
+        records = self.orchestrator.run_all([folders[i] for i in order]) if order else []
+        for i, record in zip(order, records):
+            self._save_record(record)
+            results[i] = self._evaluate(runs[i], folders[i], record, reference, objective_names, constraints)
+        new = [results[i] for i in range(len(runs))]
+        self.evaluations.extend(new)
+        self._save_evaluations()
+        self._write_entry("running")
+        return new
+
+    def _evaluate(self, run: RunFile, folder: RunFolder, record: RunRecord, reference: RunOutputs,
+                  objective_names: list[str], constraints: list) -> Evaluation:
+        profile = Profile(municipality=run.municipality, operator=run.operator)
+        if record.status != "completed":
+            return Evaluation(run_id=run.run_id, profile=profile, status=record.status)
+        try:
+            metrics = self.extractor.extract(run, self.outputs_for(folder, record), reference)
+        except Exception as exc:  # one bad run must not stop the experiment
+            log.warning("metrics of run %s cannot be extracted: %s", run.run_id, exc)
+            return Evaluation(run_id=run.run_id, profile=profile, status="failed")
+        dump_yaml(metrics, self._metric_path(run.run_id))
+        F = metrics.vector(objective_names)
+        values = metrics.vector([m.name for m in constraints])
+        if any(v is None for v in F + values):
+            log.warning("run %s: a metric is missing; the run counts as failed for the search", run.run_id)
+            return Evaluation(run_id=run.run_id, profile=profile, status="failed")
+        # G_m = F_m - bound_m (scoping.tex, Scheme, Role): G <= 0 means that the constraint holds.
+        G = [float(v) - float(m.bound) for v, m in zip(values, constraints)]
+        profit = metrics.money_flows.Pi if metrics.money_flows is not None else None
+        return Evaluation(run_id=run.run_id, profile=profile, status="completed",
+                          objectives=[float(v) for v in F], constraints=G, profit=profit)
+
+    # -- the experiment ----------------------------------------------------------------------------
+
+    def run(self) -> SearchResult | None:
+        """Run the experiment: a pilot runs its profiles and returns None; a search returns its result."""
+        exp = self.experiment
+        self.check()
+        self._load_state()
+        self._write_entry("running")
+        self.ensure_reference()
+        result: SearchResult | None = None
+        self.failed = []
+        if exp.search is None:
+            done = [e.profile for e in self.evaluations if e.status == "completed"]
+            todo = [p for p in exp.profiles if p not in done]
+            if todo:
+                self.failed = [e.run_id for e in self.simulate(todo) if e.status != "completed"]
+        else:
+            from .search.driver import SearchDriver  # needs torch and botorch: imported only here
+
+            defs = self.definitions
+            driver = SearchDriver(self.domains, exp.search, self.simulate,
+                                  [m.name for m in defs.objectives()], [m.name for m in defs.constraints()],
+                                  exp.experiment_id)
+            prior = list(self.evaluations)
+            result = driver.run(prior) if prior else driver.run()
+            dump_yaml(result, self.results_dir / "search_result.yaml")
+        if self.report_builder is not None:
+            if self.report_file is None:
+                raise ValueError("report_file is needed when a report builder is given")
+            self.report_builder.build(self.report_file, self.results_dir)
+        self._write_entry("done")
+        return result

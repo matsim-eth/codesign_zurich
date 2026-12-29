@@ -42,6 +42,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/collaboration_protocol.md` | How the team works together: the marks of a Jira task, branches and pull requests, fixing or changing an interface, the confidential model, Euler and the runs | the way of working changes; Lorenzo approves |
 | `phase_1/requirements.md` | What each collaborator sets up and checks before the first task: accounts, software, the model, the two checks on Euler | a step, a command or a tool changes |
 | `phase_1/settings.template.yaml` | The keys of the personal settings, without values; each person's copy, `phase_1/settings.local.yaml`, is git-ignored | a personal setting is added or removed |
+| `phase_1/pipeline/` | The study's Python package `zrt`: the data objects, the run builder, the run executor, the metric extraction core, the search, the flow and the command line, with their tests; its README gives the set-up | the Python code changes |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
@@ -120,6 +121,8 @@ mvn -pl switzerland -am test -Dtest=TestSwissDrtSetup -Dsurefire.failIfNoSpecifi
 mvn -Pstandalone -pl switzerland -am package -DskipTests                   # jar: switzerland/target/switzerland.jar
 ```
 
+- The study's Python package `phase_1/pipeline` (Python 3.10 or later): set-up in its README; run its tests in
+  that folder with `python -m pytest -q`, in its environment.
 - Run: `java -Djava.awt.headless=true -Xmx16g -jar switzerland.jar --config-path <config.xml>
   --config:controller.outputDirectory <new folder>`.
 - The jar for the runs is built on Euler (Lorenzo, 13 Dec 2026), with the Java and Maven modules of

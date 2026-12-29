@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from zrt.data import AggregatorSpec
+from zrt.metrics import aggregate
+
+
+def spec(name, **params):
+    return AggregatorSpec(name=name, params=params)
+
+
+Y = np.array([1.0, 2.0, 4.0, 8.0])
+W = np.array([1.0, 2.0, 3.0, 4.0])
+
+
+def test_basic_weighted():
+    assert aggregate(spec("sum"), Y, W) == 15.0
+    assert aggregate(spec("max"), Y, W) == 8.0
+    assert aggregate(spec("min"), Y, W) == 1.0
+    assert aggregate(spec("mean"), Y, W) == pytest.approx((1 + 4 + 12 + 32) / 10)
+    assert aggregate(spec("mean"), Y) == pytest.approx(3.75)
+
+
+def test_share_above():
+    assert aggregate(spec("share_above", theta=2.0), Y, W) == pytest.approx(7 / 10)
+    assert aggregate(spec("share_above", theta=2.0), Y) == pytest.approx(0.5)
+
+
+def test_quantile_weighted():
+    assert aggregate(spec("quantile", zeta=0.5), Y) == 2.0
+    assert aggregate(spec("quantile", zeta=0.5), Y, np.array([1, 1, 1, 7.0])) == 8.0
+    assert aggregate(spec("quantile", zeta=0.5), Y, W) == 4.0  # cumulative 0.1, 0.3, 0.6, 1
+    assert aggregate(spec("quantile", zeta=0.99), Y) == 8.0
+
+
+def test_empty_is_nan():
+    for s in [spec("sum"), spec("mean"), spec("quantile", zeta=0.5), spec("kolm_pollak", alpha=1.0)]:
+        assert np.isnan(aggregate(s, np.array([])))
+
+
+def test_power_mean_one_is_mean_and_zero_is_geometric():
+    assert aggregate(spec("power_mean", rho=1.0), Y, W) == pytest.approx(aggregate(spec("mean"), Y, W))
+    geo = np.exp((W * np.log(Y)).sum() / W.sum())
+    assert aggregate(spec("power_mean", rho=0.0), Y, W) == pytest.approx(geo)
+    with pytest.raises(ValueError):
+        aggregate(spec("power_mean", rho=2.0), np.array([1.0, -1.0]))
+
+
+def test_power_mean_limits():
+    assert aggregate(spec("power_mean", rho=-300.0), Y, W) == pytest.approx(1.0, rel=1e-2)
+    assert aggregate(spec("power_mean", rho=300.0), Y, W) == pytest.approx(8.0, rel=1e-2)
+
+
+def test_kolm_pollak_translation():
+    for alpha in (-2.0, 0.5, 3.0):
+        k = aggregate(spec("kolm_pollak", alpha=alpha), Y, W)
+        k_c = aggregate(spec("kolm_pollak", alpha=alpha), Y + 5.0, W)
+        assert k_c == pytest.approx(k + 5.0)
+
+
+def test_kolm_pollak_limits():
+    mean = aggregate(spec("mean"), Y, W)
+    assert aggregate(spec("kolm_pollak", alpha=1e-6), Y, W) == pytest.approx(mean, rel=1e-4)
+    assert aggregate(spec("kolm_pollak", alpha=300.0), Y, W) == pytest.approx(1.0, abs=2e-2)
+    assert aggregate(spec("kolm_pollak", alpha=-300.0), Y, W) == pytest.approx(8.0, abs=2e-2)
+
+
+def test_bad_weights():
+    with pytest.raises(ValueError):
+        aggregate(spec("mean"), Y, np.array([1.0, 1.0]))
+    with pytest.raises(ValueError):
+        aggregate(spec("mean"), Y, -W)

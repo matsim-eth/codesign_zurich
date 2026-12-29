@@ -1,0 +1,207 @@
+"""The run builder: turn a run file into a run folder on a host."""
+from __future__ import annotations
+
+import logging
+import posixpath
+import re
+import shlex
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+
+import yaml
+
+from ..data import KnobDomains, PersonalSettings, RunFile, to_yaml_text
+from ..hosts import Host, check_safe_path
+from .appliers import (Applier, ApplierRegistry, BuildContext, Override, RunFolderDraft,  # noqa: F401
+                       default_registry, load_overrides)
+from .matsim_config import MatsimConfig
+
+log = logging.getLogger(__name__)
+
+_REL_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./-]*")
+
+
+@dataclass(frozen=True)
+class RunFolder:
+    root: str
+    experiment: str
+    run_id: str
+
+    @property
+    def run_file(self) -> str:
+        return f"{self.root}/run_file.yaml"
+
+    @property
+    def overrides_file(self) -> str:
+        return f"{self.root}/overrides.yaml"
+
+    @property
+    def build_info_file(self) -> str:
+        return f"{self.root}/build_info.yaml"
+
+    @property
+    def job_script(self) -> str:
+        return f"{self.root}/job.sbatch"
+
+    @property
+    def outputs_dir(self) -> str:
+        return f"{self.root}/outputs"
+
+    @property
+    def record_file(self) -> str:
+        return f"{self.root}/run_record.yaml"
+
+    def relative_outputs(self) -> str:
+        return f"{self.experiment}/{self.run_id}/outputs"
+
+
+class BuildError(ValueError):
+    """The run file cannot be built; the message names the knob or setting."""
+
+
+class RunBuilder:
+    def __init__(self, settings: PersonalSettings, host: Host, registry: ApplierRegistry | None = None) -> None:
+        self.settings = settings
+        self.host = host
+        self.registry = registry if registry is not None else default_registry()
+
+    # -- steps -------------------------------------------------------------------------------------
+
+    def _check_domains(self, run: RunFile, domains: KnobDomains) -> None:
+        problems = []
+        problems += domains.check_strategy("municipality", run.municipality)
+        if not run.is_reference:  # a reference run has no robotaxi: the operator's knobs do not apply
+            problems += domains.check_strategy("operator", run.operator)
+        problems += domains.check_people(run.scenario.people_knobs)
+        problems += self.registry.run_checks(run)
+        if problems:
+            raise BuildError("; ".join(problems))
+
+    def _check_model_version(self, run: RunFile, clone_dir: str) -> str:
+        tag = run.scenario.model_tag
+        result = self.host.run(f"git -C {shlex.quote(clone_dir)} describe --tags --exact-match", check=False)
+        found = result.stdout.strip()
+        if result.returncode != 0 or found != tag:
+            raise BuildError(
+                f"scenario.model_tag '{tag}' does not match the model clone {clone_dir}: "
+                f"found '{found or result.stderr.strip() or 'no tag'}'"
+            )
+        return tag
+
+    def _builtin_settings(self, run: RunFile, draft: RunFolderDraft, context: BuildContext) -> None:
+        s = run.settings
+        draft.set("controller.lastIteration", s.iterations - 1, "iterations")
+        draft.set("global.randomSeed", s.seed, "seed")
+        draft.set("global.numberOfThreads", s.resources.cpus, "resources.cpus")
+        if s.network_calibration:
+            draft.set("eqasim:networkCalibration.calibrate", ",".join(s.network_calibration),
+                      "network_calibration")
+        optional: list[tuple[str, object]] = []
+        if s.robotaxi_predictions:
+            optional.append(("robotaxi_predictions", s.robotaxi_predictions))
+        if s.predicted_wait_limit_s is not None:
+            optional.append(("predicted_wait_limit_s", s.predicted_wait_limit_s))
+        for name, value in optional:
+            applier = self.registry.get(name)
+            if applier is None:
+                raise BuildError(f"no applier for setting '{name}'")
+            applier.apply(value, draft, context)  # type: ignore[arg-type]
+
+    def _variant(self, run: RunFile, draft: RunFolderDraft, context: BuildContext) -> None:
+        variant = run.scenario.variant
+        if variant is None:
+            return
+        folder = f"{context.clone_dir}/variants/{variant}"
+        result = self.host.run(f"ls -1 {shlex.quote(folder)}/", check=False)
+        if result.returncode != 0:
+            raise BuildError(f"scenario.variant '{variant}' not found: {folder} cannot be listed")
+        files = {f.strip() for f in result.stdout.splitlines() if f.strip()}
+        for module, param, value in context.config.file_params():
+            base = posixpath.basename(value)
+            if base in files:
+                draft.set(f"{module}.{param}", f"{folder}/{base}", f"variant:{variant}")
+
+    def _knobs(self, run: RunFile, draft: RunFolderDraft, context: BuildContext) -> None:
+        groups = (run.scenario.people_knobs, run.municipality.knobs, run.operator.knobs)
+        for knobs in groups:
+            for name in sorted(knobs):
+                applier: Applier | None = self.registry.get(name)
+                if applier is None:
+                    raise BuildError(f"no applier for knob '{name}'")
+                applier.apply(knobs[name], draft, context)
+
+    def _write(self, run: RunFile, draft: RunFolderDraft, root: str, folder: RunFolder, model_version: str,
+               context: BuildContext, overwrite: bool) -> None:
+        if self.host.exists(root):
+            if not overwrite:
+                raise BuildError(f"run folder {root} exists already; use overwrite to replace its files")
+            # keep the old folder (nothing is deleted) so that old and new files never mix
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            prev, n = f"{root}.prev-{stamp}", 0
+            while self.host.exists(prev):
+                n += 1
+                prev = f"{root}.prev-{stamp}-{n}"
+            self.host.run(f"mv {shlex.quote(root)} {shlex.quote(prev)}")
+            log.info("moved the old run folder to %s", prev)
+        self.host.mkdir(root)
+        self.host.write_text(folder.run_file, to_yaml_text(run))
+        self.host.write_text(folder.overrides_file,
+                             yaml.safe_dump([asdict(o) for o in draft.overrides], sort_keys=False))
+        for rel, text in draft.files.items():
+            self.host.write_text(f"{root}/files/{rel}", text)
+        info = {
+            "model_version": model_version,
+            "scenario_dir": context.scenario_dir,
+            "config": f"{context.scenario_dir}/{run.scenario.config}",
+            "code_version": run.settings.code_version,
+            "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        self.host.write_text(folder.build_info_file, yaml.safe_dump(info, sort_keys=False))
+
+    # -- entry point -------------------------------------------------------------------------------
+
+    def build(self, run: RunFile, knob_domains: KnobDomains | None = None, *,
+              overwrite: bool = False) -> RunFolder:
+        """Build the run folder of a run file; raise BuildError, naming the knob or setting, on a problem."""
+        try:
+            self.settings.require("runs_root", "scenario_dir")
+        except ValueError as e:
+            raise BuildError(str(e)) from e
+        runs_root = self.host.expand(self.settings.runs_root)  # type: ignore[arg-type]
+        scenario_dir = self.host.expand(self.settings.scenario_dir).rstrip("/")  # type: ignore[arg-type]
+        clone_dir = posixpath.dirname(scenario_dir)
+        try:
+            check_safe_path(runs_root, "runs_root")  # it enters the #SBATCH lines of the job script
+            check_safe_path(scenario_dir, "scenario_dir")
+        except ValueError as e:
+            raise BuildError(str(e)) from e
+        for what, value in (("scenario.config", run.scenario.config), ("scenario.variant", run.scenario.variant)):
+            if value is None:
+                continue
+            if not _REL_PATH.fullmatch(value) or ".." in value.split("/"):
+                raise BuildError(f"{what} {value!r} is not allowed: use only A-Z a-z 0-9 _ . / - and no '..'")
+
+        if knob_domains is not None:
+            self._check_domains(run, knob_domains)
+        model_version = self._check_model_version(run, clone_dir)
+
+        config_path = f"{scenario_dir}/{run.scenario.config}"
+        try:
+            config = MatsimConfig.from_text(self.host.read_text(config_path))
+        except (OSError, ValueError) as e:
+            raise BuildError(f"scenario.config '{run.scenario.config}' cannot be read ({config_path}): {e}") from e
+
+        context = BuildContext(self.settings, self.host, scenario_dir, clone_dir, config)
+        draft = RunFolderDraft(run)
+        self._builtin_settings(run, draft, context)
+        self._variant(run, draft, context)
+        self._knobs(run, draft, context)
+        for o in draft.overrides:
+            if "\n" in str(o.value) or "\r" in str(o.value):
+                raise BuildError(f"the value of override '{o.key}' (source {o.source}) holds a line break")
+
+        folder = RunFolder(root=f"{runs_root.rstrip('/')}/{run.experiment}/{run.run_id}",
+                           experiment=run.experiment, run_id=run.run_id)
+        self._write(run, draft, folder.root, folder, model_version, context, overwrite)
+        log.info("built run folder %s", folder.root)
+        return folder

@@ -28,6 +28,7 @@ On Windows, run the commands of this file in Git Bash, which comes with Git for 
 | Maven | macOS: `brew install maven`. Debian or Ubuntu: `sudo apt install maven`. Windows: the binary zip archive from https://maven.apache.org/download.cgi, unpacked, with its folder `bin` on the `PATH` (below) | `mvn -v` prints a version and Java 25 |
 | LaTeX with `latexmk`, to rebuild the PDFs in `phase_1` | TeX Live (https://tug.org/texlive/), which includes `latexmk`, or MiKTeX (https://miktex.org/download) | `latexmk -v` prints a version |
 | PlantUML, only to change the diagram `phase_1/architecture.puml` | the file `plantuml-<version>.jar` of the latest release, from https://github.com/plantuml/plantuml/releases; it runs on the JDK above and needs no Graphviz | `java -jar <path of the jar> -version` prints a version |
+| Python 3.10 or later, for the study's package `phase_1/pipeline` | https://www.python.org/downloads/. macOS: `brew install python`. Debian or Ubuntu: `sudo apt install python3 python3-venv` | `python --version` (or `python3 --version`) prints 3.10 or later |
 
 If `java -version` or `mvn -v` shows another Java, or `mvn` is not found, set the variables of your shell. Add these
 two lines, with your own folders, to `~/.bashrc` (on macOS, to `~/.zshrc`), then open a new terminal:
@@ -48,8 +49,8 @@ mvn -pl switzerland -am test -Dtest=TestSwissDrtSetup -Dsurefire.failIfNoSpecifi
 Check: Maven ends with `BUILD SUCCESS`, and `TestSwissDrtSetup` passes. Some upstream tests fail on their own
 (`CLAUDE.md`, *Build, test, run*); this test is not one of them.
 
-Python is needed only for the search driver, whose library is BoTorch (`phase_1/spec.tex`, *Search driver*). The
-driver comes with its own Python environment.
+The study's own code is the Python package `phase_1/pipeline`: the run builder, the run executor, the metric
+extraction and the search (with BoTorch). Its README gives the commands that set up its environment, and a check.
 
 In the folder `codesign_zurich`, make your copy of the personal settings. Later steps fill it in; git ignores it:
 
