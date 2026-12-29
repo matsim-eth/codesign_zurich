@@ -200,6 +200,7 @@ package "zrt.data" as P_in {
     +provider: str
     +form: str
     +params: dict[str, KnobValue]
+    +extensive: bool
   }
 }
 
@@ -435,6 +436,7 @@ package "zrt.flow" as P_flow {
     +results_dir: Path
     +cache_dir: Path
     +overwrite_inputs: bool
+    +extra_inputs: dict[str, Path]
     +evaluations: list[Evaluation]
     +failed: list[str]
     +domains: KnobDomains
@@ -445,6 +447,7 @@ package "zrt.flow" as P_flow {
     +pending_path: Path
     +reference_job_path: Path
     +entry_path: Path
+    +lock_path: Path
     +preflight() : list[str]
     +check() : None
     +reference_run_file() : RunFile
