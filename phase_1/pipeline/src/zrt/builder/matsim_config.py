@@ -2,9 +2,25 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 
 FILE_SUFFIXES = (".xml", ".xml.gz", ".csv", ".csv.gz", ".txt", ".shp", ".gpkg", ".geojson", ".json",
                  ".yml", ".yaml", ".zst")
+
+
+@dataclass(frozen=True)
+class NestedFileParam:
+    """A file parameter inside a parameter set: its module, the types of the sets from the module down
+    to the parameter, its name and its value."""
+
+    module: str
+    sets: tuple[str, ...]
+    param: str
+    value: str
+
+
+def _is_file(value: str) -> bool:
+    return value.lower().endswith(FILE_SUFFIXES)
 
 
 class MatsimConfig:
@@ -42,11 +58,29 @@ class MatsimConfig:
         return [m.get("name", "") for m in self._root.findall("module")]
 
     def file_params(self) -> list[tuple[str, str, str]]:
-        """(module, param, value) of every parameter whose value looks like a file name."""
+        """(module, param, value) of every parameter placed directly in a module whose value looks like a
+        file name. The parameters inside parameter sets are given by nested_file_params."""
         found = []
         for m in self._root.findall("module"):
-            for p in m.iter("param"):
+            for p in m.findall("param"):
                 value = p.get("value") or ""
-                if value.lower().endswith(FILE_SUFFIXES):
+                if _is_file(value):
                     found.append((m.get("name", ""), p.get("name", ""), value))
+        return found
+
+    def nested_file_params(self) -> list[NestedFileParam]:
+        """Every parameter inside a parameter set whose value looks like a file name."""
+        found: list[NestedFileParam] = []
+
+        def walk(element: ET.Element, module: str, sets: tuple[str, ...]) -> None:
+            for child in element.findall("parameterset"):
+                path = (*sets, child.get("type", ""))
+                for p in child.findall("param"):
+                    value = p.get("value") or ""
+                    if _is_file(value):
+                        found.append(NestedFileParam(module, path, p.get("name", ""), value))
+                walk(child, module, path)
+
+        for m in self._root.findall("module"):
+            walk(m, m.get("name", ""), ())
         return found

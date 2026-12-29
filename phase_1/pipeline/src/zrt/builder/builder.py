@@ -116,6 +116,14 @@ class RunBuilder:
         if result.returncode != 0:
             raise BuildError(f"scenario.variant '{variant}' not found: {folder} cannot be listed")
         files = {f.strip() for f in result.stdout.splitlines() if f.strip()}
+        for nested in context.config.nested_file_params():
+            base = posixpath.basename(nested.value)
+            if base in files:
+                raise BuildError(
+                    f"scenario.variant '{variant}' holds the file '{base}' of the parameter '{nested.param}' in "
+                    f"the parameter set '{'/'.join(nested.sets)}' of module '{nested.module}': an override cannot "
+                    f"reach a parameter inside a parameter set"
+                )
         for module, param, value in context.config.file_params():
             base = posixpath.basename(value)
             if base in files:

@@ -8,10 +8,11 @@ version = "0.1.0"
 description = "Pipeline of the Zurich robotaxi study: run files, runs on Euler, metrics, search."
 requires-python = ">=3.10"
 dependencies = [
-    "pydantic>=2",
+    "pydantic>=2.5",
     "pyyaml>=6",
     "numpy",
     "pandas",
+    "scipy",
 ]
 
 [project.optional-dependencies]
