@@ -1,7 +1,9 @@
 Status: done (11 Dec 2026). Entries 1–4 (Dandl et al. 2021, partly from the earlier record R2; He et al. 2026b, Natterer
 et al. 2025 and Kügler et al. 2026, read in full); entries 5–7 (Shanahan 2025, Liu et al. 2024, Ma and Chow 2022, read
 in full from local PDFs); answer, leads and downloads updated. Next (main agent): check the load-bearing claims of
-entries 5–7; decide on the two theses under *Needs a download*.
+entries 5–7; decide on the two theses under *Needs a download*. Updated 29 Dec 2026 (Jira ZRT-81, review of pull
+request #6): Gao and Li is dated 2023 under *Leads not read*, as in record A5, work 2, which gives the source of the
+date.
 
 # Reading record A: regulator–operator games with agent-based simulators
 
@@ -743,7 +745,7 @@ doi:10.5281/zenodo.3894549 (p. 47). The language of the loop is not stated.
 
 Read in the second round (22 Dec 2026): Liu, Bansal, Daziano, Samaranayake 2019 (record A3, work 1, read in full);
 Huo et al. 2025 (record A3, work 2, read in full: the accepted manuscript); Xi, Aussel, Liu, Waller, Rey 2024 and Yao,
-Ma, Zhang 2026 (record B3, works 3 and 4, read in full: arXiv v2 and v1); Zardini et al. 2023, Gao and Li 2024,
+Ma, Zhang 2026 (record B3, works 3 and 4, read in full: arXiv v2 and v1); Zardini et al. 2023, Gao and Li 2023,
 Zambrano et al. 2025 and Kadem et al. 2026 (record A5, works 1, 2, 3 and 4, read in full); Natterer, Engelhardt, Hörl,
 Bogenberger 2024 (record C3, work 3, read in full); *The potential of governmental regulation on shared
 mobility-on-demand systems* (record A5, work 9, read in full); *Agent-based analysis of competitive robotaxi

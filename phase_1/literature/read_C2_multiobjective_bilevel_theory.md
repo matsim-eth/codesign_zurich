@@ -6,7 +6,8 @@ the downloaded PDFs*). Not read: works 1, 2 and 4–8 (*Needs a download*). Read
 et al. 2025, in full), S2 (Besançon et al. 2024, in part: abstract, §1, §2, §6, §7), S3 (Liu et al. 2018, in full).
 No browser page entered this record: the one tab opened was refused and closed. The main session checked items 2 and
 3 of *My checks* and load-bearing claims of S1, S2 and S3 in the sources: section *Checks by the main session (22 Dec
-2026)*.
+2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review of pull request #6): *The study's problem* names the assumption (A)
+and says where the scoping states it.
 
 - Topic: the theory behind the study's best-response rule (decision 1 of 11 Dec 2026): the pessimistic ε-rule
   with several leader objectives, set orders between sets of outcomes, existence of solutions, a leader
@@ -16,11 +17,15 @@ No browser page entered this record: the one tab opened was refused and closed. 
 
 ## The study's problem, in the terms of this record
 
-From `phase_1/scoping.tex`, section *Target* (read 22 Dec 2026).
+From `phase_1/scoping.tex`, section *Target* (read 22 Dec 2026). The text cited here is that of commit f92454928
+(21 Dec 2026), lines 47–87.
 
 - Leader: the municipality, x_M ∈ X_M. Follower: the robotaxi operator, x_O ∈ X_O(x_M) ⊆ X_O. Profit
   Π : 𝒟 → ℝ, objectives F : 𝒟 → ℝ^k (minimised), constraints G : 𝒟 → ℝ^h, with 𝒟 = {(x_M, x_O) : x_O ∈ X_O(x_M)}.
-- Assumption: ∀x_M ∈ X_M, X_O(x_M) is non-empty and compact, and Π(x_M, ·) and F(x_M, ·) are continuous.
+- Assumption (A): ∀x_M ∈ X_M, X_O(x_M) is non-empty and compact, and Π(x_M, ·) and F(x_M, ·) are continuous. The
+  scoping states (A) in section *Target*, lines 53–54, since commit f92454928. On 29 Dec 2026, (A) is on the branches
+  `ZRT-69-polish` and `ZRT-66-test-game` and on the branches built on them, not on `cmdp_codesign` or on the branch of
+  this record. This record states (A) itself, so that it holds whatever the order of the merges.
 - Orders: ≤ componentwise; a ≺ b ⟺ a ≤ b ∧ a ≠ b; for 𝒜, ℬ ⊆ ℝ^k, 𝒜 ⊑ ℬ ⟺ ∀a ∈ 𝒜 ∃b ∈ ℬ : a ≤ b, and
   𝒜 ⊏ ℬ ⟺ 𝒜 ⊑ ℬ ∧ ℬ ⋢ 𝒜.
 - BR_ε(x_M) = {x_O ∈ X_O(x_M) : Π(x_M, x_O) ≥ max Π(x_M, ·) − ε}, with ε ≥ 0.
@@ -109,7 +114,7 @@ p. 11) says it has a vector-valued upper level.
 - The study's ⊑ is the u-type order of the paper with C = ℝ^k_+: 𝒜 ⊑ ℬ ⟺ 𝒜 ⊆ ℬ − ℝ^k_+. The condition of P_ε,
   ∄x′_M ∈ Q_ε with O_ε(x′_M) ⊏ O_ε(x_M), is Definition 8(ii) with S = Q_ε and G = O_ε. So P_ε is the set of
   global u-minimal solutions in Kuroiwa's set-relation approach. Decision 1 uses an established set order.
-- O_ε(x_M) = Max F(x_M, BR_ε(x_M)), the maximal points in the componentwise order. Under the scoping assumption,
+- O_ε(x_M) = Max F(x_M, BR_ε(x_M)), the maximal points in the componentwise order. Under (A),
   BR_ε(x_M) is non-empty and compact, so A := F(x_M, BR_ε(x_M)) is compact. Every point of a compact A ⊂ ℝ^k is
   ≤ some maximal point of A. So O_ε(x_M) ⊑ A and A ⊑ O_ε(x_M). Hence P_ε does not change if O_ε(x_M) is replaced
   by A. For the search, this means: an estimate of W_ε(x_M) only needs to ⊑-cover the outcomes of BR_ε(x_M).
@@ -226,7 +231,7 @@ with solution set Ψ(x) (§1, Eqs. (1)–(2)). Pessimistic problem: min_{x∈X} 
 - The study's rule with k = 1, no G and X_O(x_M) = X_O is Loridan and Morgan's ε-regularised pessimistic problem
   (Eq. (10)), and the study's Q_ε is Wiesemann et al.'s ε-approximation with a dependent follower. Both are established since 1989
   and 2013 respectively. Decision 1 is a multi-objective version of them.
-- Existence of P_ε is not guaranteed by the scoping assumption alone (§3.1, for k = 1, ε = 0). Two points to check
+- Existence of P_ε is not guaranteed by (A) alone (§3.1, for k = 1, ε = 0). Two points to check
   in the primary sources (my reading, not from the survey): the strict ε-set {Π > max Π − ε} gives a lower
   semicontinuous response map under joint continuity, which is the usual route to existence; the study's non-strict
   set does not have this property in general. So the strict form of BR_ε may be the safer definition.
@@ -413,7 +418,7 @@ search of the text).
   its infimum 1/2 is not attained. Correct.
 - Item 3 below (strict set, k = 1) checked by hand: v is continuous (Berge), B̃_ε is lower semicontinuous, the
   suprema of F and G_j over B̃_ε are lower semicontinuous, the feasible set is closed in the compact X_M, so the
-  minimum is attained when the feasible set is non-empty. Correct. It needs more than the scoping assumption (X_M
+  minimum is attained when the feasible set is non-empty. Correct. It needs more than assumption (A) (X_M
   compact, joint continuity, X_O(·) continuous) and uses the supremum, not W_ε.
 - Known in the literature: pessimistic problems without a solution, Lucchetti, Mignanego, Pieri 1987 (S3, §3.1, seen
   in the source). Regularisation by ε-solutions: Loridan and Morgan (S3, §4.3, Eq. (10)); the primary source of the
@@ -429,11 +434,11 @@ search of the text).
 
 My own derivations, not from a source. Notation as in *The study's problem*. Let A_ε(x_M) := F(x_M, BR_ε(x_M)).
 
-1. **O_ε can be replaced by A_ε.** Let x_M ∈ X_M. By the scoping assumption, A_ε(x_M) is non-empty and compact, and
+1. **O_ε can be replaced by A_ε.** Let x_M ∈ X_M. By (A), A_ε(x_M) is non-empty and compact, and
    O_ε(x_M) = Max A_ε(x_M). For a ∈ A_ε(x_M), any a* ∈ argmax{Σ_i a′_i : a′ ∈ A_ε(x_M), a ≤ a′} is maximal and
    a ≤ a*. So A_ε(x_M) ⊑ O_ε(x_M) ⊑ A_ε(x_M). By transitivity of ⊑, P_ε does not change if O_ε is replaced by
    A_ε. Also ε ≤ ε′ ⟹ A_ε(x_M) ⊑ A_ε′(x_M) and Q_ε′ ⊆ Q_ε.
-2. **P_ε can be empty under the scoping assumption** (k = 1, h = 0). Let X_M = X_O(x_M) = [0, 1], ε = 1,
+2. **P_ε can be empty under (A)** (k = 1, h = 0). Let X_M = X_O(x_M) = [0, 1], ε = 1,
    Π(x, y) = −2y for y ≤ 1/2, Π(x, y) = −1 − x(y − 1/2) for y ≥ 1/2, and F(x, y) = x + y. Π and F are jointly
    continuous and max Π(x, ·) = 0. Then:
 
@@ -467,7 +472,7 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
   noisy follower; work 3 has several leader objectives, but no ε and no noise (its entry, *Problem*, p. 3).
 - **Decision 1 uses established notions.** ⊑ is Kuroiwa's upper-type set order ≤^u with cone ℝ^k_+, and P_ε is the
   set of global u-minimal policies (S1, §2, Definition 8). With k = 1, u-minimal equals pessimistic when the outcome
-  sets are closed (S1, Proposition 11), which the scoping assumption gives.
+  sets are closed (S1, Proposition 11), which (A) gives.
 - **Q_ε is "near-optimality robustness"** (S2, constraint (3e)). With ε = 0 it is the constraint-based pessimistic
   problem of Wiesemann et al. 2013 (S2, §2). With k = 1, the study's rule is C-NRB, which protects the objective and
   the constraints (S2, Eq. (4)). Without G and with a follower feasible set independent of the leader, it is
@@ -479,7 +484,7 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
   conservative.
 - **Protecting G matters in practice:** 57 of 100 optimistic solutions of linear test problems violated a leader
   constraint for a near-optimal follower, already at δ = max(0.05, 0.01 · opt(L)) (S2, §6.4).
-- **Existence: a change to consider.** Under the scoping assumption, P_ε can be empty, even with k = 1, h = 0 and
+- **Existence: a change to consider.** Under (A), P_ε can be empty, even with k = 1, h = 0 and
   jointly continuous Π and F (*My checks*, item 2). The strict set {Π > max Π − ε} gives existence for k = 1 when
   ε > 0, X_M is compact, Π, F and G are jointly continuous and X_O(·) is continuous with non-empty compact values
   (*My checks*, item 3). Recommendation: define BR_ε with ">" in `scoping.tex`, or state that P_ε may be empty.

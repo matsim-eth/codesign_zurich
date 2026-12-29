@@ -5,7 +5,8 @@ records A and B. Read in full: works 3 and 4 (arXiv v2 and v1); work 2 (Borrero 
 Read in part: work 1 (Beck et al. 2023, preprint PDF), pp. 1–29, 32, 36–43. The entries of works 1 and 2 are under
 *Entries from the downloaded PDFs*. Not read: works 5 and 6 (closed access; *Needs a download*). The main session
 checked work 1's Problem (9) in the source and named the claims that are not load-bearing: section *Checks by the
-main session (22 Dec 2026)*.
+main session (22 Dec 2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review of pull request #6): *Answer*, item 14, limits
+its findings on work 1 to the pages read, as the entry of work 1 does.
 
 - Topic: how bilevel and multi-level models treat a follower answer that is not unique, inexact or uncertain; and
   the exact methods of multi-level transport models (MaaS regulation, private roads, bus subsidies).
@@ -526,10 +527,11 @@ MIP (§5, pp. 22–23; Appendix A.2, pp. 36–40).
     objective over the ε-optimal answers S(x, ε) = {y : g(x, y) ≥ 0, f(x, y) ≤ φ(x) + ε}, and the leader's
     constraints for every answer in S(x, ε). The survey ties (9) to Wiesemann et al. 2013. The pessimistic ε-rule is
     also used in the α-pessimistic problem (Zare, Özaltın, Prokopyev 2018) and in security games (Pita et al.)
-    (pp. 22–23). The survey reports no work with several leader objectives, and no existence theorem for (9), so the
-    existence question of record C2 stays open. Inexact or ε-feasible follower answers can mislead the leader without
-    bound (p. 23): the risk of the fallback "best evaluated operator point". Rules between optimistic and pessimistic
-    exist only without coupling constraints (p. 27; §5 (vii), p. 42), so they do not cover the study's G.
+    (pp. 22–23). In the pages read, the survey reports no work with several leader objectives, and no existence
+    theorem for (9), so the existence question of record C2 stays open. Inexact or ε-feasible follower answers can
+    mislead the leader without bound (p. 23): the risk of the fallback "best evaluated operator point". Rules between
+    optimistic and pessimistic exist only without coupling constraints (p. 27; §5 (vii), p. 42), so they do not cover
+    the study's G.
 15. (PDF round) Work 2 changes no decision. Its leader learns the follower's unknown costs from exact responses in a
     repeated zero-sum game. Her robust estimate is optimistic for her: it guides the choice, forces new information,
     and certifies optimality when the observed cost meets it (Theorems 1–2, pp. 15–17). This takes at most |A| periods

@@ -1,22 +1,30 @@
 # Reading record D2: multi-objective Bayesian optimisation with constraints, noise and mixed spaces
 
-Status: done (22 Dec 2026). The study context read (`spec.tex`, lines 372-427, *Search driver*; record B, lines 1-32
-and 345-426; `search_method_options.md`; the *Leads not read* of records D and A2). Read in full: works 1-5 and 8
-(exceptions named in each entry); work 6a in its 2016 arXiv version. Read in part: work 6b (§1, §2, §3.1, §3.2, §3.5,
-§4-§6). Not read: work 7's paper (ScienceDirect closed the connection; *Needs a download*); its code was read
-instead. The downloaded HTML and text copies of the pages are not kept. No browser pane was used. The main session
-checked the claims about the study's code and load-bearing claims of works 2 and 3 in the sources: section *Checks by
-the main session (22 Dec 2026)*.
+Status: done (22 Dec 2026). The study context read (`spec.tex`, *Search driver*, lines 372-427 at commit f92454928,
+see the bullets below; record B, lines 1-32 and 345-426; `search_method_options.md`; the *Leads not read* of records
+D and A2). Read in full: works 1-5 and 8 (exceptions named in each entry); work 6a in its 2016 arXiv version. Read in
+part: work 6b (§1, §2, §3.1, §3.2, §3.5, §4-§6). Not read: work 7's paper (ScienceDirect closed the connection;
+*Needs a download*); its code was read instead. The downloaded HTML and text copies of the pages are not kept. No
+browser pane was used. The main session checked the claims about the study's code and load-bearing claims of works 2
+and 3 in the sources: section *Checks by the main session (22 Dec 2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review
+of pull request #6): where the study's text that this record cites is (bullets below); what work 2, §6.3, measures
+and what it does not, and the source of the rule before the first feasible policy (*Checks by the main session*;
+*Answer*, items 3, 6 and 7; work 2, *Budget and results* and *For us*).
 
 - Topic: methods of Bayesian optimisation (BO) for several objectives, with noisy constraints, and with discrete,
   categorical and mixed variables; the libraries' tutorials for the study's own loop.
 - Questions for each work: how constraints are handled under noise; how discrete, categorical and subset-valued
   variables are handled (the zone subsets of the service area matter most); batch sizes; how many evaluations the
   experiments used; what the work implies for the study's loop.
-- The study's search (`spec.tex`, *Search driver*): BoTorch 0.16.1 in its own loop; qLogNEHVI on the pessimistic
-  outcomes under constraints; qLogNEI for the operator's responses; mixed knobs (an integer fleet size, a
-  categorical vehicle type, a service area as one coordinate per zone, rounded at 0.5); runs noisy across random
-  seeds; 300 to 600 runs planned.
+- The study's search, as this record read it (`spec.tex`, *Search driver*, at commit f92454928 of 21 Dec 2026, with
+  its bullet *Implementation* on the package `zrt.search`): BoTorch in its own loop, version 0.16.1 in the study's
+  environment (*Checks by the main session*); qLogNEHVI on the pessimistic outcomes under constraints; qLogNEI for
+  the operator's responses; mixed knobs (an integer fleet size, a categorical vehicle type, a service area as one
+  coordinate per zone, rounded at 0.5); runs noisy across random seeds; 300 to 600 runs planned.
+- Where that text is (29 Dec 2026): that version of the section, and the package, are on the branches
+  `ZRT-69-polish` and `ZRT-66-test-game`, not on `cmdp_codesign` or on the branch of this record; there the section
+  has no bullet *Implementation*. Below, `spec.tex`, *Search driver*, and `zrt.search` mean that version. Commit
+  f592b0d98 (22 Dec 2026, on `ZRT-66-test-game`) later changed the search (*Checks by the main session*).
 - Rules of this record: every fact has its location; each work has its evidence basis; "my reading" marks my own
   judgement.
 
@@ -193,8 +201,12 @@ text read gives no noise level for any test.
   (3 categorical, 2 continuous); oil sorbent (5 ordinal, 2 continuous; 3 objectives, with EHVI).
 - 20 replications (§6). HyBO ran only 60 iterations on SVM because of its wall time (§6). The other evaluation counts
   are in Fig. 2, not seen.
+- Baselines (§6, first paragraph): two other ways to optimise the acquisition, the continuous relaxation ("Cont.
+  Relax.") and "Exact Round" (ref. [26]: the acquisition evaluated at rounded designs, with finite-difference
+  gradients; App. C.2); and two methods for mixed BO, a modified Casmopolitan and HyBO.
 - PR, or PR with trust regions, beat every baseline on every problem; HyBO was comparable on Mixed Int F1 (§6.3). PR
-  beat the continuous relaxation also on the constrained and the 3-objective problems (§6.3).
+  beat Cont. Relax. and Exact Round also on the constrained and the 3-objective problems (§6.3). No sentence of the
+  text compares Cont. Relax. with Exact Round (my search, 29 Dec 2026; Fig. 2 not seen).
 - Cost: PR's cost grows additively with the number of GPs when they are evaluated one after another; constrained and
   multi-objective cases therefore cost much wall time (§6.3). The tests took 2,009.82 hours on one V100 GPU (App. C).
   128 MC samples matched 1,024; 64 or fewer degraded slightly (App. F).
@@ -223,7 +235,9 @@ file `botorch/optim/optimize_mixed.py`, 22 Dec 2026):
 - Zone subsets: one binary per zone is the paper's way (SVM, 50 binaries). PR treats the binaries as independent
   (Eq. 3); nothing enforces a contiguous service area.
 - Library route: `optimize_acqf_mixed_alternating` is in BoTorch 0.16.1 and evaluates the acquisition only at
-  rounded designs; PR is not in BoTorch 0.16.1. This paper does not compare the two.
+  rounded designs; PR is not in BoTorch 0.16.1. This paper does not test `optimize_acqf_mixed_alternating`, and it
+  does not compare its two baselines, the relaxation and the evaluation at rounded designs, with each other. So the
+  case for the library route against the relaxation rests on the argument of §2, not on a result of §6.3.
 - Computation time: the study models 4 objectives, the constraints and Π. PR's cost grows with the number of GPs
   (§6.3), on top of qLogNEHVI's cost at 4 objectives (record D). This bears on the Jira task on computation time.
 - Enumeration: if the discrete part is small (a few vehicle types and fleet sizes), enumeration is the gold standard
@@ -674,12 +688,29 @@ Discrete or subset variables: none. Batches: none. Budget of the paper's tests: 
 
 ## Checks by the main session (22 Dec 2026)
 
-- In the code, `zrt.search` optimises the acquisition on the continuous unit cube with `optimize_acqf` and rounds
-  afterwards (`space.py`, `decode`: integers rounded, the largest categorical coordinate, zones kept at 0.5), and
-  BoTorch 0.16.1 in the study's environment provides `optimize_acqf_mixed_alternating`. In the sources: Daulton et
-  al. 2022, Table 1 (the continuous relaxation with rounding) and §6.3 (PR beats every baseline on all benchmark
-  problems, HyBO comparable on Mixed Int F1); Daulton et al. 2020, Table 4 (DTLZ2, M = 4: qEHVI exact 459.33 s,
-  approximate ζ = 10⁻³ 9.53 s). All hold.
+- In the code (`zrt.search` at commit f92454928), the search optimises the acquisition on the continuous unit cube
+  with `optimize_acqf` and rounds afterwards (`space.py`, `decode`: integers rounded, the largest categorical
+  coordinate, zones kept at 0.5), and BoTorch 0.16.1 in the study's environment provides
+  `optimize_acqf_mixed_alternating`. In the sources: Daulton et al. 2022, Table 1 (the continuous relaxation with
+  rounding) and §6.3 (PR beats every baseline on all benchmark problems, HyBO comparable on Mixed Int F1); Daulton et
+  al. 2020, Table 4 (DTLZ2, M = 4: qEHVI exact 459.33 s, approximate ζ = 10⁻³ 9.53 s). All hold.
+- Added 29 Dec 2026 for the review of pull request #6 (Jira ZRT-81), checked in work 2 (arXiv v1 HTML) by the agent
+  that fixed the review:
+  - §6, first paragraph, names the two baselines for the optimisation of the acquisition: the continuous relaxation
+    ("Cont. Relax.") and the exact rounding with approximate gradients ("Exact Round", ref. [26], Garrido-Merchán and
+    Hernández-Lobato), which evaluates the acquisition at rounded designs.
+  - §6.3 shows that PR, or PR with trust regions, beats both. No sentence of the text compares the two baselines with
+    each other (my search of §1–§7 and of the appendices; Fig. 2, the plots, not seen).
+  - `optimize_acqf_mixed_alternating` is neither baseline, and work 2 does not test it. So the change of `zrt.search`
+    to `optimize_acqf_mixed_alternating` (commit f592b0d98, on `ZRT-66-test-game`) rests on the argument of §2, not
+    on a measured result of §6.3. §2 argues that the relaxation can overestimate the acquisition and can propose an
+    evaluated design again. Evaluating the acquisition at rounded designs avoids both, but leaves large flat regions
+    that make the acquisition hard to optimise (§2).
+  - The rule of the same commit before the first feasible policy (the policies minimise the expected total violation
+    Σ_j E[max(G_j, 0)]: `spec.tex`, *Search driver*, at f592b0d98) comes from a method with one objective. The code
+    names SCBO as its source (`zrt/search/players.py`, docstring of `propose`, at f592b0d98): the least total
+    violation of work 4, §3. The alternative of *Answer*, item 3, the penalty M of work 1 (Eq. 5), also has one
+    objective. No work read tests a rule for this phase with several objectives.
 
 ## Answer for the main agent
 
@@ -690,7 +721,8 @@ Discrete or subset variables: none. Batches: none. Budget of the paper's tests: 
    constraints and batches were not better under noise (work 6b, §5.1; work 1, §5.2).
 3. **Decision 2, constraints G: a gap.** qEHVI weights by feasibility per sample and has no rule for the phase with no
    feasible policy (work 3, App. A.3). Tested rules: the penalty M of work 1 (Eq. 5); SCBO's least total violation
-   (work 4, §3). In BoTorch's constrained tutorial, qNEHVI scored 0 for two batches (work 8c, cell 14).
+   (work 4, §3). Both come from methods with one objective; no work read tests a rule for this phase with several
+   objectives. In BoTorch's constrained tutorial, qNEHVI scored 0 for two batches (work 8c, cell 14).
 4. **Decision 1, the Q_ε condition.** "G ≤ 0 for every ε-best response" is one constraint per scenario. SCBO kept
    finding feasible points with up to 50 such constraints (26–28 of 30 runs); constrained EI fell to 10 and 8 of 30
    runs at 30 and 50 constraints (work 4, Table 1). SCBO has one objective, so this informs only a fallback.
@@ -699,13 +731,16 @@ Discrete or subset variables: none. Batches: none. Budget of the paper's tests: 
    qNParEGO is the cheap fallback with noise and constraints (work 3, App. E.1.2).
 6. **Knobs: change the implementation.** As `spec.tex` describes it (zones kept at 0.5, argmax per categorical,
    rounded integers), the encoding is the continuous relaxation that PR, or PR with trust regions, beat on all eight
-   test problems (work 2, §6.3). The relaxation overestimates the acquisition and can propose evaluated designs again
-   (work 2, §2). NEI is zero at evaluated points, and its authors say it does not suit discrete problems (work 1,
-   §3.2, §7). The search-driver owner should check whether `zrt.search` optimises over the relaxed cube, as the text
-   of `spec.tex` suggests.
+   test problems (work 2, §6.3). PR also beat the evaluation at rounded designs there; §6.3 does not compare the
+   relaxation with the evaluation at rounded designs. The relaxation overestimates the acquisition and can propose
+   evaluated designs again (work 2, §2). NEI is zero at evaluated points, and its authors say it does not suit
+   discrete problems (work 1, §3.2, §7). The search-driver owner should check whether `zrt.search` optimises over the
+   relaxed cube, as the text of `spec.tex` suggests.
 7. **Knobs: library route.** BoTorch 0.16.1 has `optimize_acqf_mixed_alternating`: binary, integer and categorical
    dimensions, acquisition evaluated only at rounded designs. PR is not in BoTorch 0.16.1 (my check of the source).
-   At the least, the loop should reject a rounded proposal that repeats an evaluated design.
+   Work 2 does not test `optimize_acqf_mixed_alternating`: its case against the relaxation is the argument of work 2,
+   §2, not a measured result (*Checks by the main session*). At the least, the loop should reject a rounded proposal
+   that repeats an evaluated design.
 8. **Zone subsets.** One binary per zone is the literature's encoding of a subset (work 2: 50 binaries for feature
    subsets). No method read enforces a contiguous service area.
 9. **Decision 3: confirmed.** MOBOpt, Cortina's library, has no noise model, no output constraints, no batches and no

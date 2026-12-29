@@ -4,7 +4,8 @@ Status: done (22 Dec 2026). Read in full: works 1–4 and 8; works 9 (Anzenhofer
 2026, the TRB 2026 paper; the journal article not seen) and 7 (Ke et al. 2021), from PDFs, in section *Entries from
 the downloaded PDFs (22 Dec 2026)*. Not read: works 5 and 6 (no open copy that could be opened; *Needs a download*).
 The main session checked load-bearing claims of work 1 in the source: section *Checks by the main session (22 Dec
-2026)*.
+2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review of pull request #6): the date of work 2 is checked and is the same
+in the list of works and in its entry.
 
 - Topic: game models (Stackelberg, bilevel, Nash) in which a regulator or municipality sets levers, one or more
   mobility operators answer, and travellers react. Leads from `read_A_regulator_operator_games.md` and
@@ -23,8 +24,8 @@ The main session checked load-bearing claims of work 1 in the source: section *C
 
 1. Zardini, Lanzetti, Belgioioso, Hartnik, Bolognani, Dörfler, Frazzoli 2023: strategic interactions in
    multi-modal mobility systems.
-2. Gao and Li 2023/2024: regulating for-hire autonomous vehicles for an equitable multimodal network
-   (arXiv:2301.05798).
+2. Gao and Li 2023: regulating for-hire autonomous vehicles for an equitable multimodal network
+   (arXiv:2301.05798; journal version 2024).
 3. Zambrano, Li, Fiorista, Zardini 2025: a graphical tool for municipality–provider–traveller games
    (arXiv:2502.04155).
 4. Kadem et al. 2026: dynamic multi-agent reinforcement learning for pricing and PT incentives (TR-C).
@@ -133,7 +134,10 @@ is defined as the target (my reading).
 **Bibliographic data.** Gao, J. and Li, S. (2023). *Regulating for-hire autonomous vehicles for an equitable
 multimodal transportation network*. Preprint arXiv:2301.05798v2 [math.OC], 30 Oct 2023 (v1: 14 Jan 2023). Journal
 version: Transportation Research Part B 183 (2024), 102925, doi:10.1016/j.trb.2024.102925 (Crossref record). Affiliation:
-Hong Kong University of Science and Technology.
+Hong Kong University of Science and Technology. Date (checked 29 Dec 2026): the records date the work 2023, the year
+of v2, the version read. The first page of v2 carries the arXiv stamp of 30 Oct 2023 and the line "Preprint submitted
+to Elsevier", dated 31 Oct 2023; the arXiv page gives the dates of v1 and v2. The year 2024 of the journal version
+rests on the Crossref record only: the publisher's page answered HTTP 403 on 29 Dec 2026.
 
 **Evidence basis.** Read in full: the arXiv HTML of v2 (`https://arxiv.org/html/2301.05798v2`), 22 Dec 2026: abstract,
 §1–§7, references, Appendices A–E. Figures 1–10 are images: only their captions and the text that describes them

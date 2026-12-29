@@ -7,7 +7,13 @@ Checks, for every instance:
   (c) each <_delta step lowers both potentials eta = sum_j s_j/delta_j and m = max_a sum_j a_j/delta_j by >= 1;
   (d) P (minimal for the strict u-order) is a subset of P_delta;
   (e) P_delta is non-empty and every policy outside it is <_delta-dominated by a policy inside it;
-  (f) the counterexample with an unbounded coordinate: no minimal element in a chain of length L (sanity only).
+  (f) the counterexample of L1, My checks, item 3 (an unbounded coordinate): on the chain O(x_n) = {(0, -n)},
+      delta = (1, 1), every x_n is <_delta-dominated by x_{n+1}, and in each truncation x_0..x_t the only policy that
+      no other dominates is the last one, x_t. So no policy of the infinite chain is minimal, and P_delta is empty.
+Limit: on a finite set, (e) follows from (a) alone: an irreflexive and transitive relation on a finite set has
+elements that no other dominates, and every other element is dominated by one of them. So the random instances do
+not test the role of the bound below, which is what the claim is about. They test (a)-(d), among them the drop (c)
+of the potentials, which the proof combines with the bound. Only (f) bears on the bound, and it is one example.
 Usage: python -I check_delta_claim.py
 """
 import itertools
@@ -89,9 +95,16 @@ def main():
         stats.append(one_instance(rng, N, k, 4))
     # (f) unbounded second coordinate: O(x_n) = {(0, -n)}, delta = (1, 1): x_{n+1} <_delta x_n for all n
     L = 50
-    chain = [[(0.0, -float(n))] for n in range(L)]
-    assert all(less_delta(chain[n + 1], chain[n], (1.0, 1.0)) for n in range(L - 1))
+    d2 = (1.0, 1.0)
+    chain = [[(0.0, -float(n))] for n in range(L + 1)]
+    R2 = [[less_delta(chain[a], chain[b], d2) for b in range(L + 1)] for a in range(L + 1)]
+    # in each truncation x_0..x_t, only the last policy is not dominated, and x_{t+1} dominates it
+    for t in range(L):
+        undominated = [b for b in range(t + 1) if not any(R2[a][b] for a in range(t + 1))]
+        assert undominated == [t]
+        assert R2[t + 1][t]
     print("instances:", len(stats), "all checks passed")
+    print("chain (f):", L + 1, "policies; in each truncation only the last is undominated, and the next dominates it")
     print("mean |P|:", sum(s[0] for s in stats) / len(stats), "mean |P_delta|:", sum(s[1] for s in stats) / len(stats))
 
 

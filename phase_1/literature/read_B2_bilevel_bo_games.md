@@ -6,6 +6,9 @@ plain-text renditions of the accepted manuscripts in the CORA repository); works
 under *Entries from the downloaded PDFs (22 Dec 2026)*. Read in part: work 8 (all prose of §1-§5 and of the
 supplementary material; Tables 1, 2 and 4). The main session checked load-bearing claims of works 3, 4 and 10 in the
 sources and accepted the reading route of works 7 and 9: section *Checks by the main session (22 Dec 2026)*.
+Updated 29 Dec 2026 (Jira ZRT-81, review of pull request #6): work 10 left *Leads not read*; the date of work 9 is
+checked and the same in the list of works and in its entry; *Answer*, item 19, counts the Gaussian processes of
+work 1 as its entry does (p. 3).
 
 - Jira task ZRT-35, second round. Reading agent B2.
 - Topic: bilevel Bayesian optimisation (BO) and learning in simulation-based games, for a leader with several
@@ -38,10 +41,11 @@ sources and accepted the reading route of works 7 and 9: section *Checks by the 
 7. Dogan and Prestwich: their bilevel BO paper at LOD 2023 (ConBaBo), and their workshop paper on noisy
    objectives (BAMBINO, AAAI 2023 workshop).
 8. Wang, Singh, Ray 2024, arXiv:2409.03328: a surrogate-assisted method with several objectives at both levels.
-9. Added: Dogan, Prestwich, O'Sullivan, ADT 2024 (FB-BLO), found in the UCC repository while locating work 7.
+9. Added: Dogan, Prestwich, O'Sullivan 2025 (FB-BLO), in the proceedings of ADT 2024, found in the UCC repository
+   while locating work 7.
 10. Added in the PDF round: Dogan, Prestwich, O'Sullivan 2024, *A hybrid Bayesian approach for pessimistic bilevel
-    problems with a new formulation*, MODeM 2024 workshop (the first lead of *Leads not read*). Read in full; its
-    reformulation does not compute the pessimistic answer.
+    problems with a new formulation*, MODeM 2024 workshop (in the first round, the first lead of *Leads not read*).
+    Read in full; its reformulation does not compute the pessimistic answer.
 
 ## Entries
 
@@ -525,7 +529,10 @@ decision (2): it models the follower with a GP shared by all leader points.
 **Bibliographic data.** Dogan, V., Prestwich, S. and O'Sullivan, B. (2025). *A fully Bayesian approach to bilevel
 problems*. In Freeman, R. and Mattei, N. (eds), Algorithmic Decision Theory, ADT 2024, LNAI 15248, 144-159.
 Springer. doi:10.1007/978-3-031-73903-3_10. Accepted manuscript in CORA, `https://hdl.handle.net/10468/16681`,
-CC BY.
+CC BY. Date (checked 29 Dec 2026): the first page of the text read prints the year 2025, in its copyright line and
+in its citation line (ADT 2024, LNAI 15248, pp. 144–159, 2025); a copy of that text is in `data/literature/`, which
+git ignores. The Crossref record (metadata) gives online publication on 16 Oct 2024 and print in 2025. The
+publisher's page could not be opened on 29 Dec 2026 (HTTP 404, "Application Unavailable").
 
 **Evidence basis.** Read in full, 22 Dec 2026, in the CORA plain-text rendition of the accepted manuscript
 (`https://cora.ucc.ie/server/api/core/bitstreams/13f08116-0d2a-4c2c-98f8-426486cab333/content`, 44,731 B), with the
@@ -582,9 +589,9 @@ The first lead of *Leads not read* (first round).
 **Bibliographic data.** Dogan, V., Prestwich, S. and O'Sullivan, B. (2024). *A hybrid Bayesian approach for
 pessimistic bilevel problems with a new formulation*. Short paper, 5 pages. MODeM 2024 workshop (multi-objective
 decision making), paper 21. The PDF prints no venue and no DOI: the venue comes from the file's address on the
-workshop site, and the UCC repository record names ECAI 2024 (first round, *Leads not read*). Affiliation: Insight
-Centre for Data Analytics, University College Cork (p. 1). The acknowledgements give a CC BY licence for any accepted
-manuscript (p. 5).
+workshop site, and the UCC repository record (CORA, `https://hdl.handle.net/10468/16596`, found by a search of
+22 Dec 2026) names ECAI 2024. Affiliation: Insight Centre for Data Analytics, University College Cork (p. 1). The
+acknowledgements give a CC BY licence for any accepted manuscript (p. 5).
 
 **Evidence basis.** Read in full, 22 Dec 2026: the workshop PDF, downloaded on 22 Dec 2026 from
 `https://modem2024.vub.ac.be/papers/MODeM2024_paper_21.pdf` (238,492 B; local copy in `data/literature/dogan2024/`),
@@ -973,12 +980,13 @@ settings. Many neighbouring values lie within one spread, for example EI, T = 40
 18. **(PDF round) Decision (1): the risk of inexact answers, a fourth time.** In work 10, Table 2, 13 of 30 runs
     report a leader value better than the true pessimistic optimum, because the follower's answers are not exact
     (f up to 3.8 × 10⁻⁴ against the optimal 0) (my arithmetic). Works 4 and 8 and record C found the same risk.
-19. **(PDF round) Decision (2): a multi-objective instance of the shared inner model.** MO-BBO (work 1) picks the
-    inner answer on one GP over the joint (design, behaviour) space, shared by all designs, and runs the simulator
-    only at that answer (Eq. 9; Algorithm 1). It handles 2 to 5 leader objectives with the likelihood of Pareto
-    expansion (Eq. 8). Limits: a cooperative inner level (it maximises the leader's own measures), no noise model,
-    no batches, no guarantee. In its Table II the inner answer chosen by the posterior mean (κ = 0) gave the
-    highest hypervolume (four trials, no spread): a hint to choose the operator's answer by the posterior mean of
+19. **(PDF round) Decision (2): a multi-objective instance of the shared inner model.** MO-BBO (work 1) picks each
+    inner answer on a GP over the joint (design, behaviour) space, one per behaviour measure and environment, shared
+    by all designs (with the GPs of the design measures, N + M|E| GPs; Eqs. 4-5, p. 3). It runs the simulator only at
+    that answer (Eq. 9; Algorithm 1). It handles 2 to 5 leader objectives with the likelihood of Pareto expansion
+    (Eq. 8). Limits: a cooperative inner level (it maximises the leader's own measures), no noise model, no
+    constraints, no batches, no guarantee. In its Table II the inner answer chosen by the posterior mean (κ = 0) gave
+    the highest hypervolume (four trials, no spread): a hint to choose the operator's answer by the posterior mean of
     Π, not by an optimistic bound (my reading).
 20. **(PDF round) Decisions (2) and (4): the only guarantee needs a convex inner problem.** Fu et al. (work 5) prove
     a regret O(√(T γ_T)) for UCB and EI when the inner effort N ≍ T (Theorems 3-4). Hypotheses: one function at
@@ -997,9 +1005,12 @@ settings. Many neighbouring values lie within one spread, for example EI, T = 40
 
 Only leads that bear on a decision; titles and records only.
 
+Read in the PDF round (22 Dec 2026), and therefore not listed below: Dogan, Prestwich, O'Sullivan 2024, *A hybrid
+Bayesian approach for pessimistic bilevel problems with a new formulation*, MODeM 2024 workshop (work 10, read in
+full: its entry under *Entries from the downloaded PDFs (22 Dec 2026)*).
+
 | Lead | Where seen | Why it may matter | Access |
 |---|---|---|---|
-| Dogan, Prestwich, O'Sullivan 2024, *A hybrid Bayesian approach for pessimistic bilevel problems with a new formulation*, MODeM 2024 workshop (the repository record names ECAI 2024) | UCC repository CORA, search of 22 Dec 2026, `https://hdl.handle.net/10468/16596` | decision (1): the only pessimistic bilevel BO found | read in the PDF round from the workshop PDF: work 10 |
 | Dogan 2023, *Bayesian bilevel optimization*, PhD thesis, University College Cork | CORA search, `https://hdl.handle.net/10468/16364` | decision (2): may hold the full noisy and multi-objective versions of work 7 and of record B, work 4 | PDF in CORA (6,315,898 B); text rendition HTTP 401; access not confirmed |
 | Ishikura and Karasuyama 2025, *Pareto-frontier entropy search with variational lower bound maximization*, ICML 2025 | work 2, §3.1 and references | decision (2): the lower-bound technique of BLJES for several objectives; the nearest route to a multi-objective joint criterion (my inference) | not tried |
 | Diouane, Kungurtsev, Rinaldi, Zeffiro 2024, *Inexact direct-search methods for bilevel optimization problems*, Computational Optimization and Applications 88(2), 469-490 | work 4, §2.2 and Table 1, ref. [18] | decision (1): convergence of a bilevel search with an inexact follower oracle | not tried |

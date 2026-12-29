@@ -4,7 +4,9 @@ Status (22 Dec 2026): done. Seven works read in part, from HTML full texts only;
 (Crespi et al. 2018), W2 (Qiu 2016), W3 (Gutiérrez et al. 2022), W4 (Khushboo, Lalitha 2019), W5 (Köbis et al. 2020),
 W6 (Qiu 2013, §2 with Theorem 2.1), W7 (Hamel et al. 2014). No PDF downloaded; 17 rows (18 documents) listed in
 *Needs a download*. The main session checked W6, Theorem 2.1, and its use for the claim in the source; it did not
-check W3 and W5: section *Checks by the main session (22 Dec 2026)*.
+check W3 and W5: section *Checks by the main session (22 Dec 2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review of
+pull request #6): *The claim* states assumption (A) and where the scoping states it; *My checks*, item 8, states the
+limit of the numerical check.
 
 - Task: is the proposition below already published, and where (paper, statement number, page)?
 - Rules of this record: every fact has its location; each work has its evidence basis and its URL; "my reading"
@@ -12,12 +14,23 @@ check W3 and W5: section *Checks by the main session (22 Dec 2026)*.
 
 ## The claim, in the notation of `phase_1/scoping.tex`
 
-- Setting: as in `scoping.tex`, section *Target* (lines 47–87): BR_ε, W_ε, O_ε, Q_ε, P_ε, the order ⊑ (u-type, Kuroiwa).
+- Setting: as in `scoping.tex`, section *Target*: BR_ε, W_ε, O_ε, Q_ε, P_ε, the order ⊑ (u-type, Kuroiwa). The text
+  read was lines 47–87 at commit f92454928 (21 Dec 2026). These definitions are the same on this branch and on
+  `cmdp_codesign` (checked 29 Dec 2026). Record C2, *The study's problem*, writes them out.
+- Assumption (A): ∀x_M ∈ X_M, X_O(x_M) is non-empty and compact, and Π(x_M, ·) and F(x_M, ·) are continuous. The
+  scoping states (A) in section *Target*, lines 53–54, since commit f92454928. On 29 Dec 2026, (A) is on the branches
+  `ZRT-69-polish` and `ZRT-66-test-game` and on the branches built on them, not on `cmdp_codesign` or on this branch.
+  This record states (A) itself, so that it holds whatever the order of the merges.
 - Let δ ∈ ℝ^k, δ > 0, e_i the i-th unit vector. For 𝒜, ℬ ⊆ ℝ^k:
   𝒜 <_δ ℬ ⟺ ∃i ∈ {1,…,k} : 𝒜 + δ_i e_i ⊑ ℬ ⟺ ∃i ∀a ∈ 𝒜 ∃b ∈ ℬ : a + δ_i e_i ≤ b.
-- P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)}.
-- Claim: Q_ε ≠ ∅ ∧ inf F_j > −∞ ∀j ⟹ (i) P_{ε,δ} ≠ ∅; (ii) ∀x_M ∈ Q_ε ∖ P_{ε,δ} ∃x′_M ∈ P_{ε,δ} :
+- P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)}. The scoping defines the same set, with ⊏_δ for <_δ,
+  in section *Target*, lines 67–73, since commit f592b0d98 (22 Dec 2026): on `ZRT-66-test-game` and on the branches
+  built on it.
+- Claim: (A) ∧ Q_ε ≠ ∅ ∧ inf F_j > −∞ ∀j ⟹ (i) P_{ε,δ} ≠ ∅; (ii) ∀x_M ∈ Q_ε ∖ P_{ε,δ} ∃x′_M ∈ P_{ε,δ} :
   O_ε(x′_M) <_δ O_ε(x_M); (iii) P_ε ⊆ P_{ε,δ}.
+- Without (A) the claim fails (my check, 29 Dec 2026). Let BR_ε(x_M) = ∅ for some x_M ∈ X_M, for example with
+  X_O(x_M) = ∅. Then O_ε(x_M) = ∅ and x_M ∈ Q_ε. Since ∅ + δ_ie_i = ∅ ⊑ ℬ for every ℬ, x_M δ-dominates every policy
+  of Q_ε, itself included. So P_{ε,δ} = ∅, while Q_ε ≠ ∅ and x_M ∈ P_ε: (i), (ii) and (iii) fail.
 
 ## Search log
 
@@ -270,7 +283,7 @@ property" is the standard name for (ii) in set optimization (Definition 3.4).
 
 ## My checks
 
-My own derivations, not from a source. Notation of *The claim*. Under the scoping assumption, A_ε(x_M) =
+My own derivations, not from a source. Notation of *The claim*. Under assumption (A) of *The claim*, A_ε(x_M) =
 F(x_M, BR_ε(x_M)) is non-empty and compact, O_ε(x_M) = Max A_ε(x_M), and s_j(x_M) := max_{x_O ∈ BR_ε(x_M)} F_j(x_M, x_O)
 = max_{a ∈ O_ε(x_M)} a_j (every point of a compact set lies below a maximal point; record C2, *My checks*, item 1).
 
@@ -285,8 +298,8 @@ F(x_M, BR_ε(x_M)) is non-empty and compact, O_ε(x_M) = Max A_ε(x_M), and s_j(
 3. **Hypotheses.** The proof uses only inf_{Q_ε} η > −∞, which "every F_j bounded below" implies; for instance it
    suffices that every s_j is bounded below on Q_ε (a bound on worst outcomes only). No coordinate can be dropped:
    with k = 2, δ = (1, 1) and O_ε(x_n) = {(0, −n)}, n ∈ ℕ, each x_{n+1} δ-dominates x_n and P_{ε,δ} = ∅. Q_ε ≠ ∅ is
-   needed for (i) only. No continuity or compactness in x_M is used beyond the scoping assumption (which makes s_j
-   finite and gives item 1).
+   needed for (i) only. No continuity or compactness in x_M is used beyond (A) (which makes s_j finite and gives
+   item 1).
 4. **(i) and (ii) without chains.** Fix x ∈ Q_ε and D(x) := {x} ∪ {x′ ∈ Q_ε : O_ε(x′) <_δ O_ε(x)}. Pick x̂ ∈ D(x)
    with η(x̂) < inf_{D(x)} η + 1. A policy that δ-dominates x̂ lies in D(x) (item 1, transitivity) and has
    η ≤ η(x̂) − 1 < inf_{D(x)} η, impossible. So x̂ ∈ P_{ε,δ}, and x̂ = x or O_ε(x̂) <_δ O_ε(x). With x ∉ P_{ε,δ}, x̂ ≠ x
@@ -306,7 +319,12 @@ F(x_M, BR_ε(x_M)) is non-empty and compact, O_ε(x_M) = Max A_ε(x_M), and s_j(
    P_{ε,δ} = {x, x′} ∀δ. For single-valued outcomes, ⋂_δ P_{ε,δ} is the Pareto set.
 8. **Numerical check.** `checks/check_delta_claim.py` draws 3000 random finite instances (2–9 policies, k = 1–3,
    finite outcome sets reduced to maximal points) and checks items 1, 2 and the claim (i)–(iii); all checks pass. It also
-   checks the chain of item 3.
+   checks the chain of item 3: each x_{n+1} δ-dominates x_n, and in each truncation x_0, …, x_t only x_t is not
+   δ-dominated (asserted since 29 Dec 2026; run of 29 Dec 2026: all checks pass).
+   Limit: on a finite set, (i) and (ii) follow from irreflexivity and transitivity alone (item 1). So the 3000
+   instances do not test the role of the bound below, which is what the claim is about. They test items 1 and 2;
+   item 2, the drop of the potentials by at least 1 per step, is what the proof combines with the bound. Only the
+   chain of item 3 bears on the bound, and it is one example.
 
 ## Answer for the main agent
 
@@ -339,12 +357,14 @@ F(x_M, BR_ε(x_M)) is non-empty and compact, O_ε(x_M) = Max A_ε(x_M), and s_j(
   - Khushboo–Lalitha 2019 (Theorem 5.1) and Hamel et al. survey (Proposition 4.10): exact solutions and the domination
     property, under compactness.
 - **What is new (my reading):** the combination. The claim works on the upper-type order between fronts of worst
-  ε-best-response outcomes, with per-objective thresholds and the domination property (ii). It needs no continuity or
-  compactness in x_M and only a lower bound on worst outcomes. It is a short corollary of known principles. Following
-  the user's rules, it should be stated as a fact with citations, not as a new theorem. Cite Qiu 2014, Theorem 2.1
-  (or Brezis–Browder 1976, not read) for (i)–(ii), and Köbis et al. 2020, Definition 6(c), for the notion.
+  ε-best-response outcomes, with per-objective thresholds and the domination property (ii). Beyond (A), it needs no
+  continuity or compactness in x_M, and only a lower bound on worst outcomes. It is a short corollary of known
+  principles. Following the user's rules, it should be stated as a fact with citations, not as a new theorem. Cite
+  Qiu 2014, Theorem 2.1 (or Brezis–Browder 1976, not read) for (i)–(ii), and Köbis et al. 2020, Definition 6(c), for
+  the notion.
 - **Hypotheses:** "every F_j bounded below" can be weakened to "every s_j bounded below on Q_ε" (worst outcomes only).
-  No coordinate can be dropped (counterexample in *My checks*, item 3).
+  No coordinate can be dropped (counterexample in *My checks*, item 3). (A) cannot be dropped either: without it,
+  BR_ε(x_M) can be empty and (i)–(iii) fail (*The claim*).
 - **Caveat for using P_{ε,δ} as a target:** P_{ε,δ} does not shrink to P_ε as δ → 0 when outcome sets are not
   singletons (*My checks*, item 7).
 - **Reads that could change this answer, by value:** Gutiérrez–Jiménez–Novo–Thibault 2010 (existence of strict

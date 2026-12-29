@@ -5,7 +5,10 @@ read from local PDFs on 11 Dec 2026. The main session checked the load-bearing c
 sources on 11 Dec 2026. The decisions of the Jira epic *Search method* were taken on 11 Dec 2026 (section
 *Decisions taken*). On 22 Dec 2026, the sections *Is the problem already solved?*, *Works read from local PDFs* and
 *Leads not read* were updated from the second-round records A3, A4, A5, B2, B3, C2, C3, D2 and L1. Each of them
-names, in its section *Checks by the main session (22 Dec 2026)*, the claims that the main session checked.
+names, in its section *Checks by the main session (22 Dec 2026)*, the claims that the main session checked. On
+29 Dec 2026 (Jira ZRT-81, review of pull request #6), the section *Is the problem already solved?* was corrected:
+it states the assumption (A); the row of MO-BBO follows record B2; the line on one leader objective says that B3
+read its source in part.
 
 Notation as in `phase_1/scoping.tex`, *Target*: municipality x_M, operator x_O, profit Π, objectives F (k = 4),
 constraints G, ε-best responses BR_ε, worst answers W_ε, fronts of worst outcomes O_ε, feasible policies Q_ε, front
@@ -34,7 +37,8 @@ of policies P_ε.
 - For one leader objective, the rule is published: the worst objective over the ε-optimal answers, with the
   constraints at every such answer (Beck, Ljubić, Schmidt 2023, Problem (9), p. 9: B3, work 1; C-NRB of Besançon,
   Anjos, Brotcorne 2024, Eq. (4): C2, S2). No work read extends it to several leader objectives (B3, item 14; C2,
-  *Answer*).
+  *Answer*). B3 read the survey of Beck et al. 2023 in part (pp. 1–29, 32, 36–43), so its item 14 holds for those
+  pages only.
 - The closest works:
 
 | Work | What it has | What it lacks | Record |
@@ -44,22 +48,26 @@ of policies P_ε.
 | Cortina 2023 | regulator prices searched by multi-objective Bayesian optimisation over an agent-based simulator (MnMS); fronts with 2 or 3 objectives | the operator keeps a fixed fleet and fixed fares: no best response; deterministic mode choice | A2 |
 | Liu et al. 2024 | a bilevel model with two objectives solved by multi-objective Bayesian optimisation | the planner sets the robotaxi fare: no operator optimises; deterministic land-use and transport model | A, entry 6 |
 | Dogan and Prestwich 2024 | several leader objectives; noisy leader; qNEHVI in BoTorch | cheap, exact follower, solved anew for every leader point | B, work 4; C, source 3 |
-| Kim, Pan, Hauser 2021 (MO-BBO) | 2 to 5 leader objectives; the inner answer chosen on one Gaussian process over the joint space, shared by all designs | an inner level with its own objective: it maximises the leader's own measures | B2, work 1 (Eqs. 8–9; Algorithm 1); not checked by the main session |
+| Kim, Pan, Hauser 2021 (MO-BBO) | 2 to 5 leader objectives; one Gaussian process per design measure (N of them), over the design, and one per behaviour measure (M) and environment (set E), over the joint input (design, behaviour), shared by all designs: N + M\|E\| in all; each inner answer is chosen on its Gaussian process over the joint input | an inner level with its own objective: it maximises the leader's own measures; no noise model, no constraints, no batches | B2, work 1, PDF round (Eqs. 4–5 and 9, p. 3; Algorithm 1); not checked by the main session |
 | Dogan, Prestwich, O'Sullivan 2025 (FB-BLO) | a nested Bayesian optimisation with one Gaussian process of the follower's objective over the joint space, shared by all leader points | several leader objectives | B2, work 9 (§3); not checked by the main session |
 | Dogan, Prestwich, O'Sullivan 2024 | the only pessimistic bilevel Bayesian optimisation found: −f, the follower's objective with the opposite sign, as a second leader objective | the pessimistic answer: −f is equal on all follower optima, so it cannot select the worst one | B2, work 10 (§3.1, Eq. 3) |
 
 - Two MATSim works alternate one optimisation step with one simulation run. Ma and Chow 2022 converge in 10
   iterations for one planner with one objective. In Shanahan 2025, a Master's thesis, the optimiser did not find
   the operators' best responses (p. 110). Neither has a regulator with several objectives (A, entries 5 and 7).
-- Existence (22 Dec 2026). Under the scoping assumption, P_ε can be empty, even with k = 1. The strict set
-  {Π > max Π − ε} gives existence for k = 1 when ε > 0, X_M is compact, Π, F and G are jointly continuous, X_O(·)
-  is continuous with non-empty compact values and the feasible set is non-empty; the result uses the supremum of F
-  over the strict set, not W_ε (C2, *My checks*, items 2–3; both checked by the main session).
+- Existence (22 Dec 2026). Let (A) be the assumption: ∀x_M ∈ X_M, X_O(x_M) is non-empty and compact, and Π(x_M, ·)
+  and F(x_M, ·) are continuous. `scoping.tex`, *Target*, states (A) since commit f92454928 (lines 53–54); on
+  29 Dec 2026 it is on the branches `ZRT-69-polish` and `ZRT-66-test-game`, not on `cmdp_codesign`. C2 and L1 state
+  (A) themselves (C2, *The study's problem*; L1, *The claim*). Under (A), P_ε can be empty, even with k = 1. The
+  strict set {Π > max Π − ε} gives existence for k = 1 when ε > 0, X_M is compact, Π, F and G are jointly
+  continuous, X_O(·) is continuous with non-empty compact values and the feasible set is non-empty; the result uses
+  the supremum of F over the strict set, not W_ε (C2, *My checks*, items 2–3; both checked by the main session).
 - Existence with tolerances. Let δ ∈ ℝ^k, δ > 0, e_i the i-th unit vector, 𝒜 <_δ ℬ ⟺ ∃i : 𝒜 + δ_i e_i ⊑ ℬ, and
   P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)} (L1, *The claim*). Then
-  Q_ε ≠ ∅ ∧ inf F_j > −∞ ∀j ⟹ (i) P_{ε,δ} ≠ ∅; (ii) ∀x_M ∈ Q_ε ∖ P_{ε,δ} ∃x′_M ∈ P_{ε,δ} : O_ε(x′_M) <_δ O_ε(x_M);
-  (iii) P_ε ⊆ P_{ε,δ} (L1, *My checks*, items 1–4). When outcome sets are not singletons, P_{ε,δ} need not shrink to
-  P_ε as δ → 0 (item 7).
+  (A) ∧ Q_ε ≠ ∅ ∧ inf F_j > −∞ ∀j ⟹ (i) P_{ε,δ} ≠ ∅; (ii) ∀x_M ∈ Q_ε ∖ P_{ε,δ} ∃x′_M ∈ P_{ε,δ} :
+  O_ε(x′_M) <_δ O_ε(x_M); (iii) P_ε ⊆ P_{ε,δ} (L1, *My checks*, items 1–4). Without (A), BR_ε(x_M) can be empty,
+  and (i)–(iii) fail (L1, *The claim*). When outcome sets are not singletons, P_{ε,δ} need not shrink to P_ε as
+  δ → 0 (L1, *My checks*, item 7).
 - The published result behind it: (i) and (ii) are a direct corollary of Qiu's pre-order principle
   (arXiv:1311.4951v1, Theorem 2.1; journal version J. Math. Anal. Appl. 419, 2014, not read), with η = Σ_j s_j/δ_j
   and s_j(x_M) = max_{x_O ∈ BR_ε(x_M)} F_j(x_M, x_O): each <_δ step lowers η by at least 1 (L1, W6). The main session
