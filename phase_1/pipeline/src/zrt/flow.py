@@ -7,6 +7,7 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
     inputs/knob_domains.yaml     definitions, made before the first run
     inputs/metric_definitions.yaml
     evaluations.yaml             every evaluation so far (the checkpoint of a resume)
+    reference_job.yaml           the job of the reference run; a resume polls it while `done` is false
     pending.yaml                 the batch being run: run ids, profiles, job ids and the evaluations of the runs
                                  that have ended; a resume finishes it first
     search_result.yaml          the result of a search
@@ -14,12 +15,13 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
     runs/<run_id>/metric_record.yaml
 
 The raw outputs of the runs are copied to `<local_cache_dir>/outputs/<experiment_id>/<run_id>/`, outside every
-git repository.
+git repository. Beside each copy, `<run_id>.source.yaml` names the job that produced it.
 """
 from __future__ import annotations
 
 import fnmatch
 import logging
+import math
 import os
 import re
 from collections.abc import Callable
@@ -43,6 +45,17 @@ class EvaluationFile(Model):
 
     experiment: str
     evaluations: list[Evaluation] = []
+
+
+class ReferenceJob(Model):
+    """The content of reference_job.yaml: the last job submitted for the reference run.
+
+    `done` is true when the record of the job is in the results folder.
+    """
+
+    run_id: str
+    job_id: str
+    done: bool = False
 
 
 class PendingRun(Model):
@@ -70,6 +83,17 @@ def inside_git_repository(path: Path) -> bool:
     """Whether `path`, or a folder above it, holds a `.git` entry."""
     p = Path(path).expanduser().resolve()
     return any((q / ".git").exists() for q in [p, *p.parents])
+
+
+def glob_matches(path: str, pattern: str) -> bool:
+    """Whether the bash glob `pattern` (no shell options) matches the relative path, as in the job script.
+
+    `*`, `?` and `[...]` never cross `/`, and a leading dot is matched only by a dot.
+    """
+    names, patterns = path.split("/"), pattern.split("/")
+    return len(names) == len(patterns) and all(
+        fnmatch.fnmatchcase(n, p) and (not n.startswith(".") or p.startswith("."))
+        for n, p in zip(names, patterns))
 
 
 class ExperimentFlow:
@@ -154,6 +178,10 @@ class ExperimentFlow:
     @property
     def pending_path(self) -> Path:
         return self.results_dir / "pending.yaml"
+
+    @property
+    def reference_job_path(self) -> Path:
+        return self.results_dir / "reference_job.yaml"
 
     @property
     def entry_path(self) -> Path:
@@ -255,11 +283,13 @@ class ExperimentFlow:
     def _needed_knobs(self) -> list[str]:
         exp = self.experiment
         names: set[str] = set(exp.scenario.people_knobs) | set(exp.reference_scenario.people_knobs)
+        owners = ("municipality", "operator")
         if exp.search is None:
             for p in exp.profiles:
                 names |= set(p.municipality.knobs) | set(p.operator.knobs)
+            names |= {d.knob for o in owners for d in self.domains.for_owner(o) if d.fixed_value is not None}
         else:
-            names |= {d.knob for owner in ("municipality", "operator") for d in self.domains.free_knobs(owner)}
+            names |= {d.knob for o in owners for d in self.domains.for_owner(o)}
         return sorted(names)
 
     def preflight(self) -> list[str]:
@@ -280,7 +310,7 @@ class ExperimentFlow:
         keep = exp.run_settings.outputs_to_keep
         for path in dict.fromkeys(paths):
             for needed in self._provider(path).needed_outputs:  # type: ignore[attr-defined]
-                if not any(fnmatch.fnmatchcase(needed, pattern) for pattern in keep):
+                if not any(glob_matches(needed, pattern) for pattern in keep):
                     problems.append(f"provider '{path}' needs the output '{needed}', which no pattern of "
                                     f"run_settings.outputs_to_keep matches")
         if exp.search is not None:
@@ -312,11 +342,18 @@ class ExperimentFlow:
                        scenario=self.experiment.reference_scenario, is_reference=True,
                        settings=self.experiment.run_settings)
 
+    def _complete(self, profile: Profile) -> Profile:
+        """The profile with the fixed knobs of the domains; the given profile is not changed."""
+        return profile.model_copy(update={
+            "municipality": self.domains.complete("municipality", profile.municipality),
+            "operator": self.domains.complete("operator", profile.operator)})
+
     def run_file_for(self, profile: Profile, index: int) -> RunFile:
         exp = self.experiment
         settings = exp.run_settings
         if profile.seed is not None:      # a repeated run of the search's reserve has its own seed
             settings = settings.model_copy(update={"seed": profile.seed})
+        profile = self._complete(profile)
         return RunFile(run_id=f"{exp.experiment_id}-r{index:04d}", experiment=exp.experiment_id,
                        scenario=exp.scenario, municipality=profile.municipality, operator=profile.operator,
                        reference_run=self.reference_id, settings=settings)
@@ -334,18 +371,38 @@ class ExperimentFlow:
             raise ValueError(f"the outputs cache folder {self.cache_dir} is inside a git repository; "
                              f"set local_cache_dir to a folder outside every repository")
         cache = self._cache_path(folder.run_id)
+        source = self._source_path(folder.run_id)
+        made_by = record.model_dump(mode="json", include={"run_id", "slurm_job_id", "end_time"})
+        if cache.exists():
+            try:
+                found = yaml.safe_load(source.read_text(encoding="utf-8"))
+            except (OSError, ValueError, yaml.YAMLError):
+                found = None
+            if found != made_by:
+                log.info("the cache of run %s is not from job %s: it is fetched again", folder.run_id,
+                         record.slurm_job_id)
+                self._retire_cache(folder.run_id)
         if not cache.exists():
             self.host.get(folder.outputs_dir, cache)
+            write_text_atomic(source, yaml.safe_dump(made_by, sort_keys=False))
         return RunOutputs(cache, folder.run_id, sample)
+
+    def _source_path(self, run_id: str) -> Path:
+        """The file beside the cache of a run that names the job whose outputs it holds."""
+        return self._cache_path(run_id).with_name(f"{run_id}.source.yaml")
 
     def _retire_cache(self, run_id: str) -> None:
         """Move the cache of a run that is run again out of the way, so that old outputs are never read."""
         cache = self._cache_path(run_id)
         if cache.exists():
             n = 1
-            while cache.with_name(f"{run_id}.old{n}").exists():
+            while (cache.with_name(f"{run_id}.old{n}").exists()
+                   or cache.with_name(f"{run_id}.old{n}.source.yaml").exists()):
                 n += 1
             cache.rename(cache.with_name(f"{run_id}.old{n}"))
+            source = self._source_path(run_id)
+            if source.exists():
+                source.rename(cache.with_name(f"{run_id}.old{n}.source.yaml"))
 
     # -- runs --------------------------------------------------------------------------------------
 
@@ -359,6 +416,7 @@ class ExperimentFlow:
         self._store_inputs()  # the inputs are kept before the first run is submitted
         folder = self._folder(self.reference_id)
         path = self._record_path(self.reference_id)
+        self._finish_reference_job(folder)
         if path.is_file():
             record = load_yaml(path, RunRecord)
             if record.status == "completed":
@@ -378,19 +436,48 @@ class ExperimentFlow:
                             self.reference_id, record.status)
         self._retire_cache(self.reference_id)
         built = self.builder.build(self.reference_run_file(), overwrite=True)
-        record = self.orchestrator.run_all([built])[0]
+        submitted: list[str] = []
+
+        def on_submit(_folder: RunFolder, handle: JobHandle) -> None:
+            submitted.append(handle.job_id)
+            self._save_reference_job(handle.job_id)
+
+        record = self.orchestrator.run_all([built], on_submit=on_submit)[0]
         self._save_record(record)
+        if submitted:
+            self._save_reference_job(submitted[0], done=True)
         if record.status != "completed":
             raise RuntimeError(f"the reference run {self.reference_id} did not complete: "
                                f"{record.status}, {record.message}")
         self._ref_outputs = self.outputs_for(folder, record)
         return self._ref_outputs
 
-    def _failed(self, run: RunFile, message: str) -> tuple[RunRecord, Evaluation]:
+    def _save_reference_job(self, job_id: str, *, done: bool = False) -> None:
+        dump_yaml(ReferenceJob(run_id=self.reference_id, job_id=job_id, done=done), self.reference_job_path)
+
+    def _finish_reference_job(self, folder: RunFolder) -> None:
+        """Bring the record of a reference job that an earlier process left into the results folder.
+
+        The job's final record is used when there is one; otherwise the job is polled until it ends.
+        """
+        if not self.reference_job_path.is_file():
+            return
+        job = load_yaml(self.reference_job_path, ReferenceJob)
+        if job.done or job.run_id != self.reference_id:
+            return
+        record = self._final_record(folder, job.job_id)
+        if record is None:
+            log.info("waiting for job %s of the reference run %s", job.job_id, self.reference_id)
+            handle = JobHandle(run_id=self.reference_id, job_id=job.job_id, folder=folder)
+            record = self.orchestrator.run_all([folder], handles={0: handle})[0]
+        self._save_record(record)
+        self._save_reference_job(job.job_id, done=True)
+
+    def _failed(self, run: RunFile, message: str, seed: int | None) -> tuple[RunRecord, Evaluation]:
         record = RunRecord(run_id=run.run_id, status="failed", code_version=run.settings.code_version,
                            message=message)
         self._save_record(record)
-        profile = Profile(municipality=run.municipality, operator=run.operator)
+        profile = Profile(municipality=run.municipality, operator=run.operator, seed=seed)
         return record, Evaluation(run_id=run.run_id, profile=profile, status="failed")
 
     def simulate(self, profiles: list[Profile]) -> list[Evaluation]:
@@ -410,13 +497,15 @@ class ExperimentFlow:
         folders: dict[int, RunFolder] = {}
         for i, run in enumerate(runs):
             try:
+                self._retire_cache(run.run_id)
                 folders[i] = self.builder.build(run, self.domains, overwrite=True)
             except BuildError as exc:
                 log.warning("run %s cannot be built: %s", run.run_id, exc)
-                results[i] = self._failed(run, str(exc))[1]
+                results[i] = self._failed(run, str(exc), profiles[i].seed)[1]
             except Exception as exc:  # a failure while building one run must not stop the experiment
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
-                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}")[1]
+                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}",
+                                          profiles[i].seed)[1]
             if i in results:
                 batch.runs[i].evaluation = results[i]
         self._save_pending(batch)
@@ -441,7 +530,8 @@ class ExperimentFlow:
 
         def settle(i: int, record: RunRecord) -> None:
             self._save_record(record)
-            results[i] = self._evaluate(runs[i], folders[i], record, reference, objective_names, constraints)
+            results[i] = self._evaluate(runs[i], folders[i], record, reference, objective_names, constraints,
+                                        batch.runs[i].profile.seed)
             batch.runs[i].evaluation = results[i]
             self._save_pending(batch)
 
@@ -468,15 +558,21 @@ class ExperimentFlow:
         self._write_entry("running")
         return new
 
-    def _final_record(self, folder: RunFolder) -> RunRecord | None:
-        """The final record of a run of an interrupted batch, from the results folder or the run folder."""
+    def _final_record(self, folder: RunFolder, job_id: str | None = None) -> RunRecord | None:
+        """The final record of a run that a stop interrupted, from the results folder or the run folder.
+
+        With `job_id`, only the record of that job counts.
+        """
         path = self._record_path(folder.run_id)
         try:
             if path.is_file():
-                return load_yaml(path, RunRecord)
+                record = load_yaml(path, RunRecord)
+                if job_id is None or record.slurm_job_id == job_id:
+                    return record
             if self.host.exists(folder.record_file):
                 record = from_yaml_text(self.host.read_text(folder.record_file), RunRecord)
-                return record if record.run_id == folder.run_id else None
+                if record.run_id == folder.run_id and (job_id is None or record.slurm_job_id == job_id):
+                    return record
         except Exception as exc:     # a record cut by the stop: the run is polled or run again
             log.warning("the record of run %s cannot be read: %s", folder.run_id, exc)
         return None
@@ -505,15 +601,20 @@ class ExperimentFlow:
                 folders[i] = folder
                 self._save_record(record)
                 results[i] = self._evaluate(run, folder, record, reference,
-                                            [m.name for m in defs.objectives()], defs.constraints())
+                                            [m.name for m in defs.objectives()], defs.constraints(),
+                                            batch.runs[i].profile.seed)
                 batch.runs[i].evaluation = results[i]
                 continue
             try:
-                if not self.host.exists(folder.run_file):       # stopped before the folder was built
+                built = self.host.exists(folder.run_file)
+                if not built or batch.runs[i].job_id is None:   # built or submitted anew: no old outputs
+                    self._retire_cache(run.run_id)
+                if not built:                                   # stopped before the folder was built
                     folder = self.builder.build(run, self.domains, overwrite=True)
             except Exception as exc:
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
-                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}")[1]
+                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}",
+                                          batch.runs[i].profile.seed)[1]
                 batch.runs[i].evaluation = results[i]
                 continue
             folders[i] = folder
@@ -525,8 +626,9 @@ class ExperimentFlow:
         self._run_batch(batch, runs, todo, results, reference, {runs[i].run_id: h for i, h in handles.items()})
 
     def _evaluate(self, run: RunFile, folder: RunFolder, record: RunRecord, reference: RunOutputs,
-                  objective_names: list[str], constraints: list) -> Evaluation:
-        profile = Profile(municipality=run.municipality, operator=run.operator)
+                  objective_names: list[str], constraints: list, seed: int | None) -> Evaluation:
+        """The evaluation of an ended run; `seed` is the seed of the profile that the run came from."""
+        profile = Profile(municipality=run.municipality, operator=run.operator, seed=seed)
         if record.status != "completed":
             return Evaluation(run_id=run.run_id, profile=profile, status=record.status)
         try:
@@ -540,9 +642,19 @@ class ExperimentFlow:
         if any(v is None for v in F + values):
             log.warning("run %s: a metric is missing; the run counts as failed for the search", run.run_id)
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")
+        if self.definitions.money_flows is not None and metrics.money_flows is None:
+            log.warning("run %s: the money flows cannot be computed, missing %s; the run counts as failed",
+                        run.run_id, ", ".join(metrics.missing.get("money_flows", [])) or "unknown")
+            return Evaluation(run_id=run.run_id, profile=profile, status="failed")
         # G_m = F_m - bound_m (scoping.tex, Scheme, Role): G <= 0 means that the constraint holds.
         G = [float(v) - float(m.bound) for v, m in zip(values, constraints)]
         profit = metrics.money_flows.Pi if metrics.money_flows is not None else None
+        named = [*zip(objective_names, F), *zip([m.name for m in constraints], G), ("profit", profit)]
+        not_finite = [name for name, v in named if v is not None and not math.isfinite(v)]
+        if not_finite:
+            log.warning("run %s: the value of %s is not finite; the run counts as failed", run.run_id,
+                        ", ".join(not_finite))
+            return Evaluation(run_id=run.run_id, profile=profile, status="failed")
         return Evaluation(run_id=run.run_id, profile=profile, status="completed",
                           objectives=[float(v) for v in F], constraints=G, profit=profit)
 
@@ -558,8 +670,8 @@ class ExperimentFlow:
         result: SearchResult | None = None
         self.failed = []
         if exp.search is None:
-            done = [e.profile for e in self.evaluations if e.status == "completed"]
-            todo = [p for p in exp.profiles if p not in done]
+            done = [self._complete(e.profile) for e in self.evaluations if e.status == "completed"]
+            todo = [p for p in exp.profiles if self._complete(p) not in done]
             if todo:
                 self.failed = [e.run_id for e in self.simulate(todo) if e.status != "completed"]
         else:

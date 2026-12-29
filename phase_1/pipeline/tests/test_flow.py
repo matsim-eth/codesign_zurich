@@ -134,12 +134,13 @@ def make_host(tmp_path: Path, fail: set[str] = frozenset()) -> tuple[FakeHost, l
 
 
 def make_flow(tmp_path: Path, host: FakeHost, experiment_extra: dict, *, metrics: dict = METRICS,
-              registry: ApplierRegistry | None = None, **kwargs) -> ExperimentFlow:
+              registry: ApplierRegistry | None = None, domains: dict = DOMAINS, **kwargs) -> ExperimentFlow:
     folder = tmp_path / "exp"
-    dump_yaml(KnobDomains.model_validate(DOMAINS), folder / "domains.yaml")
+    dump_yaml(KnobDomains.model_validate(domains), folder / "domains.yaml")
     dump_yaml(MetricDefinitions.model_validate(metrics), folder / "metrics.yaml")
     kwargs.setdefault("results_dir", tmp_path / "results")
     kwargs.setdefault("cache_dir", tmp_path / "cache")
+    kwargs.setdefault("outputs_for", lambda f, r: RunOutputs(tmp_path / "outputs" / f.run_id, f.run_id, 0.1))
     data = {
         "experiment_id": "toy", "purpose": "test",
         "scenario": {"model_tag": "model-v2", "config": "toy_config.xml"},
@@ -158,7 +159,6 @@ def make_flow(tmp_path: Path, host: FakeHost, experiment_extra: dict, *, metrics
         builder=RunBuilder(settings, host, registry),
         orchestrator=Orchestrator(executor, max_parallel=2, poll_seconds=0, sleep=lambda s: None),
         extractor=MetricExtractor(load_yaml(folder / "metrics.yaml", MetricDefinitions), loader=PROVIDERS.__getitem__),
-        outputs_for=lambda f, r: RunOutputs(tmp_path / "outputs" / f.run_id, f.run_id, 0.1),
         **kwargs)
 
 
@@ -598,3 +598,384 @@ def test_overwrite_inputs_replaces_the_copies(tmp_path):
     flow.run()
     copy = flow.results_dir / "inputs" / "knob_domains.yaml"
     assert copy.read_bytes() == (tmp_path / "exp" / "domains.yaml").read_bytes() and b"# changed" in copy.read_bytes()
+
+
+# -- outputs cache -------------------------------------------------------------------------------------
+
+def _remote_outputs(tmp_path: Path, host: FakeHost) -> None:
+    """Make the fake sbatch leave each run's outputs in its run folder on the host too."""
+    sbatch = next(fn for pattern, fn in host.responses if pattern.pattern == "sbatch")
+
+    def with_remote(command: str) -> CommandResult:
+        script = re.search(r"sbatch --parsable '?([^' ]+)", command).group(1)
+        root = script.rsplit("/", 1)[0]
+        run_id = root.rsplit("/", 1)[1]
+        result = sbatch(command)
+        for name in ("modestats.csv", "money.csv"):
+            local = tmp_path / "outputs" / run_id / name
+            if local.is_file():
+                host.files[f"{root}/outputs/{name}"] = local.read_text()
+        return result
+
+    host.responses.insert(0, (re.compile("sbatch"), with_remote))
+
+
+def test_a_new_results_folder_never_reads_the_cached_outputs_of_an_old_run(tmp_path):
+    host, _ = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    first = make_flow(tmp_path, host, {}, outputs_for=None).simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    second = make_flow(tmp_path, host, {}, outputs_for=None, results_dir=tmp_path / "results2")
+    ev = second.simulate([profile(0.9, 0.9, 4.0, 5)])[0]
+    assert first.run_id == ev.run_id == "toy-r0000"
+    assert first.objectives[0] == pytest.approx(toy_car(0.2, 0.3, 4.0))
+    assert ev.objectives[0] == pytest.approx(toy_car(0.9, 0.9, 4.0))
+
+
+@pytest.mark.parametrize("marker", ["other job", "other end time", "no marker", "unreadable"])
+def test_a_cache_of_another_job_is_fetched_again(tmp_path, marker, caplog):
+    host, _ = make_host(tmp_path)
+    remote = "/home/u/zrt_runs/toy/toy-r0000/outputs/modestats.csv"
+    flow = make_flow(tmp_path, host, {}, outputs_for=None)
+    folder = flow._folder("toy-r0000")
+
+    def record(job: str, end: str) -> RunRecord:
+        return RunRecord(run_id="toy-r0000", status="completed", code_version="abcdef1", slurm_job_id=job,
+                         end_time=end)
+
+    old = record("100", "2026-01-01T01:00:00Z")
+    host.files[remote] = "old"
+    out = flow.outputs_for(folder, old)
+    host.files[remote] = "new"
+    assert (flow.outputs_for(folder, old).root / "modestats.csv").read_text() == "old"    # same job: reused
+    source = out.root.with_name("toy-r0000.source.yaml")
+    assert yaml.safe_load(source.read_text(encoding="utf-8"))["slurm_job_id"] == "100"
+    new = old
+    if marker == "other job":
+        new = record("101", "2026-01-01T01:00:00Z")
+    elif marker == "other end time":
+        new = record("100", "2026-01-02T01:00:00Z")
+    elif marker == "no marker":
+        source.rename(tmp_path / "gone")
+    else:
+        source.write_text(": [", encoding="utf-8")
+    with caplog.at_level("INFO", logger="zrt.flow"):
+        out = flow.outputs_for(folder, new)
+    assert (out.root / "modestats.csv").read_text() == "new"
+    assert (out.root.with_name("toy-r0000.old1") / "modestats.csv").read_text() == "old"
+    assert any("toy-r0000" in r.getMessage() and "cache" in r.getMessage() for r in caplog.records)
+
+
+def _stale_cache(tmp_path: Path, run_id: str) -> Path:
+    cache = tmp_path / "cache" / "outputs" / "toy" / run_id
+    cache.mkdir(parents=True)
+    (cache / "modestats.csv").write_text("stale")
+    return cache
+
+
+def test_the_cache_is_retired_before_a_run_is_built(tmp_path):
+    host, _ = make_host(tmp_path)
+    cache = _stale_cache(tmp_path, "toy-r0000")
+    make_flow(tmp_path, host, {}).simulate([profile(0.2, 0.3, 4.0, 5)])
+    assert not cache.exists() and cache.with_name("toy-r0000.old1").is_dir()
+
+
+def test_the_cache_is_retired_before_a_pending_run_is_built(tmp_path):
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    flow = make_flow(tmp_path, host, extra)
+    flow.ensure_reference()
+
+    def stop(*a, **kw):
+        raise KeyboardInterrupt
+
+    flow.builder.build = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    cache = _stale_cache(tmp_path, "toy-r0000")
+    make_flow(tmp_path, host, extra).run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert not cache.exists() and cache.with_name("toy-r0000.old1").is_dir()
+
+
+def test_the_cache_of_a_polled_run_is_not_retired(tmp_path):
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+    flow = make_flow(tmp_path, host, extra)
+    flow.ensure_reference()
+
+    def stop(handle):
+        raise KeyboardInterrupt
+
+    flow.orchestrator.executor.state = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    cache = _stale_cache(tmp_path, "toy-r0000")
+    make_flow(tmp_path, host, extra).run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert cache.is_dir() and not cache.with_name("toy-r0000.old1").exists()
+
+
+# -- pre-flight: the patterns of the outputs ------------------------------------------------------------
+
+class NestedProvider(ShareProvider):
+    needed_outputs = ["ITERS/it.1/x.csv"]
+
+
+@pytest.mark.parametrize("pattern, covered", [
+    ("*.csv", False), ("ITERS/*.csv", False), ("ITERS?it.1/x.csv", False), ("ITERS/it.*/x.csv", True),
+    ("ITERS/*/*.csv", True), ("ITERS/it.[0-9]/x.csv", True),
+])
+def test_preflight_patterns_do_not_cross_folders(tmp_path, monkeypatch, pattern, covered):
+    monkeypatch.setitem(PROVIDERS, "toy:share", NestedProvider())
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, "outputs_to_keep": [pattern, "money.csv"]}})
+    problems = flow.preflight()
+    assert problems == [] if covered else (len(problems) == 1 and "ITERS/it.1/x.csv" in problems[0])
+
+
+@pytest.mark.parametrize("needed, pattern, covered", [
+    ("modestats.csv", "modestats.csv", True), ("modestats.csv", "*.csv", True), (".hidden", "*", False),
+    (".hidden", ".*", True), ("a/.hidden", "a/?hidden", False), ("a/b", "a/*", True), ("a/b", "*", False),
+])
+def test_preflight_patterns_match_like_a_bash_glob(tmp_path, monkeypatch, needed, pattern, covered):
+    provider = ShareProvider()
+    provider.needed_outputs = [needed]
+    monkeypatch.setitem(PROVIDERS, "toy:share", provider)
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, "outputs_to_keep": [pattern, "money.csv"]}})
+    assert (flow.preflight() == []) == covered
+
+
+# -- fixed knobs ---------------------------------------------------------------------------------------
+
+def _fixed(**values) -> dict:
+    return {**DOMAINS, "knobs": [{**k, "fixed_value": values[k["knob"]]} if k["knob"] in values else k
+                                 for k in DOMAINS["knobs"]]}
+
+
+def test_complete_adds_the_fixed_knobs_to_a_copy():
+    domains = KnobDomains.model_validate(_fixed(fare=4.0, fleet_size=5, tax_rates=0.5))
+    given = Strategy(knobs={"fleet_size": 5})
+    done = domains.complete("operator", given)
+    assert done.knobs == {"fleet_size": 5, "fare": 4.0} and done.forms == {"fare": "per_km"}
+    assert given.knobs == {"fleet_size": 5} and given.forms == {}
+    assert domains.complete("municipality", Strategy()).knobs == {"tax_rates": 0.5}
+
+
+@pytest.mark.parametrize("extra", [
+    {"search": {"epsilon": 0.1, "budget_runs": 5}},
+    {"profiles": [{"municipality": {"knobs": {"tax_rates": 0.1, "subsidy_rates": 0.1}},
+                   "operator": {"knobs": {"fare": 1.0}, "forms": {"fare": "per_km"}}}]},
+])
+def test_preflight_needs_an_applier_for_a_fixed_knob(tmp_path, extra):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, extra, domains=_fixed(fleet_size=5),
+                     registry=ApplierRegistry([Setter(k) for k in KNOBS if k != "fleet_size"]))
+    assert flow.preflight() == ["no applier for knob 'fleet_size'"]
+
+
+def test_a_profile_without_a_fixed_knob_gets_its_value(tmp_path):
+    applied = []
+
+    class Recorder(Setter):
+        def apply(self, value, draft, context):
+            applied.append((draft.run.run_id if hasattr(draft, "run") else None, value))
+            super().apply(value, draft, context)
+
+    p = Profile(municipality=Strategy(knobs={"tax_rates": 0.2, "subsidy_rates": 0.3}),
+                operator=Strategy(knobs={"fleet_size": 5}))
+    extra = {"profiles": [p.model_dump()]}
+    registry = ApplierRegistry([Setter(k) for k in KNOBS if k != "fare"] + [Recorder("fare")])
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, extra, domains=_fixed(fare=4.0), registry=registry)
+    flow.run()
+    run = from_yaml_text(host.files["/home/u/zrt_runs/toy/toy-r0000/run_file.yaml"], RunFile)
+    assert run.operator.knobs == {"fleet_size": 5, "fare": 4.0} and run.operator.forms == {"fare": "per_km"}
+    assert [v for _, v in applied] == [4.0]
+    assert flow.experiment.profiles[0] == p                     # the profile is not changed
+    flow2 = make_flow(tmp_path, host, extra, domains=_fixed(fare=4.0), registry=registry)
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000"]                # the completed profile is not run again
+
+
+# -- missing money flows and values that are not finite --------------------------------------------------
+
+class AbsentMoney(MoneyProvider):
+    needed_outputs = ["absent.csv"]
+
+
+def test_missing_money_flows_give_a_failed_evaluation(tmp_path, monkeypatch, caplog):
+    monkeypatch.setitem(PROVIDERS, "toy:cost", AbsentMoney("cost"))
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        ev = flow.simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    assert ev.status == "failed" and ev.objectives == [] and ev.profit is None
+    assert any("toy-r0000" in r.getMessage() and "absent.csv" in r.getMessage()
+               for r in caplog.records if r.name == "zrt.flow")
+    assert (flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml").is_file()
+
+
+@pytest.mark.parametrize("what", ["objective", "constraint", "profit"])
+def test_a_value_that_is_not_finite_gives_a_failed_evaluation(tmp_path, caplog, what):
+    metrics = dict(METRICS)
+    metrics["metrics"] = METRICS["metrics"] + [
+        {"name": "cap", "provider": "toy:share", "quantity_params": {"mode": "car"},
+         "inner_aggregator": {"name": "sum"}, "outer_aggregator": {"name": "sum"},
+         "sense": "minimise", "role": "constraint", "bound": 0.1}]
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {}, metrics=metrics)
+    real = flow.extractor.extract
+
+    def extract(*a):                          # an extractor that lets such a value through
+        record = real(*a)
+        if what == "profit":
+            record.money_flows = record.money_flows.model_copy(update={"Pi": float("nan")})
+        else:
+            record.values["car_share" if what == "objective" else "cap"].value = float("inf")
+        return record
+
+    flow.extractor.extract = extract
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        ev = flow.simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    assert ev.status == "failed" and ev.objectives == [] and ev.constraints == [] and ev.profit is None
+    assert any("toy-r0000" in r.getMessage() and "finite" in r.getMessage() for r in caplog.records)
+    assert (flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml").is_file()
+
+
+# -- the job of the reference run across a stop ---------------------------------------------------------
+
+def _stop_while_polling(flow: ExperimentFlow) -> None:
+    def stop(handle):
+        raise KeyboardInterrupt
+
+    flow.orchestrator.executor.state = stop
+
+
+def _count_builds(flow: ExperimentFlow) -> list[str]:
+    built: list[str] = []
+    real = flow.builder.build
+
+    def build(run, *a, **kw):
+        built.append(run.run_id)
+        return real(run, *a, **kw)
+
+    flow.builder.build = build
+    return built
+
+
+def test_the_reference_job_is_polled_after_a_stop(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    _stop_while_polling(flow)
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    assert yaml.safe_load((flow.results_dir / "reference_job.yaml").read_text(encoding="utf-8")) == {
+        "run_id": "toy-ref", "job_id": "100", "done": False}
+    flow2 = make_flow(tmp_path, host, {})
+    built = _count_builds(flow2)
+    flow2.run()
+    assert built == [] and submitted == ["toy-ref"]
+    assert load_yaml(flow2.results_dir / "runs" / "toy-ref" / "run_record.yaml", RunRecord).status == "completed"
+
+
+def test_the_record_of_the_reference_job_in_the_run_folder_is_used(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+
+    def stop(record):
+        raise KeyboardInterrupt
+
+    flow._save_record = stop              # the job has ended, its record is in the run folder only
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    flow2 = make_flow(tmp_path, host, {})
+    built = _count_builds(flow2)
+    flow2.orchestrator.executor.state = lambda handle: pytest.fail("the job is not polled")
+    flow2.ensure_reference()
+    assert built == [] and submitted == ["toy-ref"]
+    assert load_yaml(flow2.results_dir / "runs" / "toy-ref" / "run_record.yaml", RunRecord).slurm_job_id == "100"
+
+
+def test_the_reference_runs_again_when_the_recorded_job_failed(tmp_path):
+    fail = {"toy-ref"}
+    host, submitted = make_host(tmp_path, fail=fail)
+    flow = make_flow(tmp_path, host, {})
+    _stop_while_polling(flow)
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    cache = _stale_cache(tmp_path, "toy-ref")
+    flow2 = make_flow(tmp_path, host, {})
+    built = _count_builds(flow2)
+    real = flow2.orchestrator.executor.finish
+
+    def finish(handle):
+        record = real(handle)
+        fail.clear()          # the next job completes
+        return record
+
+    flow2.orchestrator.executor.finish = finish
+    flow2.ensure_reference()
+    assert built == ["toy-ref"] and submitted == ["toy-ref", "toy-ref"]
+    assert not cache.exists()
+
+
+def test_a_stop_after_a_second_reference_job_polls_the_second(tmp_path):
+    fail = {"toy-ref"}
+    host, submitted = make_host(tmp_path, fail=fail)
+    with pytest.raises(RuntimeError, match="did not complete"):
+        make_flow(tmp_path, host, {}).run()
+    fail.clear()
+    flow = make_flow(tmp_path, host, {})
+    _stop_while_polling(flow)
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    flow2 = make_flow(tmp_path, host, {})
+    built = _count_builds(flow2)
+    flow2.ensure_reference()       # the failed record of the first job does not count for the second
+    assert built == [] and submitted == ["toy-ref", "toy-ref"]
+
+
+# -- the seed of a profile -------------------------------------------------------------------------------
+
+def test_the_evaluations_of_a_batch_keep_the_seed_of_their_profile(tmp_path):
+    host, _ = make_host(tmp_path, fail={"toy-r0001"})
+    flow = make_flow(tmp_path, host, {})
+    bad = Profile(municipality=Strategy(knobs={"tax_rates": 5.0, "subsidy_rates": 0.1}),
+                  operator=Strategy(knobs={"fare": 1.0, "fleet_size": 1}, forms={"fare": "per_km"}), seed=13)
+    profiles = [profile(0.2, 0.3, 4.0, 5).model_copy(update={"seed": 11}),
+                profile(0.3, 0.3, 4.0, 5).model_copy(update={"seed": 12}), bad, profile(0.4, 0.3, 4.0, 5)]
+    evs = flow.simulate(profiles)
+    assert [e.status for e in evs] == ["completed", "failed", "failed", "completed"]
+    assert [e.profile.seed for e in evs] == [11, 12, 13, None]
+    assert [e.profile.seed for e in load_yaml(flow.evaluations_path, EvaluationFile).evaluations] == [11, 12, 13, None]
+
+
+@pytest.mark.parametrize("stopped_at", ["build", "poll"])
+def test_a_resumed_batch_keeps_the_seeds(tmp_path, stopped_at):
+    host, _ = make_host(tmp_path)
+    p = profile(0.2, 0.3, 4.0, 5).model_copy(update={"seed": 11})
+    extra = {"profiles": [p.model_dump()]}
+    flow = make_flow(tmp_path, host, extra)
+    flow.ensure_reference()
+
+    def stop(*a, **kw):
+        raise KeyboardInterrupt
+
+    if stopped_at == "build":
+        flow.builder.build = stop
+    else:
+        flow.orchestrator.executor.state = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    flow2 = make_flow(tmp_path, host, extra)
+    flow2.run()
+    assert [e.profile.seed for e in flow2.evaluations] == [11]
+
+
+def test_a_pilot_profile_with_a_seed_is_not_run_again(tmp_path):
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [profile(0.2, 0.3, 4.0, 5).model_copy(update={"seed": 11}).model_dump()]}
+    make_flow(tmp_path, host, extra).run()
+    make_flow(tmp_path, host, extra).run()
+    assert submitted == ["toy-ref", "toy-r0000"]
