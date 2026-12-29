@@ -301,6 +301,11 @@ class ExperimentFlow:
             for name in ("robotaxi_predictions", "predicted_wait_limit_s"):
                 if getattr(exp.run_settings, name) and registry.get(name) is None:
                     problems.append(f"no applier for setting '{name}'")
+        fields = [f for f in type(exp.scenario).model_fields
+                  if getattr(exp.scenario, f) != getattr(exp.reference_scenario, f)]
+        if fields:
+            problems.append(f"scenario and reference_scenario differ in {', '.join(fields)}: a reference run has "
+                            f"the scenario of the runs of its experiment")
         defs = self.definitions
         paths = [m.provider for m in defs.metrics]
         if defs.money_flows is not None:

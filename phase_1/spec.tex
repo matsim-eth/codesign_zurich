@@ -279,10 +279,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Jira}: epic \emph{Euler pipeline}, task \emph{Run builder}.
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.builder.RunBuilder}.
   \begin{itemize}
-    \item It checks the run file against the knob domains (for a reference run, only the knobs of the
-    municipality and of the people) and the model tag of the scenario copy.
+    \item It checks the run file against the knob domains (for a reference run, only the knobs of the people)
+    and the model tag of the scenario copy.
     \item It then writes the run folder: the run file, the config overrides (\path{overrides.yaml}, one
-    \texttt{--config:<key> <value>} each), the files that the knobs need, and \path{build_info.yaml}.
+    \texttt{-{}-config:<key> <value>} each), the runner options (\path{runner_options.yaml}, one
+    \texttt{-{}-<name> <value>} each), the files that the knobs need, and \path{build_info.yaml}.
     \item The supplied config stays untouched: the run reads it with the overrides.
     \item The settings become overrides directly (iterations, seed, threads, network calibration); each knob
     needs the applier of its owner, or the build stops and names the knob.
@@ -292,8 +293,12 @@ test the interfaces only; how a component meets them is the choice of its owner.
   runs of its experiment, with no robotaxi and no knob of the municipality or of the operator. An applier may
   also add options of the runner (\texttt{-{}-drt-vehicles}, \texttt{-{}-mode-parameter:<name>},
   \texttt{-{}-cost-parameter:<name>}), so that the robotaxi and its utility weights reach the run. The experiment
-  flow checks that the two scenarios of an experiment are equal. The code follows (Jira task \emph{Reference run:
-  same scenario, runner options from appliers}).
+  flow checks that the two scenarios of an experiment are equal. In the code, an applier calls
+  \texttt{draft.add\_option(name, value, source)}, and \texttt{draft.file\_path} gives the path on the host of a file
+  that it adds to the run folder, for example the fleet file of \texttt{-{}-drt-vehicles}; any other option name
+  stops the build. The run file of a reference run refuses knobs of the municipality, as it refuses those of the
+  operator, and the builder does not call the appliers of the settings \texttt{robotaxi\_predictions} and
+  \texttt{predicted\_wait\_limit\_s} for a reference run (Lorenzo, 29 Dec 2026).
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -723,11 +728,12 @@ One per experiment: the input of the experiment flow (Lorenzo, 21 Dec 2026).
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{run file}{a copy of the run file}{---}
-\typerow{simulation inputs}{the overrides of the settings and of the knob values (\path{overrides.yaml}), and the files that the knobs need (for example the fleet and the service area); the supplied config stays in the scenario copy}{built from the run file and the scenario only}
+\typerow{simulation inputs}{the overrides of the settings and of the knob values (\path{overrides.yaml}), the options of the runner (\path{runner_options.yaml}), and the files that the knobs need (for example the fleet and the service area); the supplied config stays in the scenario copy}{built from the run file and the scenario only}
 \typerow{whole folder}{with the scenario copy at the run's model tag and the jar at the run's code version, everything one run needs}{no other input than these two and the personal settings}
 \tabend
 
-Layout (Lorenzo, 21 Dec 2026): \path{run_file.yaml}, \path{overrides.yaml}, \path{files/}, \path{build_info.yaml},
+Layout (Lorenzo, 21 Dec 2026): \path{run_file.yaml}, \path{overrides.yaml}, \path{runner_options.yaml},
+\path{files/}, \path{build_info.yaml},
 \path{job.sbatch}, \path{work/} (the working folder of the job), the Slurm logs \path{slurm-<job_id>.out} and
 \path{slurm-<job_id>.err}, \path{outputs/} (the kept outputs) and \path{run_record.yaml}, in
 \path{<runs_root>/<experiment_id>/<run_id>/}.
@@ -1455,6 +1461,7 @@ chooses the implementation and records it here.
 \quadrow{22 Dec 2026}{The test game (section \emph{Test game}): the package \texttt{zrt.game}, its true answer and the comparison with a search result. The search (section \emph{Search driver}): acquisition over valid mixed designs, no repeated design, the violation rule before the first feasible policy, an approximate hypervolume for 4 or more objectives, the probability of each estimated best response, the reserve of runs with new seeds, and the front $P_{\varepsilon,\delta}$. The flow gives a profile's seed to its run; 351 tests}{\path{phase_1/pipeline/}}{\texttt{f592b0d98}}
 \quadrow{22 Dec 2026}{An exact resume (sections \emph{Search driver} and \emph{Experiment register}): every random choice of the search is seeded from its seed, the number of evaluations and the step; \path{pending.yaml} records each run of a batch as it ends, and a resume first finishes the interrupted batch; the checkpoint files are written atomically. The first design runs once. The game host has the options \texttt{-{}-fail-fraction} and \texttt{-{}-stop-after}, and one job folder per experiment (section \emph{Test game}); 373 tests}{\path{phase_1/pipeline/}}{\texttt{d87e2c1f6}}
 \quadrow{29 Dec 2026}{The fixes of the review of the package (Jira task \emph{Fixes from Ilia's review of pull request \#1}). Run executor: a failed copy of the outputs fails the job, and the patterns stay inside the output folder. Run file: a variant file named inside a parameter set stops the build. Packaging: \texttt{scipy} and \texttt{pydantic>=2.5} declared. Metric extraction: finite money flows; unique element identifiers in an element difference; the sum of no values is 0; a failing metric is listed as missing; rows without a partition key form one more part; \texttt{time\_bins} only with \texttt{partition\_key:\ time\_bin}. Flow (section \emph{Experiment register}): the outputs cache is tied to its job; the patterns match like a bash glob; fixed knobs need an applier and reach every run; a run without money flows, or with a value that is not finite, fails; the reference job is followed across a stop; the evaluations keep the seed of their profile. Search driver: qLogNEI with one objective; finite evaluations only; tests of the pessimistic rule; 456 tests}{\path{phase_1/pipeline/}}{\texttt{6163d98ed} to \texttt{17a507335}}
+\quadrow{29 Dec 2026}{Runner options and reference runs (Jira task \emph{Reference run: same scenario, runner options from appliers}; section \emph{Run builder}): an applier may pass \texttt{-{}-drt-vehicles}, \texttt{-{}-mode-parameter:<p>} and \texttt{-{}-cost-parameter:<p>}, written to \path{runner_options.yaml}; the pre-flight check stops an experiment whose two scenarios differ; a reference run takes no knob of the municipality, and the builder calls no applier of the robotaxi settings for it; the example experiment uses the supplied config for both scenarios; 483 tests}{\path{phase_1/pipeline/}}{\texttt{d0888710f}}
 \tabend
 
 \section{Experiments}
