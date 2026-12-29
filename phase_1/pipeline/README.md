@@ -63,8 +63,8 @@ cp phase_1/settings.template.yaml phase_1/settings.local.yaml
   - `runs_root` and `scenario_dir`: folders **on Euler**, written as Euler sees them.
   - `results_store_dir`: your clone of the private results store, **on the computer that runs the experiment**.
     The results of an experiment go to `<results_store_dir>/experiments/<experiment_id>/`.
-  - `local_cache_dir` (optional): where the raw outputs of the runs are copied on this computer. The default is
-    `~/.cache/zrt`. The folder must not be inside a git repository: the raw outputs come from the confidential
+  - `local_cache_dir` (optional): where the needed raw outputs of the runs are copied on this computer. The default
+    is `~/.cache/zrt`. The folder must not be inside a git repository: the raw outputs come from the confidential
     model and must never be committed. With `--host euler`, `zrt experiment` refuses a folder inside a repository.
   - `jar_path` (optional): the jar of the model, as a path on Euler. The clone of the repository on Euler may have
     another name than `codesign_zurich`. Then set `jar_path` to match.
@@ -228,9 +228,10 @@ The results folder holds:
 | `runs/<run id>/run_record.yaml` | the record of a run |
 | `runs/<run id>/metric_record.yaml` | the metrics of a completed run |
 
-The raw outputs of the runs are copied from Euler into `<local_cache_dir>/outputs/<experiment_id>/<run id>/`.
-They are never inside the repository. Beside each copy, `<run id>.source.yaml` names the job that produced it. A
-copy that comes from another job is moved aside (to `<run id>.old1`, ...) and copied again. A run that is built or
+The flow copies from Euler only the outputs that the providers need: the `needed_outputs` of every metric and
+money-flow provider. They go into `<local_cache_dir>/outputs/<experiment_id>/<run id>/`. The other kept outputs
+stay on Euler. The copies are never inside the repository. Beside each copy, `<run id>.source.yaml` names the job
+that produced it. A copy that comes from another job is moved aside (to `<run id>.old1`, ...) and copied again. A run that is built or
 submitted again always gets a new copy.
 
 ### 3.2 Stop and resume

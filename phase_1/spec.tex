@@ -593,7 +593,7 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   \path{reference_job.yaml} when it submits it; a resume uses the job's final record, or polls the job, instead of
   submitting a second one. Beside each local copy of the outputs of a run, a file names the job that produced
   them; a copy of another job is moved aside and fetched again, and a run built or submitted again always gets a
-  new copy.
+  new copy. The flow copies only the outputs that the providers need. The other kept outputs stay on Euler.
   \item \textbf{Lock and resume} (Lorenzo, 29 Dec 2026; Jira task \emph{Fixes from Ilia's review of pull request
   \#5}): one flow runs on a results folder at a time. At its start, the flow creates the file \path{flow.lock}
   there, with its process id and start time in UTC, and it removes the file at its end, also after an error. While
@@ -924,7 +924,7 @@ with their own account; nothing in the repository depends on one person (Lorenzo
     \item \texttt{scenario\_dir}: the folder \path{scenario/} of the clone of the model store, on Euler;
     \item \texttt{results\_store\_dir}: the folder of the results (on a work computer, the clone of the results
     store; on Euler, a folder outside every repository);
-    \item \texttt{local\_cache\_dir}: a folder for the copies of the kept outputs, outside every git repository;
+    \item \texttt{local\_cache\_dir}: a folder for the copies of the needed outputs, outside every git repository;
     \item \texttt{jar\_path}: the jar of the model, on Euler.
   \end{itemize}
   Git ignores every file whose name ends in \path{.local.yaml}.
@@ -975,8 +975,8 @@ with their own account; nothing in the repository depends on one person (Lorenzo
     \item The report builder reads its clone, whose location is in the personal settings.
     \item The raw outputs of the runs, which hold the synthetic population, stay on Euler (Jira task
     \emph{Storage of the raw outputs}).
-    \item A flow on a work computer copies the kept outputs of each run into the local folder of the personal
-    settings, outside every git repository, to compute the metrics. Only authorised people run such a flow, and
+    \item A flow on a work computer copies only the outputs that the providers need into the local folder of the
+    personal settings, outside every git repository, to compute the metrics. Only authorised people run such a flow, and
     they delete the copies at the end of the project, as for the scenario data (Lorenzo, 21 Dec 2026).
     \item The outputs of the implementation work stay on Scratch.
     \item Results enter from a work computer (Lorenzo, 14 Dec 2026). A flow on a work computer writes the results
@@ -1503,6 +1503,7 @@ chooses the implementation and records it here.
 \quadrow{29 Dec 2026}{The report command (Jira task \emph{Report command after the experiments}; section \emph{Report builder}): \texttt{zrt report} builds the report once every experiment of the report file is done; \texttt{zrt experiment} marks its experiment done, then calls the same function, and leaves the report for later when another experiment is not done; the pre-flight check reads the report file; 504 tests}{\path{phase_1/pipeline/}}{\texttt{5222904e7}}
 \quadrow{29 Dec 2026}{The fixes of the review of the polish (Jira task \emph{Fixes from Ilia's review of pull request \#3}; section \emph{Metric extraction}): a money flow has the key \texttt{extensive}, and only an extensive flow is divided by $s$; a part of zero total weight is left out of the outer aggregation; the ratio to the reference needs $m(r_0) > 0$. \texttt{scoping.tex} states the seven rules of the review; 521 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}}{\texttt{190c75544}}
 \quadrow{29 Dec 2026}{The fixes of the review of the test game (Jira task \emph{Fixes from Ilia's review of pull request \#5}; sections \emph{Test game}, \emph{Experiment register}, \emph{Knob domains} and \emph{Search result}): the true answer at the sample size $s$; the hypervolume share over the front policies in the true $Q_\varepsilon$, with $P_{\varepsilon,\delta}$ as denominator; the comparison refuses another $\varepsilon$, $\delta$ or $s$; tests that compare the estimate with the true answer; a lock of the results folder; a resume that rebuilds a folder without \path{build_info.yaml} or of another run; the game file among the input copies; knob domains with one value refused; the versions of Python, torch and BoTorch in the search result, and \path{constraints.txt}; 559 tests}{\path{phase_1/pipeline/}}{\texttt{91bef6d58}}
+\quadrow{29 Dec 2026}{The outputs cache (Jira task \emph{Copy only the outputs that the metric providers need}; section \emph{Experiment register}, rule \emph{Results store}): a flow on a work computer copies only the outputs that the quantity and money-flow providers read, not the whole output folder of a run; a file needed later is added to the cache of the same job; 564 tests}{\path{phase_1/pipeline/}}{\texttt{abc4a1081}}
 \tabend
 
 \section{Experiments}
