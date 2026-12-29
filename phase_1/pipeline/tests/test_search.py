@@ -5,13 +5,19 @@ Illustrative values only: nothing here belongs to the model of the study.
 from __future__ import annotations
 
 import math
+from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
+import yaml
 
 torch = pytest.importorskip("torch")   # the search needs PyTorch and BoTorch: without them these tests are skipped
 pytest.importorskip("botorch")
 
-from zrt.data import (Evaluation, KnobDomain, KnobDomains, Profile, SearchResult, SearchSettings, Strategy)
+from zrt.data import (Evaluation, KnobDomain, KnobDomains, MetricDefinitions, Profile, SearchResult, SearchSettings,
+                      Strategy, load_yaml)
+from zrt.game import truth as tr
 from zrt.search import (Municipality, Operator, SearchDriver, StrategySpace)
 
 DTYPE = torch.float64
@@ -835,3 +841,90 @@ def test_municipality_with_one_objective_avoids_the_infeasible_region():
     assert mun.rule == "expected improvement" and prop.shape == (2, 2)
     assert float(prop[:, 0].max()) < 0.55, prop
     assert mun.alpha() == 0.0
+
+
+# ----- the estimate of the search against the true answer of the test game -----
+
+GAME_DIR = Path(__file__).resolve().parents[1] / "examples" / "game"
+# many best responses per policy, a binding bound and wide tolerances: each part of the rule changes the true front
+GAME_EPS, GAME_BOUND, GAME_DELTA = 700.0, 1.0, [1000.0, 0.5]
+
+
+class _Exact:
+    """A model whose posterior is the exact value of the game, without noise."""
+
+    def __init__(self, values):
+        self.values = values                             # row of [x_M, x_O] -> list of floats
+
+    def posterior(self, X):
+        mean = torch.tensor([self.values(x) for x in X], dtype=DTYPE)
+        return SimpleNamespace(mean=mean, variance=torch.zeros_like(mean))
+
+
+def _game_domains() -> KnobDomains:
+    return KnobDomains(experiment="game", knobs=[
+        KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=0.4),
+        KnobDomain(knob="incentives", type="real", dimension=2, lower=0.0, upper=2.0, form="flat_per_trip"),
+        KnobDomain(knob="service_area", type="zones", choices=["centre", "inner"]),
+        KnobDomain(knob="fleet_size", type="integer", lower=0, upper=40),
+        KnobDomain(knob="vehicle_type", type="categorical", choices=["small", "large"]),
+        KnobDomain(knob="fare", type="real", dimension=2, lower=[1.0, 0.2], upper=[5.0, 1.0],
+                   form="base_plus_distance"),
+    ])
+
+
+def test_the_estimate_of_exact_values_is_the_true_front_of_the_game():
+    """The search's own estimation step, on the exact values of every policy and response of a tiny grid."""
+    game_dict = yaml.safe_load((GAME_DIR / "game.yaml").read_text(encoding="utf-8"))
+    defs = load_yaml(GAME_DIR / "metric_definitions.yaml", MetricDefinitions)
+    for m in defs.metrics:
+        if m.role == "constraint":
+            m.bound = GAME_BOUND
+    domains = _game_domains()
+    truth = tr.compute_truth(game_dict, domains, defs, GAME_EPS, GAME_DELTA,
+                             points={"default": 3, "incentives": 2}, int_step=20)
+    # the case is sharp only if the tolerances change the front
+    assert [r["in_P_delta"] for r in truth.policies] != [r["in_P"] for r in truth.policies]
+
+    game = tr.Game.from_dict(game_dict)
+    mapping = tr.Mapping.from_definitions(defs)
+    ref = tr.reference_values(game)
+    _, o_knobs = tr.operator_grid_from_truth(truth)
+    settings = SearchSettings(epsilon=GAME_EPS, delta=GAME_DELTA, budget_runs=len(truth.policies))
+    driver = SearchDriver(domains, settings, lambda profiles: [], truth.objective_names, mapping.constraint_names,
+                          "game")
+    space_m, space_o = driver.space_m, driver.space_o
+
+    def outcome(x):
+        policy = tr.policy_from_knobs(space_m.decode(x[:space_m.dim]).knobs, domains, game)
+        ops = tr.operators_from_knobs([space_o.decode(x[space_m.dim:]).knobs], domains, game)
+        return tr.evaluate(game, policy, ops)
+
+    def values(x):
+        out = outcome(x)
+        return [*mapping.objectives(out, ref)[0].tolist(), *mapping.constraints(out)[0].tolist()]
+
+    driver.operator.model = _Exact(lambda x: [float(outcome(x).profit[0])])
+    driver.municipality.model = _Exact(values)
+    grid = torch.stack([space_o.encode(Strategy(knobs=k)) for k in o_knobs])
+    driver.operator._candidates = lambda: grid                    # the responses of the truth, and no other
+    zero = [0.0] * len(truth.objective_names)
+    driver.evaluations = [
+        Evaluation(run_id=f"g{i:03d}", status="completed", objectives=zero, constraints=[0.0], profit=0.0,
+                   profile=Profile(municipality=Strategy(knobs=row["knobs"]), operator=Strategy(knobs=o_knobs[0])))
+        for i, row in enumerate(truth.policies)]
+    driver._ready = True
+    result = driver._result(uncertainty=False)
+
+    def key(knobs):
+        return tuple(round(v, 6) for v in space_m.encode(Strategy(knobs=knobs)).tolist())
+
+    true_rows = {key(r["knobs"]): r for r in truth.policies}
+    assert len(result.policies) == len(true_rows) == len(truth.policies)
+    for estimate in result.policies:
+        row = true_rows[key(estimate.policy.knobs)]
+        assert estimate.feasible == row["feasible"]
+        got = np.unique(np.array(estimate.worst_outcomes).round(6), axis=0)
+        assert got == pytest.approx(np.unique(np.array(row["outcomes"]).round(6), axis=0), abs=1e-5)
+    front = {key(result.policies[i].policy.knobs) for i in result.front}
+    assert front == {k for k, r in true_rows.items() if r["in_P_delta"]}

@@ -146,14 +146,16 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     if options and args.host != "game":
         raise ValueError("--fail-fraction and --stop-after need --host game")
     experiment = load_yaml(path, Experiment)
+    extra_inputs: dict[str, Path] = {}
     if options:
         options["seed"] = experiment.search.seed if experiment.search is not None else 0
     if args.host == "game":
         # the runs, the model stand-in and the results go under <local_cache_dir>/game, outside every repository
         from .game.appliers import GAME_KNOBS, GameKnob
-        from .game.host import game_root, prepare_game
+        from .game.host import GAME_FILE, game_root, prepare_game
 
         settings = prepare_game(settings, path)
+        extra_inputs["game"] = path.parent / GAME_FILE          # kept with the inputs: a resume notices a change
         options["state_dir"] = game_root(settings) / "jobs" / experiment.experiment_id    # one job table per experiment
         for knob in GAME_KNOBS:
             if registry.get(knob) is None:
@@ -165,7 +167,7 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     flow = ExperimentFlow(experiment, path, settings, host, builder=builder, orchestrator=orchestrator,
                           report_builder=report, report_file=Path(args.report_file) if args.report_file else None,
                           results_dir=Path(args.results_dir) if args.results_dir else None,
-                          overwrite_inputs=args.overwrite)
+                          overwrite_inputs=args.overwrite, extra_inputs=extra_inputs)
     result = flow.run()
     _say(f"experiment {experiment.experiment_id} done; results in {flow.results_dir}")
     if result is not None:

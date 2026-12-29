@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+import platform
 import random
 from typing import Callable
 
+import botorch
 import numpy as np
 import torch
 
@@ -313,4 +315,6 @@ class SearchDriver:
             experiment=self.experiment, epsilon=s.epsilon, delta=s.delta,
             objective_names=list(self.objective_names), constraint_names=list(self.constraint_names),
             evaluations=list(self.evaluations), policies=policies, front=front, method=method,
+            versions={"python": platform.python_version(), "torch": str(torch.__version__),
+                      "botorch": botorch.__version__},
         )

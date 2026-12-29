@@ -280,3 +280,28 @@ def test_submit_refuses_a_folder_outside_runs_root(settings_file, host, tmp_path
         host.files[name.replace("/home/u/zrt_runs/exp1/r1", "/home/u/elsewhere/r1")] = host.files[name]
     assert cli(settings_file, host, "submit", "/home/u/elsewhere/r1") == 1
     assert "/home/u/zrt_runs/exp1/r1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("host_name", ["game", "euler"])
+def test_the_game_file_is_an_input_of_a_game_experiment_only(tmp_path, monkeypatch, host_name):
+    from zrt import cli as cli_module
+
+    seen = {}
+
+    class StubFlow:
+        failed: list[str] = []
+        results_dir = tmp_path / "results"
+
+        def __init__(self, *a, **kw):
+            seen.update(kw)
+
+        def run(self):
+            return None
+
+    monkeypatch.setattr(cli_module, "ExperimentFlow", StubFlow)
+    settings = tmp_path / "settings.yaml"
+    settings.write_text(f"local_cache_dir: {(tmp_path / 'cache').as_posix()}\n", encoding="utf-8")
+    code = main(["--settings", str(settings), "experiment", str(EXAMPLES / "game" / "experiment.yaml"), "--host",
+                 host_name], host_factory=lambda n, s, **o: FakeHost())
+    assert code == 0
+    assert seen["extra_inputs"] == ({"game": EXAMPLES / "game" / "game.yaml"} if host_name == "game" else {})

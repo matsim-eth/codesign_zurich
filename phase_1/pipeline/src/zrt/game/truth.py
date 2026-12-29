@@ -3,10 +3,9 @@
 The closed-form expected values of the game, written from the specification only. This module does not import
 `zrt.search` or `zrt.game.model`, so that it shares no code with what it tests.
 
-The expectations are over the Gumbel draws, for the full population: the sample size s of a run does not change them,
-except through the sampled persons ceil(s * n_c) per class, which this module does not model. All values are per
-simulated day. Objectives are returned in the form that the metric extraction core gives: minimised, so a metric
-with sense `maximise` is negated.
+The expectations are over the Gumbel draws, for the persons that a run at sample size s keeps: ceil(s * n_c) of each
+class, with the values divided by s, as in a run. All values are per simulated day. Objectives are returned in the
+form that the metric extraction core gives: minimised, so a metric with sense `maximise` is negated.
 """
 from __future__ import annotations
 
@@ -37,7 +36,7 @@ class Game:
     raw: dict
     zone_names: list[str]
     area: np.ndarray                 # (Z,) km^2
-    n: np.ndarray                    # (C,) persons
+    n: np.ndarray                    # (C,) persons that a run at sample size s keeps, divided by s
     origin: np.ndarray               # (C,) zone index
     dest: np.ndarray                 # (C,) zone index
     low: np.ndarray                  # (C,) bool, income group low
@@ -47,7 +46,9 @@ class Game:
     vehicle_names: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, d: dict) -> Game:
+    def from_dict(cls, d: dict, sample_size: float = 1.0) -> Game:
+        if not 0 < sample_size <= 1:
+            raise ValueError(f"the sample size must be in (0, 1], not {sample_size}")
         zones = list(d["zones"])
         index = {z: i for i, z in enumerate(zones)}
         length = {}
@@ -56,9 +57,12 @@ class Game:
             length[(a, b)] = length[(b, a)] = float(v)
         rows = d["classes"]
         beta = d["utility"]["beta_cost"]
+        # ceil(s n_c) persons of each class are kept (the rounding guards against 0.1 * 30 = 3.0000000000000004);
+        # a value of the run divided by s is then a value of n = ceil(s n_c) / s persons
+        kept = [min(int(r["persons"]), math.ceil(round(sample_size * int(r["persons"]), 9))) for r in rows]
         return cls(
             raw=d, zone_names=zones, area=np.array([float(d["zones"][z]) for z in zones]),
-            n=np.array([float(r["persons"]) for r in rows]),
+            n=np.array(kept, dtype=float) / sample_size,
             origin=np.array([index[r["origin"]] for r in rows]),
             dest=np.array([index[r["destination"]] for r in rows]),
             low=np.array([r["income"] == "low" for r in rows]),
@@ -69,8 +73,8 @@ class Game:
         )
 
     @classmethod
-    def load(cls, path: str | Path) -> Game:
-        return cls.from_dict(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    def load(cls, path: str | Path, sample_size: float = 1.0) -> Game:
+        return cls.from_dict(yaml.safe_load(Path(path).read_text(encoding="utf-8")), sample_size)
 
 
 @dataclass(frozen=True)
@@ -142,7 +146,7 @@ class Outcomes:
 
 
 def evaluate(game: Game, policy: Policy, ops: Operators) -> Outcomes:
-    """The expected metrics and money flows of the game, per simulated day of the full population."""
+    """The expected metrics and money flows of the game, per simulated day, after the division by s."""
     V, _ = _utilities(game, policy, ops)
     P, util = choice_expectations(V)
     n, ell = game.n[None, :], game.ell[None, :]
@@ -367,7 +371,7 @@ def analyse_policy(game: Game, mapping: Mapping, ref: tuple[float, float], polic
 class Truth:
     """The true answer on a grid of the knob domains."""
 
-    inputs: dict                     # game, domains, metric definitions, grid, eps, deltas
+    inputs: dict                     # game, domains, metric definitions, grid, eps, deltas, sample size
     policies: list[dict]             # knobs, n_br, outcomes, feasible, in_P, in_P_delta
     profit_range: float
     reference: tuple[float, float]
@@ -399,11 +403,11 @@ class Truth:
 
 def compute_truth(game_dict: dict, domains: KnobDomains, defs: MetricDefinitions, eps: float,
                   deltas: list[float], points: dict[str, int] | int = 5, int_step: int = 10,
-                  mapping: Mapping | None = None) -> Truth:
-    """BR_eps, W_eps, O_eps, Q_eps, P_eps and P_{eps,delta} by enumeration over the grid."""
+                  mapping: Mapping | None = None, sample_size: float = 1.0) -> Truth:
+    """BR_eps, W_eps, O_eps, Q_eps, P_eps and P_{eps,delta} by enumeration over the grid, at the sample size s."""
     import time
     t0 = time.time()
-    game = Game.from_dict(game_dict)
+    game = Game.from_dict(game_dict, sample_size)
     mapping = mapping or Mapping.from_definitions(defs)
     pts = {"default": points} if isinstance(points, int) else {"default": 5, **points}
     ref = reference_values(game)
@@ -428,6 +432,7 @@ def compute_truth(game_dict: dict, domains: KnobDomains, defs: MetricDefinitions
         rows[q[j]]["in_P_delta"] = True
     inputs = {"game": game_dict, "domains": domains.model_dump(mode="json"),
               "metric_definitions": defs.model_dump(mode="json"), "epsilon": eps, "deltas": list(deltas),
+              "sample_size": float(sample_size),
               "grid": {"points": pts, "int_step": int_step, "n_municipality": len(m_knobs),
                        "n_operator": len(o_knobs)}}
     return Truth(inputs=inputs, policies=rows, profit_range=hi - lo, reference=ref,
@@ -457,6 +462,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--points", type=int, default=5, help="points per real knob component (default 5)")
     ap.add_argument("--point", action="append", default=[], metavar="KNOB=N", help="points for one real knob")
     ap.add_argument("--int-step", type=int, default=10, help="step of the integer knobs (default 10)")
+    ap.add_argument("--sample-size", type=float, default=1.0,
+                    help="run_settings.sample_size of the experiment that the truth is compared with (default 1)")
     ap.add_argument("--out", default="truth.yaml")
     a = ap.parse_args(argv)
     from zrt.data import load_yaml
@@ -465,10 +472,12 @@ def main(argv: list[str] | None = None) -> int:
     defs = load_yaml(a.metric_definitions, MetricDefinitions)
     pts: dict[str, int] = {"default": a.points}
     pts.update({k: int(v) for k, v in (s.split("=") for s in a.point)})
-    truth = compute_truth(game, domains, defs, a.eps, [float(x) for x in a.delta.split(",")], pts, a.int_step)
+    truth = compute_truth(game, domains, defs, a.eps, [float(x) for x in a.delta.split(",")], pts, a.int_step,
+                          sample_size=a.sample_size)
     truth.save(a.out)
     d = truth.to_dict()
     print(f"policies {d['n_policies']}, Q {d['n_Q']}, P {d['n_P']}, P_delta {d['n_P_delta']}, "
+          f"sample size {a.sample_size:g}, "
           f"{truth.seconds:.1f} s; written to {a.out}")
     return 0
 
