@@ -8,31 +8,34 @@ component "Experiment flow\nzrt.flow" as flow
 rectangle "**simulator**(list[Profile]) -> list[Evaluation]" as I_sim
 rectangle "**SearchDriver.run**(prior) -> SearchResult" as I_sd
 rectangle "**RunBuilder.build**(RunFile, KnobDomains) -> RunFolder" as I_rb
-rectangle "**RunExecutor.run**(RunFolder) -> RunRecord" as I_ex
+rectangle "**Orchestrator.run_all**(list[RunFolder]) -> list[RunRecord]" as I_orch
 rectangle "**MetricExtractor.extract**(RunFile, RunOutputs, RunOutputs) -> MetricRecord" as I_me
 component "Search driver\nzrt.search" as sd
 component "Run builder\nzrt.builder" as rb
 component "Executor and orchestrator\nzrt.executor" as ex
 component "Metrics core\nzrt.metrics" as me
-rectangle "**Player.improve**(profile, direction) -> Strategy" as I_pl
+rectangle "**Operator**: begin_round(seed), update(X_m, X_o, profit), propose(x_m, q)" as I_op
+rectangle "**Municipality**: begin_round(seed), update(X_m, X_o, F, G), propose(q, X_m_seen), analyse(x_m)" as I_mu
 rectangle "**Host**: run, put, get, write_text, read_text" as I_h
 component "Operator and Municipality\nzrt.search.players" as pl
 component "Hosts\nzrt.hosts" as h
 
 ' consumer above the interface, interface above the provider
 cli --> flow
-flow .left.|> I_sim
+I_sim <|.. flow
 flow ..> I_sd
 flow ..> I_rb
-flow ..> I_ex
+flow ..> I_orch
 flow ..> I_me
 I_sd <|.. sd
 I_rb <|.. rb
-I_ex <|.. ex
+I_orch <|.. ex
 I_me <|.. me
-sd .up.> I_sim
-sd ..> I_pl
-I_pl <|.. pl
+sd ..> I_sim
+sd ..> I_op
+sd ..> I_mu
+I_op <|.. pl
+I_mu <|.. pl
 rb ..> I_h
 ex ..> I_h
 I_h <|.. h
@@ -40,7 +43,7 @@ I_h <|.. h
 legend bottom left
 <$sym_fill,color=#DCE6F2> a part of the package zrt (Lorenzo)
 <$sym_iface> an interface: its Python name and signature
-<$sym_starts> starts (the command line also calls the builder and the executor)
+<$sym_starts> starts (the command line also calls the builder and RunExecutor.run)
 <$sym_offers> offers
 <$sym_uses> uses
 endlegend

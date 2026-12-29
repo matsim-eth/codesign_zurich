@@ -210,7 +210,8 @@ exchange, so that collaborators can build different components at the same time.
   \item \textbf{Diagrams} (Lorenzo, 21 Dec 2026): \path{phase_1/architecture.puml} shows the components as
   abstract boxes, with their interfaces and owners, in four views; \path{phase_1/classes_pipeline.puml} and
   \path{phase_1/classes_search_metrics.puml} show the classes of the package and the functions they expose, in
-  five views. Each view is one SVG file, named after the view. Every diagram includes the shared style
+  nine views. The test \path{tests/test_uml.py} fails when a public class, function or method of the package is
+  in no class view. Each view is one SVG file, named after the view. Every diagram includes the shared style
   \path{phase_1/uml_style.iuml}: right-angled arrows drawn by Graphviz, no text on the arrows, and a legend of
   symbols.
 \end{itemize}
@@ -398,8 +399,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   come from one Gaussian process of $\Pi$ over $(x_M, x_O)$, shared by all policies. A Gaussian process is a
   statistical model that gives an estimate and its uncertainty. Options and evidence:
   \path{phase_1/literature/search_method_options.md}.
-  \item \textbf{Library} (Lorenzo, 11 Dec 2026): BoTorch, in our own loop; the experiment flow builds and
-  submits the runs with the run builder and the run executor.
+  \item \textbf{Library} (Lorenzo, 11 Dec 2026): BoTorch, in our own loop; the experiment flow builds the
+  runs with the run builder and runs them with \texttt{Orchestrator.run\_all}.
   \item \textbf{Budget} (Lorenzo, 11 Dec 2026): 300 to 600 runs planned; the number is fixed after the noise pilot.
   \item \textbf{Fallbacks} (Lorenzo, 11 Dec 2026): if the expected computation time is too large, the best
   response becomes the best evaluated operator point, and the search switches to a simpler method, chosen in the
@@ -416,9 +417,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Jira}: epic \emph{Search method}, task \emph{Search driver}.
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.search}.
   \begin{itemize}
-    \item Each player is an object: \texttt{Operator} and \texttt{Municipality} expose
-    \texttt{improve(profile, direction, t\_max)}, which returns a better strategy along a direction of the
-    player's own strategy space, or none, as the Gaussian processes estimate it.
+    \item Each player is an object. In each round, \texttt{SearchDriver} calls \texttt{begin\_round},
+    \texttt{update} and \texttt{propose} of \texttt{Operator} and of \texttt{Municipality}, and \texttt{analyse} of
+    \texttt{Municipality}, which calls \texttt{best\_responses} of \texttt{Operator}. Both players also have the
+    helper \texttt{improve(profile, direction, t\_max)}, which returns a better strategy along a direction of the
+    player's own strategy space, or none; the driver does not call it, only the tests do.
     \item The operator estimates $\mathrm{BR}_\varepsilon(x_M)$ from the shared Gaussian process of $\Pi$; the
     municipality estimates $O_\varepsilon(x_M)$ and whether $x_M \in Q_\varepsilon$.
     \item \texttt{SearchDriver} chooses the policies with qLogNEHVI on the componentwise maximum of

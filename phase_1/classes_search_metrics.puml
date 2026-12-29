@@ -1,6 +1,6 @@
 @startuml classes_search
 !include uml_style.iuml
-title Phase 1, level 2 (view 4 of 5): classes of zrt.search
+title Phase 1, level 2 (view 5 of 9): classes of zrt.search
 
 class ExperimentFlow << (X,#DDDDDD) >>
 
@@ -39,8 +39,10 @@ package "zrt.search.players" as PP {
     +num_restarts: int
     +raw_samples: int
     +model: SingleTaskGP
+    +begin_round(seed) : None
     +update(X_m, X_o, profit) : None
     +best_responses(x_m) : tuple[Tensor, Tensor, Tensor]
+    +best_response_probabilities(x_m) : Tensor
     +propose(x_m, q) : Tensor
     +improve(profile, direction, t_max) : Strategy | None
   }
@@ -54,8 +56,12 @@ package "zrt.search.players" as PP {
     +raw_samples: int
     +seed: int
     +model: ModelListGP
+    +acquisition: str
+    +objective_rule: str
+    +begin_round(seed) : None
     +update(X_m, X_o, F, G) : None
-    +analyse(x_m) : Analysis
+    +analyse(x_m, uncertainty) : Analysis
+    +alpha() : float
     +worst_outcomes(x_m) : tuple[Tensor, Tensor, bool]
     +nadir(x_m) : Tensor
     +propose(q, X_m_seen) : Tensor
@@ -68,12 +74,16 @@ package "zrt.search.players" as PP {
     +std: Tensor
     +feasible: bool
     +g_worst: Tensor | None
+    +br_prob: Tensor | None
   }
 }
 
 class "StrategySpace\n<size:11>zrt.search.space</size>" as StrategySpace {
   +domains: list[KnobDomain]
   +dim: int
+  +snap(x) : Tensor
+  +discrete_dims() : dict[int, list[float]]
+  +cat_dims() : dict[int, list[float]]
   +encode(strategy) : Tensor
   +decode(x) : Strategy
   +sample(n, seed) : Tensor
@@ -89,7 +99,13 @@ class "set-order functions\n<size:11>zrt.search.setorder</size>" as SO << (M,#FF
   +worst_indices(points) : list[int]
   +set_leq(A, B) : bool
   +set_lt(A, B) : bool
+  +beats_delta(A, B, delta) : bool
+  +front_indices_delta(sets, delta) : list[int]
   +front_indices(sets) : list[int]
+}
+
+class "optimise functions\n<size:11>zrt.search.optimise</size>" as OF << (M,#FFF3B0) >> {
+  +maximise(acq, dim, parts, q, num_restarts, raw_samples, fixed) : Tensor
 }
 
 ExperimentFlow ..> SearchDriver
@@ -103,6 +119,7 @@ Operator -left-|> Player
 Municipality .right.> SO
 Municipality .right.> MF
 Operator .down.> MF
+Municipality .down.> OF
 SearchDriver .right.> SO
 
 legend bottom left
@@ -121,7 +138,7 @@ endlegend
 @startuml classes_metrics
 !include uml_style.iuml
 skinparam nodesep 70
-title Phase 1, level 2 (view 5 of 5): classes of zrt.metrics and the owners' providers
+title Phase 1, level 2 (view 6 of 9): classes of zrt.metrics and the owners' providers
 
 class ExperimentFlow << (X,#DDDDDD) >>
 class "MetricDefinitions, MetricDefinition,\nMetricRecord, MoneyFlows, RunFile" as XM << (X,#DDDDDD) >>
@@ -172,7 +189,7 @@ ExperimentFlow --> ME
 ME .up.> XM
 XM -[hidden]right- ExperimentFlow
 ME .right.> SF
-ME -left-> RunOutputs
+ME .left.> RunOutputs
 ME .down.> QuantityProvider
 ME .right.> MoneyFlowProvider
 ME ..> PF
@@ -195,5 +212,301 @@ legend bottom left
 <$sym_holds> holds (an attribute)
 <$sym_uses> creates, calls or reads
 <$sym_offers> implements a Protocol
+endlegend
+@enduml
+
+@startuml classes_game_model
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 7 of 9): the model of the test game, zrt.game.model
+
+package "zrt.game.model" as P_gm {
+  class GameFile {
+    +zones: dict[str, float]
+    +length_km: dict[str, float]
+    +classes: list[ClassRow]
+    +utility: UtilityParams
+    +vehicle_types: dict[str, VehicleType]
+    +empty_km_share: float
+    +vat_rate: float
+    +scenario_seed: int
+    +n_persons: int
+    +length(i, j) : float
+    +area(zones) : float
+  }
+  class ClassRow {
+    +origin: str
+    +destination: str
+    +income: str
+    +car: bool
+    +persons: int
+  }
+  class UtilityParams {
+    +alpha_pt: float
+    +alpha_rt: float
+    +beta_cost: dict[str, float]
+    +beta_time: float
+    +car_cost_per_km: float
+    +pt_fare: PtFare
+    +pt_access_h: float
+    +speed_kmh: Speeds
+    +wait_w0_h: float
+  }
+  class VehicleType {
+    +alpha: float
+    +cost_per_vehicle_day: float
+    +cost_per_km: float
+  }
+  class PtFare {
+    +base: float
+    +per_km: float
+  }
+  class Speeds {
+    +car: float
+    +pt: float
+  }
+  class GameRun << (D,#C7E3F0) >> {
+    +sample_size: float
+    +seed: int
+    +reference: bool
+    +tax: float
+    +d_pt: float
+    +d_rt: float
+    +zones: frozenset[str]
+    +fleet: int
+    +vehicle_type: str
+    +f1: float
+    +f2: float
+    +rt_offered: bool
+    +from_run_file(run) : GameRun
+    +design() : dict
+    +reference_run() : GameRun
+  }
+  class Simulated << (D,#C7E3F0) >> {
+    +persons: DataFrame
+    +fleet: DataFrame
+    +write(folder) : None
+  }
+  class Expected << (D,#C7E3F0) >> {
+    +sample_size: float
+    +counts: dict[str, float]
+    +car_km: float
+    +ride_km: float
+    +pt_trips: float
+    +rides: float
+    +utility_sum: dict[str, float]
+    +persons: dict[str, int]
+    +fares: float
+    +flows: dict[str, float]
+    +car_km_total: float
+    +mean_utility(income) : float
+    +money_flows() : dict[str, float]
+    +net_spending() : float
+  }
+  class "model functions" as F_gm << (M,#FFF3B0) >> {
+    +load_game(path) : GameFile
+    +stream_seed(run) : list[int]
+    +systematic(game, run, c) : dict[str, float]
+    +sample_counts(game, s) : list[int]
+    +sample_persons(game, s) : DataFrame
+    +simulate(game, run) : Simulated
+    +expected(game, run) : Expected
+  }
+}
+
+GameFile -down-> ClassRow
+GameFile -down-> UtilityParams
+GameFile -down-> VehicleType
+UtilityParams -down-> PtFare
+UtilityParams -down-> Speeds
+F_gm .down.> Simulated
+F_gm .down.> Expected
+GameRun -[hidden]right- F_gm
+
+legend bottom left
+<back:#ADD1B2> C </back> a pydantic model (it extends Model)
+<back:#C7E3F0> D </back> a dataclass
+<back:#FFF3B0> M </back> the functions of a module
+<$sym_holds> holds
+<$sym_uses> creates, calls or reads
+endlegend
+@enduml
+
+@startuml classes_game_run
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 8 of 9): the host, appliers and providers of the test game
+
+class LocalHost << (X,#DDDDDD) >>
+class Applier << (X,#DDDDDD) >>
+class QuantityProvider << (X,#DDDDDD) >>
+class MoneyFlowProvider << (X,#DDDDDD) >>
+
+package "zrt.game.host" as P_gh {
+  class GameHost {
+    +fail_fraction: float
+    +fail_reference: bool
+    +code_version: str
+    +model_tag: str
+    +seed: int
+    +stop_after: int
+    +state_dir: Path
+    +submitted: list[str]
+    +run(command, login_shell, check, timeout) : CommandResult
+    +expand(path) : str
+  }
+  class "host functions" as F_gh << (M,#FFF3B0) >> {
+    +game_root(settings) : Path
+    +prepare_game(settings, experiment_file) : PersonalSettings
+  }
+}
+
+package "zrt.game.appliers" as P_ga {
+  class GameKnob {
+    +name: str
+    +apply(value, draft, context) : None
+  }
+  class "applier functions" as F_ga << (M,#FFF3B0) >> {
+    +GAME_KNOBS: tuple
+    +game_registry() : ApplierRegistry
+  }
+}
+
+class "CarVehicleKm, MoneyUtility,\nNetSpending\n<size:11>zrt.game.providers</size>" as GQ {
+  +needed_outputs: list[str]
+  +elements(outputs, params) : DataFrame
+}
+
+class "Revenue, OperatingCost,\nTax, Subsidy, Incentives\n<size:11>zrt.game.providers</size>" as GM {
+  +needed_outputs: list[str]
+  +amount(outputs, run, form, params) : float
+}
+
+LocalHost <|-- GameHost
+Applier <|.. GameKnob
+F_ga .up.> GameKnob
+QuantityProvider <|.. GQ
+MoneyFlowProvider <|.. GM
+GameHost -[hidden]right- F_gh
+
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#FFF3B0> M </back> the functions of a module
+<back:#DDDDDD> X </back> a class drawn in another view
+<$sym_uses> creates, calls or reads
+<$sym_offers> implements a Protocol
+<$sym_inherits> inherits
+endlegend
+@enduml
+
+@startuml classes_game_truth
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 9 of 9): the true front of the test game and the comparison with a search
+
+package "zrt.game.truth" as P_gt {
+  class Game << (D,#C7E3F0) >> {
+    +raw: dict
+    +zone_names: list[str]
+    +area: ndarray
+    +n: ndarray
+    +origin: ndarray
+    +dest: ndarray
+    +low: ndarray
+    +car: ndarray
+    +ell: ndarray
+    +beta_c: ndarray
+    +vehicle_names: list[str]
+    +from_dict(d) : Game
+    +load(path) : Game
+  }
+  class Policy << (D,#C7E3F0) >> {
+    +gamma: float
+    +d_pt: float
+    +d_rt: float
+    +zones: tuple[str, ...]
+  }
+  class Operators << (D,#C7E3F0) >> {
+    +fleet: ndarray
+    +vtype: list[str]
+    +f1: ndarray
+    +f2: ndarray
+  }
+  class Outcomes << (D,#C7E3F0) >> {
+    +car_km: ndarray
+    +mean_util_low: ndarray
+    +flows: dict[str, ndarray]
+    +profit: ndarray
+  }
+  class Mapping << (D,#C7E3F0) >> {
+    +objective_names: list[str]
+    +objective_index: list[int]
+    +objective_sign: list[float]
+    +constraint_names: list[str]
+    +constraint_bound: list[float]
+    +from_definitions(defs) : Mapping
+    +objectives(out, ref) : ndarray
+    +constraints(out) : ndarray
+  }
+  class PolicyOutcome << (D,#C7E3F0) >> {
+    +n_br: int
+    +outcomes: ndarray
+    +feasible: bool
+    +best_profit: float
+  }
+  class Truth << (D,#C7E3F0) >> {
+    +inputs: dict
+    +policies: list[dict]
+    +profit_range: float
+    +reference: tuple[float, float]
+    +objective_names: list[str]
+    +objective_sign: list[float]
+    +seconds: float
+    +to_dict() : dict
+    +save(path) : None
+    +load(path) : Truth
+  }
+  class "truth functions: one policy" as F_gt << (M,#FFF3B0) >> {
+    +choice_expectations(V) : tuple[ndarray, ndarray]
+    +evaluate(game, policy, ops) : Outcomes
+    +reference_values(game) : tuple[float, float]
+    +knob_grid(domains, owner, points, int_step) : list[dict]
+    +policy_from_knobs(knobs, domains, game) : Policy
+    +operators_from_knobs(knob_list, domains, game) : Operators
+  }
+  class "truth functions: the true front" as F_gf << (M,#FFF3B0) >> {
+    +set_order_matrix(sets) : ndarray
+    +pareto_sets(sets, deltas) : list[int]
+    +best_responses(profit, eps) : ndarray
+    +worst_mask(F) : ndarray
+    +analyse_policy(game, mapping, ref, policy, ops, eps) : PolicyOutcome
+    +compute_truth(game_dict, domains, defs, eps, deltas, points, int_step, mapping) : Truth
+    +operator_grid_from_truth(truth) : tuple[Operators, list[dict]]
+    +main(argv) : int
+  }
+}
+
+package "zrt.game.compare" as P_gc {
+  class "compare functions" as F_gc << (M,#FFF3B0) >> {
+    +hypervolume(points, ref) : float
+    +compare(result, truth) : dict
+    +plot_fronts(report, truth, path) : bool
+    +main(argv) : int
+  }
+}
+
+F_gc .down.> F_gf
+F_gt .down.> Game
+F_gt .down.> Policy
+F_gt .down.> Operators
+F_gt .down.> Outcomes
+F_gf .down.> Mapping
+F_gf .down.> PolicyOutcome
+F_gf .down.> Truth
+
+legend bottom left
+<back:#C7E3F0> D </back> a dataclass
+<back:#FFF3B0> M </back> the functions of a module
+<$sym_uses> creates, calls or reads
 endlegend
 @enduml
