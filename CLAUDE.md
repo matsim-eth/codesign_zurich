@@ -23,10 +23,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   `phase_1/spec.tex`, *Roles*, and `phase_1/architecture.puml` give the details.
 - Current state (Lorenzo, 14 Dec 2026): the setup stage is over, and the owners work on their tasks, each on a
   task branch.
-- Details (the full decisions, the code base, the paths, the eqasim and MATSim
-  background, the data, the architecture of the code, the conventions): `phase_1/project_history.md`, section
-  *Instructions file before the polish of 21 Dec 2026 (verbatim)*. `phase_1/spec.tex` defines the vision, the
-  components and the interfaces.
+- Details, in `phase_1/project_history.md`: the code base and the paths are in the section *Instructions file
+  before the polish of 21 Dec 2026 (verbatim)*. The full decisions, the eqasim and MATSim background, the data,
+  the architecture of the code and the conventions are in the section *Old instructions file (verbatim)*; its
+  architecture notes describe the code before the merge of the upstream commit `6e20d2348` (12 Dec 2026).
+  `phase_1/spec.tex` defines the vision, the components and the interfaces.
 
 ## How the repository is organised
 
