@@ -109,9 +109,14 @@ class MetricDefinition(Model):
 
 
 class MoneyFlowDefinition(Model):
+    """One money flow. An `extensive` amount is divided by the sample size; a lump sum, such as a fixed fee per
+    day, has `extensive: false` and keeps its amount.
+    """
+
     provider: str
     form: str | None = None
     params: dict[str, KnobValue] = {}
+    extensive: bool = True
 
 
 class MoneyFlowsDefinition(Model):

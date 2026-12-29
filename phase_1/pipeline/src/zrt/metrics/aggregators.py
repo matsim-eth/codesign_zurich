@@ -6,6 +6,9 @@ from scipy.special import logsumexp
 
 from ..data import AggregatorSpec
 
+# the aggregators that divide by the total weight; sum, max and min ignore the weights
+DIVIDES_BY_WEIGHT = ("mean", "share_above", "quantile", "power_mean", "kolm_pollak")
+
 
 def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | None = None) -> float:
     """Aggregate values y_i with weights w_i >= 0 (default 1).
