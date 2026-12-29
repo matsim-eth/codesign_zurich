@@ -406,6 +406,11 @@ Rules of the core for the elements:
 - With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
   that column can exclude them.
 - `time_bins` needs `partition_key: time_bin`.
+- A part whose weights are all 0 is left out, together with its outer weight. This holds for the inner
+  aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
+  `kolm_pollak`. If every part is left out, the metric has no value.
+- The comparison `ratio` needs a positive value in the reference run. If it is 0 or negative, the metric has
+  no value.
 - If the provider or the scheme raises, or the value is not finite, the metric record lists the metric under
   `missing`, with the reason, and the other metrics are still computed.
 
@@ -445,7 +450,11 @@ prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` 
 ### 4.3 A money-flow provider (metrics)
 
 It gives the amount of one money flow (`tax`, `subsidy`, `incentives`, `revenue`, `operating_cost`) in the
-simulated run, before the division by the sample size. Revenue is the fares charged, with VAT.
+simulated run, before any division by the sample size. Revenue is the fares charged, with VAT.
+
+The field `extensive` of a money flow says if the core divides the amount by the sample size. The default is
+`true`. Set `extensive: false` for a lump sum, such as a fixed fee per day: it keeps its amount. The core divides
+the revenue by 1 + `vat_rate` in both cases.
 
 ```python
 # my_money.py

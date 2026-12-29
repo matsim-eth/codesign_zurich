@@ -1,7 +1,7 @@
 """Providers of the test game: quantities and money flows on the game's two output files (spec.tex, Test game).
 
-The metric core divides every extensive quantity and every money flow by the sample size s; the providers give the
-values of the simulated run.
+The metric core divides every extensive quantity and every extensive money flow (the default; all flows of the game
+are extensive) by the sample size s; the providers give the values of the simulated run.
 """
 from __future__ import annotations
 

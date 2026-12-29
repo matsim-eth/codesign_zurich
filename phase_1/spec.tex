@@ -372,7 +372,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
   warning. An element difference needs element identifiers that are unique in each run. A metric whose
   provider or scheme raises, or whose value is not finite, is listed as missing with the reason, and the record
   keeps the other metrics. The money flows are finite numbers: a provider that raises or gives an amount that is
-  not finite leaves the record without money flows, with the reason.
+  not finite leaves the record without money flows, with the reason. A money flow has the key
+  \texttt{extensive} (default true), and only an extensive flow is divided by $s$. A part whose total weight is
+  zero is left out of the outer aggregation, if its inner aggregator divides by the total weight (every one but
+  sum, max and min). A metric with every part left out is missing. The ratio to the
+  reference needs $m(r_0) > 0$; otherwise the metric is missing, with the reason.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -711,8 +715,9 @@ One per experiment.
 \typerow{form}{for the fare and the incentives, the form whose values the knob holds (Lorenzo, 10 Dec 2026)}{a form that the code implements; one form for all runs of the experiment}
 \tabend
 
-Keys (Lorenzo, 21 Dec 2026): \texttt{knob}, \texttt{type}, \texttt{dimension}, \texttt{lower}, \texttt{upper},
-\texttt{choices}, \texttt{unit}, \texttt{fixed\_value} and \texttt{form}. The package fixes the owner and the type
+Keys (Lorenzo, 21 Dec 2026): \texttt{experiment} and \texttt{knobs}. Each entry of \texttt{knobs}:
+\texttt{knob}, \texttt{type}, \texttt{dimension}, \texttt{lower}, \texttt{upper}, \texttt{choices},
+\texttt{unit}, \texttt{fixed\_value} and \texttt{form}. The package fixes the owner and the type
 of a knob. A free placement knob is not searched. The form is checked against the form of the domains, and the
 applier of the knob implements it.
 
@@ -772,12 +777,19 @@ One per experiment.
 \typerow{needed outputs}{not a key of the file: the quantity provider of each metric lists the outputs that the metric reads (\texttt{needed\_outputs})}{the pre-flight check of the flow requires that they are included in the outputs to keep of the run settings}
 \tabend
 
-Keys (Lorenzo, 21 Dec 2026): \texttt{metrics} (\texttt{name}, \texttt{provider}, \texttt{quantity\_params},
-\texttt{filter} with \texttt{values} and \texttt{time\_window}, \texttt{time\_bins} with \texttt{width\_s} and
-\texttt{step\_s}, \texttt{partition\_key}, \texttt{inner\_aggregator}, \texttt{outer\_aggregator} with
-\texttt{name} and \texttt{params}, \texttt{weights}, \texttt{outer\_weights}, \texttt{comparison},
-\texttt{sense}, \texttt{role}, \texttt{bound}, \texttt{extensive}, \texttt{unit}), \texttt{money\_flows} and
-\texttt{version}. \texttt{time\_bins} is allowed only with \texttt{partition\_key:\ time\_bin}.
+Keys (Lorenzo, 21 Dec 2026): \texttt{experiment}, \texttt{version}, \texttt{metrics} and \texttt{money\_flows}.
+\begin{itemize}
+  \item Each entry of \texttt{metrics}: \texttt{name}, \texttt{provider}, \texttt{quantity\_params},
+  \texttt{filter} (with \texttt{values} and \texttt{time\_window}, the latter with \texttt{start\_s} and
+  \texttt{end\_s}), \texttt{time\_bins} (with \texttt{width\_s} and \texttt{step\_s}), \texttt{partition\_key},
+  \texttt{inner\_aggregator} and \texttt{outer\_aggregator} (each with \texttt{name} and \texttt{params}),
+  \texttt{weights}, \texttt{outer\_weights}, \texttt{comparison}, \texttt{sense}, \texttt{role},
+  \texttt{bound}, \texttt{extensive} and \texttt{unit}.
+  \item \texttt{money\_flows}: \texttt{vat\_rate}, and \texttt{tax}, \texttt{subsidy}, \texttt{incentives},
+  \texttt{revenue} and \texttt{operating\_cost}, each with \texttt{provider}, \texttt{form}, \texttt{params}
+  and \texttt{extensive} (default true).
+\end{itemize}
+\texttt{time\_bins} is allowed only with \texttt{partition\_key:\ time\_bin}.
 
 \subsection{Metric record}
 
@@ -805,7 +817,7 @@ One per run of an experiment: what the search driver receives.
 \typerow{run identifier}{from the run file}{---}
 \typerow{profile}{the strategies of the municipality and of the operator, and the seed of a repeated run}{---}
 \typerow{status}{completed, failed or cancelled}{failed also when an objective or a constraint is missing or not finite, and when the metric definitions have money flows and the run has none}
-\typerow{values}{$F_m$ of each objective, $F_m - \bar F_m$ of each constraint, and $\Pi$}{present when the status is completed}
+\typerow{values}{$F_m$ of each objective, $F_m - \bar F_m$ of each constraint, and $\Pi$}{present when the status is completed; $\Pi$ only when the metric definitions have money flows}
 \tabend
 
 \subsection{Search result}
@@ -814,7 +826,7 @@ One per experiment.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{experiment}{the experiment of the search}{---}
-\typerow{evaluations}{every profile evaluated, with its run identifier, status, objective values, constraint values ($F_m$ minus the bound; at most 0 means that it holds) and profit; the run file and the metric record are in the results folder under the run identifier}{---}
+\typerow{evaluations}{every profile evaluated, with its run identifier, status, objective values, constraint values ($F_m$ minus the bound; at most 0 means that it holds) and profit; the run file is in the run folder on the host; the run record and the metric record are in the results folder, in \path{runs/<run_id>/}}{---}
 \typerow{epsilon}{the value of $\varepsilon$ used}{chosen when the experiment is designed}
 \typerow{delta}{the tolerances $\delta$ used}{chosen when the experiment is designed; each $\delta_i > 0$}
 \typerow{best responses}{for each policy, the estimated $\mathrm{BR}_\varepsilon$ points with the probability that each is an $\varepsilon$-best response, the $W_\varepsilon$ points, and the standard deviation of the worst outcomes}{---}
@@ -1420,7 +1432,7 @@ chooses the implementation and records it here.
 \begin{itemize}
   \item \textbf{Serves}: the flows $T$, $S$, $I$, $R$, $C$ and the derived $\Pi$ and $B$ (\texttt{scoping.tex},
   \emph{Money flows}); part of the component \emph{Metric extraction}.
-  \item \textbf{Today}: the core \texttt{zrt.metrics} divides the amounts of the providers by $s$, divides $R$ by
+  \item \textbf{Today}: the core \texttt{zrt.metrics} divides the amounts of the extensive flows by $s$, divides $R$ by
   $1 + v$, and derives $\Pi$ and $B$. No money-flow provider exists yet.
   \item \textbf{Reads}: the VAT rate $v$, and the provider of each flow with its form and values, from the metric
   definitions; the fares charged and the incentives paid for each trip; the robotaxi vehicle movements, the rides
@@ -1470,6 +1482,7 @@ chooses the implementation and records it here.
 \quadrow{29 Dec 2026}{The fixes of the review of the package (Jira task \emph{Fixes from Ilia's review of pull request \#1}). Run executor: a failed copy of the outputs fails the job, and the patterns stay inside the output folder. Run file: a variant file named inside a parameter set stops the build. Packaging: \texttt{scipy} and \texttt{pydantic>=2.5} declared. Metric extraction: finite money flows; unique element identifiers in an element difference; the sum of no values is 0; a failing metric is listed as missing; rows without a partition key form one more part; \texttt{time\_bins} only with \texttt{partition\_key:\ time\_bin}. Flow (section \emph{Experiment register}): the outputs cache is tied to its job; the patterns match like a bash glob; fixed knobs need an applier and reach every run; a run without money flows, or with a value that is not finite, fails; the reference job is followed across a stop; the evaluations keep the seed of their profile. Search driver: qLogNEI with one objective; finite evaluations only; tests of the pessimistic rule; 456 tests}{\path{phase_1/pipeline/}}{\texttt{6163d98ed} to \texttt{17a507335}}
 \quadrow{29 Dec 2026}{Runner options and reference runs (Jira task \emph{Reference run: same scenario, runner options from appliers}; section \emph{Run builder}): an applier may pass \texttt{-{}-drt-vehicles}, \texttt{-{}-mode-parameter:<p>} and \texttt{-{}-cost-parameter:<p>}, written to \path{runner_options.yaml}; the pre-flight check stops an experiment whose two scenarios differ; a reference run takes no knob of the municipality, and the builder calls no applier of the robotaxi settings for it; the example experiment uses the supplied config for both scenarios; 483 tests}{\path{phase_1/pipeline/}}{\texttt{d0888710f}}
 \quadrow{29 Dec 2026}{The report command (Jira task \emph{Report command after the experiments}; section \emph{Report builder}): \texttt{zrt report} builds the report once every experiment of the report file is done; \texttt{zrt experiment} marks its experiment done, then calls the same function, and leaves the report for later when another experiment is not done; the pre-flight check reads the report file; 504 tests}{\path{phase_1/pipeline/}}{\texttt{5222904e7}}
+\quadrow{29 Dec 2026}{The fixes of the review of the polish (Jira task \emph{Fixes from Ilia's review of pull request \#3}; section \emph{Metric extraction}): a money flow has the key \texttt{extensive}, and only an extensive flow is divided by $s$; a part of zero total weight is left out of the outer aggregation; the ratio to the reference needs $m(r_0) > 0$. \texttt{scoping.tex} states the seven rules of the review; 521 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}}{\texttt{190c75544}}
 \tabend
 
 \section{Experiments}

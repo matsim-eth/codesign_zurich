@@ -105,7 +105,7 @@ class MetricExtractor:
                 amount = float(self._provider(fd.provider).amount(outputs, run, fd.form, dict(fd.params)))
                 if name == "revenue":
                     amount /= 1 + mf.vat_rate
-                amounts[name] = amount / s
+                amounts[name] = amount / s if fd.extensive else amount
             except Exception as exc:
                 failed.append(f"{name}: {_describe(exc)}")
                 continue
