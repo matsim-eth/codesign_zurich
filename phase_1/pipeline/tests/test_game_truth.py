@@ -7,15 +7,19 @@ from __future__ import annotations
 import copy
 import math
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
-from zrt.data import (Evaluation, KnobDomain, KnobDomains, MetricDefinition, MetricDefinitions, PolicyEstimate,
-                      Profile, SearchResult, Strategy)
+from zrt.data import (Evaluation, Experiment, KnobDomain, KnobDomains, MetricDefinition, MetricDefinitions,
+                      PolicyEstimate, Profile, SearchResult, Strategy, dump_yaml, load_yaml)
 from zrt.data.metric_definitions import AggregatorSpec
 from zrt.game import compare as cmp
 from zrt.game import truth as tr
+
+EXPERIMENT = Path(__file__).resolve().parents[1] / "examples" / "game" / "experiment.yaml"
 
 GAME = {
     "zones": {"centre": 8.0, "inner": 30.0, "outer": 60.0},
@@ -135,6 +139,32 @@ def test_wait_grows_when_the_fleet_shrinks():
     assert dv == pytest.approx(2.0 * 0.1 * (math.sqrt(38 / 10) - math.sqrt(38 / 40)))
 
 
+def test_the_truth_counts_the_persons_that_a_run_at_sample_size_s_keeps():
+    d = two_mode_game()
+    d["classes"][0]["persons"] = 25
+    # at s = 0.1 the run keeps ceil(2.5) = 3 persons, which stand for 30 after the division by s
+    g = tr.Game.from_dict(d, 0.1)
+    assert g.n.tolist() == pytest.approx([30.0])
+    assert tr.reference_values(g)[0] == pytest.approx(30 * 2 * 0.5)
+    assert tr.Game.from_dict(d).n.tolist() == [25.0]
+    for bad in (0.0, 1.5):
+        with pytest.raises(ValueError, match="sample size"):
+            tr.Game.from_dict(d, bad)
+
+
+def test_truth_command_records_the_sample_size(tmp_path):
+    for name, obj in (("game", GAME), ("domains", domains().model_dump(mode="json", exclude_none=True)),
+                      ("defs", defs(sense2="minimise").model_dump(mode="json", exclude_none=True))):
+        (tmp_path / f"{name}.yaml").write_text(yaml.safe_dump(obj), encoding="utf-8")
+    argv = [str(tmp_path / f"{n}.yaml") for n in ("game", "domains", "defs")]
+    argv += ["--eps", "0.5", "--delta", "1,0.1", "--points", "2", "--int-step", "100",
+             "--sample-size", "0.1", "--out", str(tmp_path / "truth.yaml")]
+    assert tr.main(argv) == 0
+    t = tr.Truth.load(tmp_path / "truth.yaml")
+    assert t.inputs["sample_size"] == 0.1
+    assert t.reference[0] == pytest.approx(tr.reference_values(tr.Game.from_dict(GAME, 0.1))[0])
+
+
 # ----- BR, W, O, Q on a tiny grid -----
 
 def test_best_responses_and_worst_mask():
@@ -186,7 +216,7 @@ def test_constraint_cuts_q():
     d = KnobDomains(experiment="t", knobs=[
         KnobDomain(knob="incentives", type="real", dimension=2, lower=0.0, upper=2.0, form="flat_per_trip"),
         KnobDomain(knob="fleet_size", type="integer", lower=0, upper=40),
-        KnobDomain(knob="vehicle_type", type="categorical", choices=["small"]),
+        KnobDomain(knob="vehicle_type", type="categorical", choices=["small"], fixed_value="small"),
         KnobDomain(knob="fare", type="real", dimension=2, lower=[0.0, 0.0], upper=[3.0, 1.0]),
     ])
     t = tr.compute_truth(GAME, d, defs(bound=0.0), eps=0.0, deltas=[0.1, 0.1], points=3, int_step=20)
@@ -266,23 +296,25 @@ def test_hypervolume_of_known_sets():
 # ----- the comparison -----
 
 def _result_from_truth(t: tr.Truth, eps: float, bad_responses: bool = False, which: str = "in_P") -> SearchResult:
+    """An exact estimate of the rows of the truth for which `which` holds; all of them form the front."""
     d = KnobDomains.model_validate(t.inputs["domains"])
     g = tr.Game.from_dict(t.inputs["game"])
     ops, o_knobs = tr.operator_grid_from_truth(t)
     policies, evals = [], []
     for row in t.policies:
-        if not row[which]:
+        if not (not row["feasible"] if which == "infeasible" else row[which]):
             continue
         out = tr.evaluate(g, tr.policy_from_knobs(row["knobs"], d, g), ops)
         idx = int(np.argmin(out.profit)) if bad_responses else int(np.argmax(out.profit))
         resp = Strategy(knobs=o_knobs[idx], forms={"fare": "base_plus_distance"})
         pol = Strategy(knobs=row["knobs"], forms={"incentives": "flat_per_trip"})
         policies.append(PolicyEstimate(policy=pol, best_responses=[resp], worst_responses=[resp],
-                                       worst_outcomes=row["outcomes"], feasible=True))
+                                       worst_outcomes=row["outcomes"], feasible=row["feasible"]))
         evals.append(Evaluation(run_id=f"r{len(evals)}", profile=Profile(municipality=pol, operator=resp),
                                 status="completed", objectives=row["outcomes"][0], constraints=[0.0], profit=0.0))
-    return SearchResult(experiment="t", epsilon=eps, objective_names=t.objective_names, constraint_names=["spending"],
-                        evaluations=evals, policies=policies, front=list(range(len(policies))))
+    return SearchResult(experiment="t", epsilon=eps, delta=t.inputs["deltas"], objective_names=t.objective_names,
+                        constraint_names=["spending"], evaluations=evals, policies=policies,
+                        front=list(range(len(policies))))
 
 
 @pytest.fixture(scope="module")
@@ -307,38 +339,90 @@ def test_truth_file_round_trip(small_truth, tmp_path):
 
 def test_compare_exact_estimate_passes(small_truth, tmp_path):
     pytest.importorskip("botorch")
-    res = _result_from_truth(small_truth, 0.5)
-    rep = cmp.compare(res, small_truth)
+    res = _result_from_truth(small_truth, 0.5, which="in_P_delta")
+    rep = cmp.compare(res, small_truth, 1.0)
     assert rep["best_response_share"] == 1.0 and rep["front_in_true_Q"]
     assert rep["hypervolume_ratio"] == pytest.approx(1.0)
     assert rep["hypervolume_pass"] and rep["best_response_pass"]
-    # command line: report and figure
-    from zrt.data import dump_yaml
+    # command line: report and figure; the sample size comes from the experiment file beside the search result
     dump_yaml(res, tmp_path / "result.yaml")
     small_truth.save(tmp_path / "truth.yaml")
-    assert cmp.main([str(tmp_path / "result.yaml"), str(tmp_path / "truth.yaml"), str(tmp_path / "out")]) == 0
+    args = [str(tmp_path / "result.yaml"), str(tmp_path / "truth.yaml"), str(tmp_path / "out")]
+    with pytest.raises(ValueError, match="sample size of the search is unknown"):
+        cmp.main(args)
+    experiment = load_yaml(EXPERIMENT, Experiment)
+    (tmp_path / "inputs").mkdir()
+    dump_yaml(experiment, tmp_path / "inputs" / "experiment.yaml")
+    assert cmp.main(args) == 0
     assert (tmp_path / "out" / "report.yaml").exists()
+    experiment.run_settings.sample_size = 0.1
+    dump_yaml(experiment, tmp_path / "other.yaml")
+    with pytest.raises(ValueError, match="sample size"):
+        cmp.main(args + ["--experiment", str(tmp_path / "other.yaml")])
 
 
-def test_compare_flags_bad_responses_and_infeasible_policies(small_truth):
+def test_compare_flags_bad_responses(small_truth):
     pytest.importorskip("botorch")
-    bad = cmp.compare(_result_from_truth(small_truth, 0.5, bad_responses=True), small_truth)
+    bad = cmp.compare(_result_from_truth(small_truth, 0.5, bad_responses=True), small_truth, 1.0)
     assert bad["best_response_share"] < 0.9 and not bad["best_response_pass"]
-    infeasible = [r for r in small_truth.policies if not r["feasible"]]
-    if infeasible:                                       # a policy of the grid that is not in Q_eps
-        res = _result_from_truth(small_truth, 0.5, which="feasible")
-        res.front = list(range(len(res.policies)))
-        assert cmp.compare(res, small_truth)["front_in_true_Q"]
     # an estimated front of one policy has a hypervolume at most that of the true front
     res = _result_from_truth(small_truth, 0.5)
     res.front = res.front[:1]
-    assert cmp.compare(res, small_truth)["hypervolume_ratio"] <= 1.0 + 1e-9
+    assert cmp.compare(res, small_truth, 1.0)["hypervolume_ratio"] <= 1.0 + 1e-9
+
+
+def test_compare_flags_an_infeasible_policy_in_the_front(small_truth):
+    pytest.importorskip("botorch")
+    res = _result_from_truth(small_truth, 0.5)
+    assert cmp.compare(res, small_truth, 1.0)["front_in_true_Q"]
+    bad = _result_from_truth(small_truth, 0.5, which="infeasible")
+    assert bad.policies, "the grid needs a policy outside Q_eps"
+    res.front = res.front + [len(res.policies)]
+    res.policies = res.policies + bad.policies[:1]
+    assert not cmp.compare(res, small_truth, 1.0)["front_in_true_Q"]
+
+
+def test_an_infeasible_front_policy_adds_no_hypervolume(small_truth):
+    pytest.importorskip("botorch")
+    bad = _result_from_truth(small_truth, 0.5, which="infeasible")
+    rep = cmp.compare(bad, small_truth, 1.0)
+    # the case is sharp only if the infeasible outcomes would add hypervolume
+    assert cmp.hypervolume(np.concatenate(rep["_sets"]["est"]), rep["hypervolume_reference_point"]) > 0
+    assert rep["hypervolume_estimated_front"] == 0.0 and rep["hypervolume_ratio"] == 0.0
+
+
+def test_the_hypervolume_share_is_over_the_tolerance_front(small_truth):
+    pytest.importorskip("botorch")
+    # P_eps cut to one of its policies, so that its hypervolume is smaller than that of P_{eps,delta}
+    t = copy.deepcopy(small_truth)
+    keep = next(r for r in t.policies if r["in_P"])
+    for row in t.policies:
+        row["in_P"] = row is keep
+    rep = cmp.compare(_result_from_truth(t, 0.5, which="in_P_delta"), t, 1.0)
+    assert rep["hypervolume_true_P"] < rep["hypervolume_true_P_delta"]
+    assert rep["hypervolume_ratio"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("change, name", [
+    ({"epsilon": 0.6}, "epsilon"), ({"delta": [1.0, 0.2]}, "delta"), ({"delta": None}, "delta"), ({}, "sample size"),
+])
+def test_compare_refuses_another_epsilon_delta_or_sample_size(small_truth, change, name):
+    res = _result_from_truth(small_truth, 0.5).model_copy(update=change)
+    with pytest.raises(ValueError, match=f"the {name} of the search result"):
+        cmp.compare(res, small_truth, 1.0 if change else 0.1)
+
+
+def test_compare_refuses_a_truth_without_sample_size(small_truth):
+    t = copy.deepcopy(small_truth)
+    del t.inputs["sample_size"]
+    with pytest.raises(ValueError, match="records no sample size"):
+        cmp.compare(_result_from_truth(small_truth, 0.5), t, 1.0)
 
 
 def test_figure_is_written(small_truth, tmp_path):
     pytest.importorskip("matplotlib")
     pytest.importorskip("botorch")
-    rep = cmp.compare(_result_from_truth(small_truth, 0.5), small_truth)
+    rep = cmp.compare(_result_from_truth(small_truth, 0.5), small_truth, 1.0)
     assert cmp.plot_fronts(rep, small_truth, tmp_path / "f.png")
     assert (tmp_path / "f.png").stat().st_size > 0
 

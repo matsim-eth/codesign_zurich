@@ -43,3 +43,4 @@ class SearchResult(Model):
     policies: list[PolicyEstimate]
     front: list[int]
     method: dict[str, KnobValue] = {}
+    versions: dict[str, str] = {}   # of python, torch and botorch: a seeded search repeats only with the same ones

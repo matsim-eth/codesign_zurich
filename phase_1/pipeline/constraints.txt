@@ -1,0 +1,8 @@
+# The versions we test with; install with `pip install -c constraints.txt ...` (README, Set up).
+botorch==0.16.1
+gpytorch==1.15.2
+numpy==2.2.6
+pandas==2.3.3
+pydantic==2.14.4
+scipy==1.15.3
+torch==2.14.1

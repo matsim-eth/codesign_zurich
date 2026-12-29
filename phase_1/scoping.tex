@@ -143,7 +143,8 @@ People & Added demand: tourists, users of on-demand services & categorical: adde
 
 \subsection*{Money flows}
 
-All flows are amounts per simulated day, measured in run $r$ and divided by the sample size $s$:
+All flows are amounts per simulated day, measured in run $r$. A flow that is a sum over the persons or the
+vehicles of the sample is divided by the sample size $s$. A lump sum, such as a fixed fee per day, is not divided.
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
@@ -175,11 +176,14 @@ come from the money flows. An input file gives its parameters, so a definition c
 \subsection*{Scheme}
 
 Let $r$ be a run and $r_0$ the reference run of its experiment: the scenario of $r$, with no robotaxi and no
-knob of the municipality or of the operator (Lorenzo, 21 Dec 2026). Let $E$ be the elements of a quantity
+knob of the municipality or of the operator (Lorenzo, 21 Dec 2026). In $r_0$, $d = 0$, also for PT trips. The
+tax, the subsidy and the service area concern the robotaxi only, so $r_0$ has none of them. The money flows of
+$r_0$ are zero. Let $E$ be the elements of a quantity
 (link-bins: a link, that is, a road segment of the network, in a time bin; vehicle passages; persons; PT
 link-bins), each with a value $y_e(r)$ and attributes. Let $E' = \{e \in E : \varphi(e)\}$ be the elements that
 the filter $\varphi$ keeps. Let $\{E'_j\}_{j \in J}$ be the parts of $E'$ that the key $\kappa$ sets. The parts
-are disjoint, except for sliding windows: an element enters every window that contains its time. Then:
+are disjoint, except for sliding windows: an element enters every window that contains its time. A sum over
+overlapping windows ($\delta < \Delta$) counts an element once in every window that holds its time. Then:
 \begin{gather*}
 m(r) = A_{\mathrm{out}}\Big(\big(A_{\mathrm{in}}\big((y_e(r), w^{\mathrm{in}}_e)_{e \in E'_j}\big),\ w^{\mathrm{out}}_j\big)_{j \in J}\Big), \\[1ex]
 F_m = \sigma \cdot \begin{cases}
@@ -189,7 +193,8 @@ m(r)/m(r_0) & c = \text{ratio},\\
 m(r) \text{ with } y_e(r) - y_e(r_0) \text{ in place of } y_e(r) & c = \text{element difference},
 \end{cases}
 \end{gather*}
-with $\sigma = 1$ for a quantity to minimise and $\sigma = -1$ for a quantity to maximise.
+with $\sigma = 1$ for a quantity to minimise and $\sigma = -1$ for a quantity to maximise. The ratio needs
+$m(r_0) > 0$; otherwise the metric is missing.
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
@@ -237,15 +242,20 @@ Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\a
   \item $M_1 = \lim_{\alpha \to 0} K_\alpha$ = mean. $M_\rho \to \min$ as $\rho \to -\infty$, $M_\rho \to \max$ as
   $\rho \to +\infty$. $K_\alpha \to \min$ as $\alpha \to +\infty$, $K_\alpha \to \max$ as $\alpha \to -\infty$.
   The limits hold when every $w_i > 0$; otherwise min and max run over the $i$ with $w_i > 0$.
+  \item Every aggregator but sum, max and min divides by the total weight $\sum_i w_i$. A part with total weight
+  $0$ has no value of these aggregators (for example no mean): it is left out of $A_{\mathrm{out}}$. If every part
+  is left out, the metric is missing.
   \item $K_\alpha(y + \lambda\mathbf{1}) = K_\alpha(y) + \lambda$ for $\lambda \in \mathbb{R}$; mean, quantile, min
   and max have the same property. The utility of a person is defined up to an additive constant of that person:
   compare utilities by the element difference, or by the difference of means or sums. Use $M_\rho$ only for
   positive quantities.
   \item Inequality aversion (more weight on the worse elements): $\rho < 1$ or $\alpha > 0$ for a quantity to
   maximise; $\rho > 1$ or $\alpha < 0$ for a quantity to minimise.
-  \item Element values that add up over the vehicles, trips or rides of the sample (counts, vehicle-hours,
-  masses, passenger-km, fares in CHF) are divided by the sample size $s$ once, as in the tables below. Values of
-  one person, money included, are not divided; a metric that sums them over persons is divided by $s$.
+  \item A quantity is extensive when its element values add up over the vehicles, trips or rides of the sample
+  (counts, vehicle-hours, masses, passenger-km, fares in CHF). The element values of an extensive quantity are
+  divided by the sample size $s$, once, before the aggregation, as in the tables below. The finished metric is not
+  divided. Values of one person, money included, are not divided; a metric that sums them over persons is
+  extensive.
   \item The element difference matches elements by identifier (person, link) in $r$ and $r_0$, and keeps only
   the elements present in both runs. A quantity of counts lists every element, also those with value $0$.
 \end{itemize}
@@ -284,7 +294,7 @@ Examples, with $\kappa$ = time bin:
 \rowcolor{headgrey} Definition & $y$ & $A_{\mathrm{in}}$ & $A_{\mathrm{out}}$ & $\Delta$, $\delta$ \\
 \midrule
 \endhead
-daily total delay & delay & sum & sum & any \\
+daily total delay & delay & sum & sum & $\delta = \Delta$ \\
 worst hour of the day & delay & sum & max & 1 h, 1 h \\
 worst one-hour window & delay & sum & max & 1 h, 15 min \\
 daily mean travel-time index & travel-time index & mean, inner weights volume & mean & 1 h, 1 h \\
@@ -315,7 +325,8 @@ factor & $\eta_\pi(\mathrm{type}(i))\,\mathrm{len}(l)$, with factors $\eta_\pi$ 
 \begin{itemize}
   \item Filters: area, vehicle categories (car, truck, bus, robotaxi). Parameters of the quantity: the pollutant
   $\pi$ and the model.
-  \item Example, the daily mass: $\kappa$ = time bin, $A_{\mathrm{in}}$ = sum, $A_{\mathrm{out}}$ = sum.
+  \item Example, the daily mass: $\kappa$ = time bin with $\delta = \Delta$, $A_{\mathrm{in}}$ = sum,
+  $A_{\mathrm{out}}$ = sum.
 \end{itemize}
 
 \needspace{12\baselineskip}
@@ -340,7 +351,9 @@ waiting time & the sum of the waiting times in PT legs and robotaxi rides & h & 
 \endgroup
 
 \begin{itemize}
-  \item Money: $y(p)/|\beta_c(p)|$ in CHF, with $\beta_c(p)$ the person's cost coefficient in the mode-choice model.
+  \item Money: a difference $\Delta u(p)$ of the utility of one person $p$ is $\Delta u(p)/|\beta_c(p)|$ in CHF,
+  with $\beta_c(p)$ the person's cost coefficient in the mode-choice model. A level of utility has no value in
+  money.
   \item Partition key $\kappa$: groups by one attribute or by a product of attributes: income (quantiles), age
   (bands), sex, employment, home district, PT quality class of the home, PT subscriptions; or none. The
   population has no attribute for ethnicity or for how urgent a person's trips are.
@@ -370,8 +383,8 @@ revenue & the fares of the PT trips, divided by $s$ & CHF \\
 
 \begin{itemize}
   \item Filters: area (links or stops in the polygon), lines or PT modes, time window.
-  \item Example: $\kappa$ = time bin, $A_{\mathrm{in}}$ = sum, $A_{\mathrm{out}}$ = sum, $c$ = difference,
-  $\sigma$ = maximise. The rebound effect is $m(r) - m(r_0)$.
+  \item Example: $\kappa$ = time bin with $\delta = \Delta$, $A_{\mathrm{in}}$ = sum, $A_{\mathrm{out}}$ = sum,
+  $c$ = difference, $\sigma$ = maximise. The rebound effect is $m(r) - m(r_0)$.
 \end{itemize}
 
 \subsection*{Money flows as metrics}

@@ -90,13 +90,31 @@ class KnobDomain(Model):
             for i in range(self.dimension):
                 if self._bound(self.lower, i) > self._bound(self.upper, i):
                     raise ValueError(f"knob '{name}' needs lower <= upper")
+                if self.type == "integer" and not all(float(self._bound(b, i)).is_integer()
+                                                      for b in (self.lower, self.upper)):
+                    raise ValueError(f"knob '{name}' is an integer knob: lower and upper must be integers")
         if self.type in ("categorical", "zones") and not self.choices:
             raise ValueError(f"knob '{name}' needs choices")
         if self.fixed_value is not None and not self.contains(self.fixed_value):
             raise ValueError(f"knob '{name}': fixed_value {self.fixed_value!r} is outside the domain")
         if self.form is not None and not info.has_form:
             raise ValueError(f"knob '{name}' has no form")
+        if self.fixed_value is None:
+            self._check_free()
         return self
+
+    def _check_free(self) -> None:
+        """A free knob has at least two values, and so has each component of a free integer knob (BoTorch needs
+        two values on each discrete coordinate).
+        """
+        one: list[bool] = []
+        if self.type in ("real", "integer"):
+            one = [self._bound(self.lower, i) == self._bound(self.upper, i) for i in range(self.dimension)]
+        if (one and all(one)) or (self.type == "categorical" and len(set(self.choices or [])) < 2):
+            raise ValueError(f"knob '{self.knob}': a knob with one value is a fixed knob: give it fixed_value")
+        if self.type == "integer" and any(one):
+            raise ValueError(f"knob '{self.knob}': component {one.index(True)} has one value; each component of a "
+                             f"free integer knob needs two values (or give the whole knob a fixed_value)")
 
 
 class KnobDomains(Model):

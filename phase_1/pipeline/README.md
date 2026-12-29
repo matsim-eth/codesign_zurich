@@ -33,7 +33,7 @@ Every step below has three parts: the command, the place where you run it, and a
 ```bash
 python -m venv .venv
 source .venv/Scripts/activate
-pip install -e ".[search,dev]"
+pip install -c constraints.txt -e ".[search,dev]"
 ```
 
 On macOS or Linux, use `source .venv/bin/activate` as the second line. Git ignores the folder `.venv`.
@@ -42,6 +42,11 @@ Check: `zrt --help` prints the list of commands.
 
 The search needs PyTorch and BoTorch (the extra `search`). Without them, everything else works. Only the search
 experiments need them.
+
+**Versions.** The file `constraints.txt` lists the versions of the main libraries that we test with. The option
+`-c constraints.txt` makes pip install these versions. `pyproject.toml` pins no version. A seeded search gives the
+same result only with the same versions. The search result records the versions of Python, torch and BoTorch in its
+field `versions`. Check: `python -m pip freeze` shows the versions of `constraints.txt` (torch may end in `+cpu`).
 
 ### 1.2 Your personal settings
 
@@ -58,8 +63,8 @@ cp phase_1/settings.template.yaml phase_1/settings.local.yaml
   - `runs_root` and `scenario_dir`: folders **on Euler**, written as Euler sees them.
   - `results_store_dir`: your clone of the private results store, **on the computer that runs the experiment**.
     The results of an experiment go to `<results_store_dir>/experiments/<experiment_id>/`.
-  - `local_cache_dir` (optional): where the raw outputs of the runs are copied on this computer. The default is
-    `~/.cache/zrt`. The folder must not be inside a git repository: the raw outputs come from the confidential
+  - `local_cache_dir` (optional): where the needed raw outputs of the runs are copied on this computer. The default
+    is `~/.cache/zrt`. The folder must not be inside a git repository: the raw outputs come from the confidential
     model and must never be committed. With `--host euler`, `zrt experiment` refuses a folder inside a repository.
   - `jar_path` (optional): the jar of the model, as a path on Euler. The clone of the repository on Euler may have
     another name than `codesign_zurich`. Then set `jar_path` to match.
@@ -108,8 +113,8 @@ module load stack/2024-06 gcc/12.2.0
 module load python/3.11.6
 python -m venv $HOME/zrt-venv
 source $HOME/zrt-venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -e "$HOME/zrt_code/phase_1/pipeline[search,dev]"
+pip install torch -c $HOME/zrt_code/phase_1/pipeline/constraints.txt --index-url https://download.pytorch.org/whl/cpu
+pip install -c $HOME/zrt_code/phase_1/pipeline/constraints.txt -e "$HOME/zrt_code/phase_1/pipeline[search,dev]"
 ```
 
 Check: `zrt --help` prints the list of commands. The environment takes about 1.5 GB and 35,000 files of your home
@@ -155,21 +160,29 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 | `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
+| `zrt report REPORT_FILE` | builds the report of experiments that are done; `--report-builder PACKAGE.MODULE:NAME` (needed); `--experiments-root FOLDER` (default: `<results_store_dir>/experiments`) | `zrt report report.yaml --report-builder my_report:MyReport` |
 
 - `zrt submit` needs a folder that `zrt build` made. Run `zrt build examples/run_file_robotaxi.yaml` first. The
   folder must be `<runs_root>/<experiment>/<run id>`. Use your own `runs_root` in the example; `$HOME/zrt_runs` is
   only an example. A folder at another place is refused.
 - Checks. `zrt validate` prints `OK: <file> is a valid <kind> file`. `zrt build` prints `built <folder>`. `zrt run`
-  and `zrt submit --wait` print `run <id>: completed`.
+  and `zrt submit --wait` print `run <id>: completed`. `zrt report` prints `report built: <path>`.
 - `zrt build`, `zrt run` and `zrt experiment` also take `--applier PACKAGE.MODULE:NAME`, once for each knob applier
   (section 4). `zrt experiment` also takes `--report-builder PACKAGE.MODULE:NAME`, `--report-file FILE` and
   `--results-dir FOLDER` (default: `<results_store_dir>/experiments/<experiment_id>`). Without a results folder, it
   stops with a message. When you run the same experiment again with an input file that changed, it stops with
   the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
   evaluations already stored are kept, and they were computed with the old inputs. The inputs are checked once, at
-  the start of the command.
+  the start of the command. With `--host game`, the game file `game.yaml` is an input too.
 - `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
   build them without `--domains`.
+- Rules of the knob domains. A knob without `fixed_value` is free.
+  - The bounds of an integer knob are integers.
+  - A free knob has at least two values. A knob with equal bounds, or a categorical knob with one choice, is a fixed
+    knob: give it `fixed_value`.
+  - Each component of a free integer knob has two values or more.
+  - Check: `zrt validate domains examples/knob_domains.yaml` prints `OK`. A file that breaks a rule gives an error
+    that names the knob.
 
 ### 3.1 What `zrt experiment` does
 
@@ -178,19 +191,28 @@ name to see progress messages. A command that fails prints `error: ...` and exit
      municipality or of the operator, fixed knobs included (a pilot profile that leaves out a fixed knob receives
      its fixed value). Or the run setting `robotaxi_predictions` or `predicted_wait_limit_s` is set and no applier
      of that name is given. The message names the knob or the setting;
+   - `scenario` and `reference_scenario` of the experiment differ: a reference run has the scenario of the runs
+     of its experiment. The message names the fields that differ;
    - an output that a metric provider needs is not matched by `outputs_to_keep` (bash globs relative to the output
      folder, as the job uses them: `*` does not cross `/`, so `*.csv` does not match `ITERS/it.1/x.csv`);
    - a search has no objective metric, or no `money_flows` in the metric definitions (the profit would be
      undefined);
    - with `--host euler`, the cache folder is inside a git repository;
    - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
-2. **The reference run**, once. Its record is reused later only if its status is `completed` and its outputs exist.
+2. **The reference run**, once. It has no robotaxi and no knob of the municipality or of the operator. Its record
+   is reused later only if its status is `completed` and its outputs exist.
    Its job is recorded in `reference_job.yaml` when it is submitted: after a stop, the next call waits for that
    job instead of submitting a second one.
 3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
 4. After each batch, it writes `evaluations.yaml` and the records of the runs. A constraint is stored as
    `value - bound`: a value of 0 or less means that the constraint holds.
 5. At the start, it writes `experiment_entry.yaml` with the status `running`. At the end, it sets `done`.
+6. With `--report-builder` and `--report-file`, it then builds the report, if every experiment of the report file
+   is done. The results folders must lie side by side, each with the name of its experiment. If another experiment
+   is not done, the command names it and says to use `zrt report` later; the exit code does not change. If the
+   report builder fails, the exit code is 1, the experiment stays `done` and `zrt report` can build the report
+   later. Before the runs, the pre-flight check reads the report file: it needs the key `experiments`, and if the
+   file lists the experiment, the results folder must have the name of the experiment.
 
 The results folder holds:
 
@@ -199,14 +221,17 @@ The results folder holds:
 | `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far, the paths of the input copies |
 | `inputs/experiment.yaml`, `inputs/knob_domains.yaml`, `inputs/metric_definitions.yaml` | byte-for-byte copies of the experiment file, the knob domains and the metric definitions, made before the first run |
 | `evaluations.yaml` | every evaluation so far |
+| `inputs/game.yaml` | with `--host game` only: the copy of the game file |
+| `flow.lock` | exists only while the command runs: its process id and start time (UTC) |
 | `reference_job.yaml` | the last job submitted for the reference run, and whether its record is in the results folder |
 | `search_result.yaml` | the result of a search |
 | `runs/<run id>/run_record.yaml` | the record of a run |
 | `runs/<run id>/metric_record.yaml` | the metrics of a completed run |
 
-The raw outputs of the runs are copied from Euler into `<local_cache_dir>/outputs/<experiment_id>/<run id>/`.
-They are never inside the repository. Beside each copy, `<run id>.source.yaml` names the job that produced it. A
-copy that comes from another job is moved aside (to `<run id>.old1`, ...) and copied again. A run that is built or
+The flow copies from Euler only the outputs that the providers need: the `needed_outputs` of every metric and
+money-flow provider. They go into `<local_cache_dir>/outputs/<experiment_id>/<run id>/`. The other kept outputs
+stay on Euler. The copies are never inside the repository. Beside each copy, `<run id>.source.yaml` names the job
+that produced it. A copy that comes from another job is moved aside (to `<run id>.old1`, ...) and copied again. A run that is built or
 submitted again always gets a new copy.
 
 ### 3.2 Stop and resume
@@ -217,13 +242,33 @@ its budget and uses them in its models. New runs get new identifiers: the number
 in the results folder, and an identifier is never used twice. A profile that failed is run again under a new
 identifier. A run that cannot be built gives a failed run, not a crash.
 
+**The lock.** Only one command runs on a results folder at a time. At its start, `zrt experiment` creates the file
+`flow.lock` in the results folder. It removes the file at its end, also after an error or Ctrl-C. If the file exists,
+the command stops with an error that names it. A killed process leaves the file: for example after a closed terminal,
+a crash of the computer or the time limit of a Slurm job. Then check that no flow runs on this experiment
+(`squeue -u $USER` on Euler, the task manager on your computer) and remove the file:
+
+```bash
+rm <results folder>/flow.lock
+```
+
+Then run the command again.
+
 The flow writes `pending.yaml` before it runs a batch: the run identifiers and profiles of the batch, the job
 identifier of each run once it is submitted, and the evaluation of each run once it has ended. A run that ended
 is never run again. One stop is an exception: a stop between the submission of a job and the record of its
 identifier makes the next call submit that run again. When the command stops inside a batch, the next call finishes
 that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits the runs that were
 not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then the search goes
-on. The search draws its random numbers from its seed and the number of evaluations so far, so a stopped and
+on.
+
+In this resume, a run counts as built only when its folder has `build_info.yaml`, which the builder writes last,
+and its `run_file.yaml` has the knobs and the seed of the run. Any other folder is moved to
+`<run id>.prev-<UTC time>` beside it, and the run is built again. If such a run already had a job, the job is
+cancelled and the run is submitted again. A run record counts only if it belongs to the job of the batch. So an old
+folder with the same run identifier never gives its metrics to a new profile.
+
+The search draws its random numbers from its seed and the number of evaluations so far, so a stopped and
 resumed search gives the result of an uninterrupted one with the same seed. Every checkpoint file is written to a
 temporary file and renamed, so a stop during a write leaves the old file or the new one.
 
@@ -299,7 +344,9 @@ zrt experiment examples/game/experiment.yaml --host game
 ```
 
 - It runs the reference run and 24 runs of the search, in about a minute. The game file `game.yaml` must lie beside
-  the experiment file; it is copied into a stand-in of the model folder.
+  the experiment file; it is copied into a stand-in of the model folder. It is also copied to `inputs/game.yaml` of
+  the results folder. If you change it and run the same experiment again, the command stops, as for the other inputs
+  (section 3); `--overwrite` replaces the copy.
 - Where the files go: everything under `<local_cache_dir>/game` (default `~/.cache/zrt/game`), outside every git
   repository: `runs/` (the run folders and their outputs), `model/scenario/` (the stand-in of the model clone),
   `jobs/<experiment_id>/` (the job table of the game host, one folder per experiment, so that experiments that run
@@ -312,8 +359,25 @@ zrt experiment examples/game/experiment.yaml --host game
   `search_result.yaml` is in the results folder, and `runs/` holds 25 run records.
 - The closed form: `zrt.game.expected(load_game(path), GameRun(...))` gives the expected outcome of one run over the
   seed, for the tests.
+- The true answer. To measure a search against it, compute the truth at the sample size of the experiment, then
+  compare. Place: `phase_1/pipeline`. Commands, for the full search at s = 0.1 (`experiment_full_s01.yaml`, results
+  in its default folder):
+
+  ```bash
+  python -m zrt.game.truth examples/game/game.yaml examples/game/knob_domains.yaml examples/game/metric_definitions.yaml --eps 25 --delta 20,0.01 --points 9 --int-step 5 --sample-size 0.1 --out ~/.cache/zrt/game/truth_s01.yaml
+  python -m zrt.game.compare ~/.cache/zrt/game/results/experiments/game-full-s01/search_result.yaml ~/.cache/zrt/game/truth_s01.yaml ~/.cache/zrt/game/compare_s01
+  ```
+
+  The truth of a run at sample size s keeps ceil(s n_c) persons of each class c and divides by s, as a run does. The
+  comparison reads the sample size of the search from `inputs/experiment.yaml` beside the search result; elsewhere,
+  give `--experiment <file>`. It stops with an error if the epsilon, the delta or the sample size of the search and
+  of the truth differ. Only the front policies in the true Q_ε count for the hypervolume ratio, whose denominator is
+  the hypervolume of the true P_{ε,δ}. The grid of these commands takes about 10 minutes. Check: `zrt.game.truth`
+  prints the numbers of policies in Q, P and P_delta; `zrt.game.compare` prints the best-response share,
+  `front in Q` and the hypervolume ratio, and writes `report.yaml` into its output folder.
 - The figure of `python -m zrt.game.compare` needs the extra `game` (it installs matplotlib). Place: Git Bash, in the
-  folder `phase_1/pipeline`, with the virtual environment active. Command: `pip install -e ".[search,game,dev]"`.
+  folder `phase_1/pipeline`, with the virtual environment active. Command:
+  `pip install -c constraints.txt -e ".[search,game,dev]"`.
   Check: `python -c "import matplotlib"` prints nothing.
 - Two options of the command exist for the robustness tests. They work only with `--host game`; with another host
   the command stops with an error.
@@ -359,6 +423,23 @@ registry.register(FleetSize())
 builder = RunBuilder(settings, host, registry)
 ```
 
+An applier can also pass an option to the Java runner: `draft.add_option(name, value, source)`. The name is
+`drt-vehicles`, `mode-parameter:<p>` or `cost-parameter:<p>`, with `<p>` of `A-Z a-z 0-9 _ .`; a later call with the
+same name replaces the earlier one. `draft.file_path(relative_path)` gives the path on the host of a file added with
+`add_file`. The options are written to `<run folder>/runner_options.yaml`, and the job script adds one line
+`--<name> <value>` for each. A reference run has no robotaxi: it takes no knob of the municipality or of the
+operator, and the builder does not call the appliers of the settings `robotaxi_predictions` and
+`predicted_wait_limit_s` for it. For example, the robotaxi of a run comes from its fleet file (made-up content):
+
+```python
+class FleetSize:
+    name = "fleet_size"
+
+    def apply(self, value, draft, context):
+        draft.add_file("fleet.xml", f"<!-- {value} vehicles -->\n")     # your fleet file
+        draft.add_option("drt-vehicles", draft.file_path("fleet.xml"), source="fleet_size")
+```
+
 A check across knobs (for example, the operator stays inside the service area) is a function
 `check(run) -> list[str]`, added with `registry.add_check(check)`. Each message names the knob.
 
@@ -379,6 +460,11 @@ Rules of the core for the elements:
 - With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
   that column can exclude them.
 - `time_bins` needs `partition_key: time_bin`.
+- A part whose weights are all 0 is left out, together with its outer weight. This holds for the inner
+  aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
+  `kolm_pollak`. If every part is left out, the metric has no value.
+- The comparison `ratio` needs a positive value in the reference run. If it is 0 or negative, the metric has
+  no value.
 - If the provider or the scheme raises, or the value is not finite, the metric record lists the metric under
   `missing`, with the reason, and the other metrics are still computed.
 
@@ -418,7 +504,11 @@ prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` 
 ### 4.3 A money-flow provider (metrics)
 
 It gives the amount of one money flow (`tax`, `subsidy`, `incentives`, `revenue`, `operating_cost`) in the
-simulated run, before the division by the sample size. Revenue is the fares charged, with VAT.
+simulated run, before any division by the sample size. Revenue is the fares charged, with VAT.
+
+The field `extensive` of a money flow says if the core divides the amount by the sample size. The default is
+`true`. Set `extensive: false` for a lump sum, such as a fixed fee per day: it keeps its amount. The core divides
+the revenue by 1 + `vat_rate` in both cases.
 
 ```python
 # my_money.py
@@ -446,23 +536,37 @@ prints `['money.csv']`. Then `zrt validate metrics metric_definitions.yaml` prin
 
 ### 4.4 A report builder (report)
 
-It reads the results folder of an experiment and writes the report. The flow only calls it.
+It reads the results of the experiments of a report and writes the report. `zrt report` calls it, and so does
+`zrt experiment` at its end. The report file is a YAML file. The package reads only its key `experiments`, the list
+of the experiment identifiers; the other keys are yours. `results_dir` is the folder of the results folders: the
+results of an experiment are in `results_dir/<experiment_id>/`. The builder is called only when every experiment of
+the list has the status `done`.
+
+```yaml
+# report.yaml
+experiments: [example-pilot]
+```
 
 ```python
 # my_report.py
 from pathlib import Path
 
+import yaml
+
 class MyReport:
     def build(self, report_file: Path, results_dir: Path) -> Path:
+        experiments = yaml.safe_load(report_file.read_text(encoding="utf-8"))["experiments"]
         out = results_dir / "report.txt"
-        out.write_text("report built from " + str(report_file))
+        out.write_text("report of " + ", ".join(experiments), encoding="utf-8")
         return out
 ```
 
-Use it: `zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
+Use it after the experiments: `zrt report report.yaml --report-builder my_report:MyReport`. Or at the end of an
+experiment: `zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
+With `-v` before the command (`zrt -v report ...`), an error of the report builder comes with its traceback.
 
 Check: `python -c "from zrt.report import load_report_builder; load_report_builder('my_report:MyReport'); print('OK')"`
-prints `OK`. After an experiment, the file `report.txt` is in the results folder.
+prints `OK`. After `zrt report`, the file `report.txt` is in `<results_store_dir>/experiments`.
 
 ## 5. Notes
 

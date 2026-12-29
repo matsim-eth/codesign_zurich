@@ -23,10 +23,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   `phase_1/spec.tex`, *Roles*, and `phase_1/architecture.puml` give the details.
 - Current state (Lorenzo, 14 Dec 2026): the setup stage is over, and the owners work on their tasks, each on a
   task branch.
-- Details (the full decisions, the code base, the paths, the eqasim and MATSim
-  background, the data, the architecture of the code, the conventions): `phase_1/project_history.md`, section
-  *Instructions file before the polish of 21 Dec 2026 (verbatim)*. `phase_1/spec.tex` defines the vision, the
-  components and the interfaces.
+- Details, in `phase_1/project_history.md`: the code base and the paths are in the section *Instructions file
+  before the polish of 21 Dec 2026 (verbatim)*. The full decisions, the eqasim and MATSim background, the data,
+  the architecture of the code and the conventions are in the section *Old instructions file (verbatim)*; its
+  architecture notes describe the code before the merge of the upstream commit `6e20d2348` (12 Dec 2026).
+  `phase_1/spec.tex` defines the vision, the components and the interfaces.
 
 ## How the repository is organised
 
@@ -35,7 +36,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/scoping.tex` and its PDF | The framework: the templates of the target, the knobs and the metrics | a template is agreed |
 | `phase_1/spec.tex` and its PDF | The vision, the components and the interfaces of the study; how to use Euler; the code base and the data available for the metrics; the implementation choices; the changelog; the experiment register | an interface or a component changes; an implementation choice is made; the code changes; an experiment is planned or run |
 | `phase_1/architecture.puml` and its four SVG views | The UML component diagram: the parts of the study as abstract boxes, their interfaces, the data objects between them and their owners | a component, an interface or an owner changes |
-| `phase_1/classes_pipeline.puml`, `phase_1/classes_search_metrics.puml` and their five SVG views | The UML class diagrams of the package `zrt`: its classes and the functions they expose | a public class or function of the package changes |
+| `phase_1/classes_pipeline.puml`, `phase_1/classes_search_metrics.puml` and their nine SVG views | The UML class diagrams of the package `zrt`: its classes and the functions they expose; `phase_1/pipeline/tests/test_uml.py` fails when a public name is in no view | a public class or function of the package changes |
 | `phase_1/uml_style.iuml` | The shared style of the diagrams: Graphviz layout with right-angled arrows, the owners' colours, the symbols of the legends | the style of all diagrams changes |
 | `phase_1/collaboration_protocol.md` | How the team works together: the marks of a Jira task, branches and pull requests, fixing or changing an interface, the confidential model, Euler and the runs | the way of working changes; Lorenzo approves |
 | `phase_1/requirements.md` | What each collaborator sets up and checks before the first task: accounts, software, the model, the two checks on Euler | a step, a command or a tool changes |
@@ -84,7 +85,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   no text on or under an arrow, every arrow in straight horizontal and vertical segments, no crossing arrows and
   no arrows along the same line, each signature on one row, and a legend that shows the symbols. Split a crowded
   view into smaller views.
-- The full text of each rule: `phase_1/project_history.md`, section *Working rules*.
+- The full text of each rule: `phase_1/project_history.md`, section *Instructions file before the polish of
+  21 Dec 2026 (verbatim)*, subsection *Working rules*. The older section *Old instructions file (verbatim)* keeps
+  the rules as they were on 12 Dec 2026.
 
 What to edit when you work:
 

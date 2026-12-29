@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ..data import MetricDefinition
-from .aggregators import aggregate
+from .aggregators import DIVIDES_BY_WEIGHT, aggregate
 
 log = logging.getLogger(__name__)
 
@@ -68,13 +68,23 @@ def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
                         defn.name, unkeyed, key)
         groups = [g for _, g in df.groupby(key, sort=True, dropna=False, observed=True)]
     parts, part_w = [], []
+    left_out = 0
     for g in groups:
+        y = g["value"].to_numpy(dtype=float)
         w = g[defn.weights].to_numpy(dtype=float) if defn.weights else None
-        parts.append(aggregate(defn.inner_aggregator, g["value"].to_numpy(dtype=float), w))
+        if (w is not None and defn.inner_aggregator.name in DIVIDES_BY_WEIGHT
+                and y.size and not np.isnan(y).any() and np.all(w == 0)):
+            left_out += 1
+            continue
+        parts.append(aggregate(defn.inner_aggregator, y, w))
         if defn.outer_weights == "count":
             part_w.append(float(len(g)))
         elif defn.outer_weights is not None:
             part_w.append(float(g[defn.outer_weights].astype(float).sum()))
+    if left_out:
+        log.info("metric %s: %d parts of zero total weight left out", defn.name, left_out)
+        if not parts:  # not the value of an empty set: the sum of no part would be 0
+            return float("nan")
     outer_w = np.array(part_w, dtype=float) if defn.outer_weights is not None else None
     return aggregate(defn.outer_aggregator, np.array(parts, dtype=float), outer_w)
 
@@ -97,6 +107,10 @@ def evaluate_metric(
     - Missing partition key: the elements without a value of the key form one more part, and a warning gives
       their number. A filter on that column can exclude them.
     - Outer weights: see `MetricDefinition.outer_weights`.
+    - Zero weight: a part whose weights are all 0 has no value when the inner aggregator divides by the total
+      weight (every aggregator but `sum`, `max` and `min`). It is left out of the outer aggregation, with its
+      outer weight. If every part is left out, the metric is nan. A part with a nan value still gives nan.
+    - `ratio` needs m(r0) > 0 and raises otherwise.
     - `element_difference` compares the elements present in both runs; elements found in one run only are
       dropped, and a warning gives their numbers. An element id repeated within one run is an error.
     """
@@ -114,7 +128,10 @@ def evaluate_metric(
         if c == "difference":
             m = m_r - m_0
         else:
-            m = m_r / m_0 if m_0 != 0 else float("nan")
+            if not m_0 > 0:
+                raise ValueError(f"metric '{defn.name}': the ratio to the reference needs m(r_0) > 0, "
+                                 f"but m(r_0) = {m_0}")
+            m = m_r / m_0
     elif c == "element_difference":
         rep_r, rep_0 = (int(t["element"][t["element"].duplicated()].nunique(dropna=False))
                         for t in (elements, reference))

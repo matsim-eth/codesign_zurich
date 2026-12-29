@@ -4,9 +4,11 @@
 # ..." until the owners write the appliers of these knobs (README, section 4). Nothing else fails.
 experiment_id: example-pilot
 purpose: Example of an experiment file; one profile, run next to its reference run.
+# A reference run has the scenario of the runs, so both name the supplied config. The robotaxi comes from the applier
+# of fleet_size, which passes --drt-vehicles to the runner.
 scenario:
   model_tag: model-v2
-  config: robotaxi_example/zurich_drt_config.xml
+  config: zurich_config.xml
 reference_scenario:
   model_tag: model-v2
   config: zurich_config.xml
