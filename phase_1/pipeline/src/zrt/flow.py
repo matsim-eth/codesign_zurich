@@ -35,7 +35,7 @@ from .data import (Evaluation, Experiment, KnobDomains, MetricDefinitions, Model
 from .executor import JobHandle, Orchestrator, RunExecutor
 from .hosts import Host, LocalHost
 from .metrics import MetricExtractor, RunOutputs
-from .report import ReportBuilder
+from .report import ReportBuilder, ReportNotReady, build_report, report_experiments
 
 log = logging.getLogger(__name__)
 
@@ -120,6 +120,8 @@ class ExperimentFlow:
         self.outputs_for = outputs_for if outputs_for is not None else self._default_outputs
         self.report_builder = report_builder
         self.report_file = Path(report_file) if report_file is not None else None
+        self.report_path: Path | None = None      # the report that this call built
+        self.report_waiting: str | None = None    # why the report is left for later
         if results_dir is not None:
             self.results_dir = Path(results_dir)
         elif settings.results_store_dir is not None:
@@ -332,7 +334,23 @@ class ExperimentFlow:
         if os.environ.get("SLURM_JOB_ID") and isinstance(self.host, LocalHost) and share == "public" and cpus > 47:
             problems.append(f"a run asks for {cpus} cores, but on the public share one user's running jobs share 48 "
                             f"cores and this flow job uses one: ask for at most 47")
-        return problems
+        return problems + self._report_problems()
+
+    def _report_problems(self) -> list[str]:
+        """What would stop the report at the end of the experiment."""
+        if self.report_builder is None:
+            return []
+        if self.report_file is None:
+            return ["a report builder needs a report file (report_file; --report-file)"]
+        try:
+            listed = report_experiments(self.report_file)
+        except (ValueError, OSError) as exc:
+            return [str(exc)]
+        name = self.experiment.experiment_id
+        if name in listed and self.results_dir.name != name:
+            return [f"the report lists the experiment {name}, but its results folder is {self.results_dir}: it must "
+                    f"have the name {name}, beside those of the other experiments (--results-dir)"]
+        return []
 
     def check(self) -> None:
         """Raise ValueError with one message that lists every problem of the pre-flight."""
@@ -689,9 +707,26 @@ class ExperimentFlow:
             prior = list(self.evaluations)
             result = driver.run(prior) if prior else driver.run()
             dump_yaml(result, self.results_dir / "search_result.yaml")
+        self._write_entry("done")     # before the report: the builder reads finished experiments only
         if self.report_builder is not None:
-            if self.report_file is None:
-                raise ValueError("report_file is needed when a report builder is given")
-            self.report_builder.build(self.report_file, self.results_dir)
-        self._write_entry("done")
+            self._report()
         return result
+
+    def _report(self) -> None:
+        """Build the report, or leave it for later when other experiments of the report are not done."""
+        if self.report_file is None:
+            raise ValueError("report_file is needed when a report builder is given")
+        self.report_path = self.report_waiting = None
+        try:
+            self.report_path = build_report(self.report_builder, self.report_file, self.results_dir.parent)
+        except ReportNotReady as exc:
+            name = self.experiment.experiment_id
+            if name in exc.missing:     # this experiment is done, but not where the report looks for it
+                raise ValueError(f"{exc}. The experiment {name} is done, and its results are in "
+                                 f"{self.results_dir}: a report needs them in a folder with the name {name}, beside "
+                                 f"those of the other experiments (--results-dir)") from exc
+            self.report_waiting = f"{exc}. Build the report later with 'zrt report'."
+            log.info("%s", self.report_waiting)
+        except RuntimeError as exc:
+            raise RuntimeError(f"{exc}. The experiment {self.experiment.experiment_id} is done: build the report "
+                               f"later with 'zrt report'") from exc

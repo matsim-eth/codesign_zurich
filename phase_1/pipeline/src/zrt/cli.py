@@ -15,7 +15,7 @@ from .data import (Experiment, KnobDomains, MetricDefinitions, PersonalSettings,
 from .executor import Orchestrator, RunExecutor
 from .flow import ExperimentFlow
 from .hosts import Host, LocalHost, SshHost
-from .report import load_report_builder
+from .report import build_report, load_report_builder
 
 KINDS = {"run": RunFile, "domains": KnobDomains, "metrics": MetricDefinitions, "experiment": Experiment}
 SETTING_KEYS = ("euler_user", "ssh_auth_sock", "euler_share", "runs_root", "scenario_dir", "results_store_dir",
@@ -170,9 +170,24 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     _say(f"experiment {experiment.experiment_id} done; results in {flow.results_dir}")
     if result is not None:
         _say(f"policies: {len(result.policies)}, in the front: {len(result.front)}")
+    if report is not None:
+        _say(flow.report_waiting if flow.report_waiting is not None else f"report built: {flow.report_path}")
     if flow.failed:
         _say(f"{len(flow.failed)} run(s) of the pilot failed: {', '.join(flow.failed)}")
         return 1
+    return 0
+
+
+def cmd_report(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    if args.experiments_root:
+        root = Path(args.experiments_root)
+    elif settings.results_store_dir is not None:
+        root = Path(settings.results_store_dir).expanduser() / "experiments"
+    else:
+        raise ValueError("no folder of results folders: set results_store_dir in your personal settings "
+                         "(phase_1/settings.local.yaml) or pass --experiments-root")
+    builder = load_report_builder(args.report_builder)
+    _say(f"report built: {build_report(builder, Path(args.report_file), root)}")
     return 0
 
 
@@ -231,11 +246,18 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --host game: the host raises KeyboardInterrupt at the submission after N jobs "
                          "(the reference run counts as one), as a test of the stop and resume")
     applier_arg(sp)
+
+    sp = sub.add_parser("report", help="build the report of experiments that are done")
+    sp.add_argument("report_file", help="the report file; its key 'experiments' lists the experiment ids")
+    sp.add_argument("--report-builder", required=True, metavar="PACKAGE.MODULE:NAME", help="the report builder")
+    sp.add_argument("--experiments-root", metavar="FOLDER",
+                    help="the folder of the results folders (default: <results_store_dir>/experiments)")
     return p
 
 
 _HANDLERS = {"settings": cmd_settings, "validate": cmd_validate, "build": cmd_build, "submit": cmd_submit,
-             "run": cmd_run, "experiment": cmd_experiment}
+             "run": cmd_run, "experiment": cmd_experiment,
+             "report": cmd_report}
 
 
 def main(argv: Sequence[str] | None = None, *, host_factory: HostFactory = make_host) -> int:
