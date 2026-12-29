@@ -4,6 +4,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+torch = pytest.importorskip("torch")   # zrt.search needs PyTorch and BoTorch: without them these tests are skipped
+pytest.importorskip("botorch")
+
 from zrt.search.setorder import beats_delta, front_indices, front_indices_delta, set_leq, set_lt, strictly_less, worst_indices
 
 

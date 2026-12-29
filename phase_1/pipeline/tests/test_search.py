@@ -4,8 +4,12 @@ Illustrative values only: nothing here belongs to the model of the study.
 """
 from __future__ import annotations
 
+import math
+
 import pytest
-import torch
+
+torch = pytest.importorskip("torch")   # the search needs PyTorch and BoTorch: without them these tests are skipped
+pytest.importorskip("botorch")
 
 from zrt.data import (Evaluation, KnobDomain, KnobDomains, Profile, SearchResult, SearchSettings, Strategy)
 from zrt.search import (Municipality, Operator, SearchDriver, StrategySpace)
@@ -675,3 +679,159 @@ def test_stop_and_resume_twice_equal_one_search():
                 driver.run(prior=prior)
     assert result.evaluations == expected.evaluations and result.policies == expected.policies
     assert result.front == expected.front
+
+
+# ----- runs with values that are not finite -----
+
+@pytest.mark.parametrize("field, value", [("objectives", math.inf), ("constraints", -math.inf), ("profit", math.nan)])
+def test_a_run_with_a_value_that_is_not_finite_is_left_out_of_the_models(field, value, caplog):
+    batches: list[list[Profile]] = []
+    good = _failing_simulator(set(), batches)
+
+    def simulate(profiles: list[Profile]) -> list[Evaluation]:
+        out = good(profiles)
+        for i, e in enumerate(out):
+            if e.run_id == "toy-r0001":
+                bad = value if field == "profit" else [value] * len(getattr(e, field))
+                out[i] = e.model_copy(update={field: bad})
+        return out
+
+    driver = _driver(simulate, budget=14)
+    with caplog.at_level("WARNING"):
+        result = driver.run()
+    messages = [r.getMessage() for r in caplog.records]
+    assert not any("failed" in m for m in messages), messages          # no fit and no proposal failed
+    assert sum("toy-r0001" in m for m in messages) == 1, messages      # one warning, not one per round
+    assert result.policies and result.front and "note" not in result.method
+    assert len(result.evaluations) == 14
+    assert "toy-r0001" not in [e.run_id for e in driver._completed()]
+
+
+# ----- the target: the worst outcome over BR_eps, and every eps-best response feasible -----
+
+# Three fleet sizes 0, 1, 2 with the profits below: with eps = 0.2, BR_eps is {0, 1} at every policy.
+TWO_EPS = 0.2
+TWO_PROFIT = {0: 1.0, 1: 0.95, 2: 0.0}
+
+
+def two_response_domains() -> KnobDomains:
+    return KnobDomains(experiment="two", knobs=[
+        KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=1.0),
+        KnobDomain(knob="fleet_size", type="integer", lower=0, upper=2),
+    ])
+
+
+def two_response_evaluations(table: dict[float, dict[int, tuple[float, float]]]) -> list[Evaluation]:
+    """Five equal runs of every point of `table`: tax rate -> fleet size -> (objective, G)."""
+    out = []
+    for rep in range(5):
+        for t, rows in table.items():
+            for n, (f, g) in rows.items():
+                profile = Profile(municipality=Strategy(knobs={"tax_rates": t}),
+                                  operator=Strategy(knobs={"fleet_size": n}), seed=rep)
+                out.append(Evaluation(run_id=f"two-r{len(out):03d}", profile=profile, status="completed",
+                                      objectives=[f, f], constraints=[g], profit=TWO_PROFIT[n]))
+    return out
+
+
+def two_response_driver(table) -> tuple[SearchDriver, SearchResult]:
+    """The result of a search whose budget the runs of `table` have already used: no new run is made."""
+    prior = two_response_evaluations(table)
+    settings = SearchSettings(epsilon=TWO_EPS, budget_runs=len(prior), seed=1)
+
+    def no_runs(profiles):
+        raise AssertionError("the budget is used up")
+
+    driver = SearchDriver(two_response_domains(), settings, no_runs, ["F1", "F2"], ["G1"], "two",
+                          num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=64)
+    return driver, driver.run(prior=prior)
+
+
+def test_the_outcome_of_a_policy_is_the_worst_over_the_eps_best_responses():
+    driver, result = two_response_driver({0.0: {0: (1.0, -1.0), 1: (2.0, -1.0), 2: (5.0, -1.0)},
+                                          1.0: {0: (1.0, -1.0), 1: (2.0, -1.0), 2: (5.0, -1.0)}})
+    x = driver.space_m.encode(Strategy(knobs={"tax_rates": 0.0}))
+    a = driver.municipality.analyse(x)
+    assert sorted(driver.space_o.decode(b).knobs["fleet_size"] for b in a.best) == [0, 1]
+    assert [driver.space_o.decode(a.best[i]).knobs["fleet_size"] for i in a.worst] == [1]
+    assert a.outcomes.tolist() == [pytest.approx([2.0, 2.0], abs=0.1)]
+    assert driver.municipality.nadir(x).tolist() == pytest.approx([2.0, 2.0], abs=0.1)
+    for pe in result.policies:
+        assert [r.knobs["fleet_size"] for r in pe.worst_responses] == [1]
+
+
+@pytest.mark.parametrize("violator, feasible", [(0, False), (1, False), (2, True)])
+def test_a_policy_is_feasible_only_if_every_eps_best_response_is(violator, feasible):
+    """Response 0 has the best outcome, response 1 the worst one; response 2 is not eps-best."""
+    rows = {n: (f, 1.0 if n == violator else -1.0) for n, f in ((0, 1.0), (1, 2.0), (2, 5.0))}
+    driver, result = two_response_driver({0.0: rows, 1.0: rows})
+    assert [pe.feasible for pe in result.policies] == [feasible, feasible]
+    assert driver.municipality.worst_outcomes(driver.space_m.encode(result.policies[0].policy))[2] is feasible
+    assert bool(result.front) is feasible
+
+
+def test_the_front_is_the_one_of_the_pessimistic_rule():
+    """Tax 0: outcomes 1 and 2. Tax 1: outcomes 0 and 3. Tax 0.5: the best outcomes, but one response violates."""
+    driver, result = two_response_driver({0.0: {0: (1.0, -1.0), 1: (2.0, -1.0), 2: (5.0, -1.0)},
+                                          0.5: {0: (0.5, -1.0), 1: (0.5, 1.0), 2: (5.0, -1.0)},
+                                          1.0: {0: (0.0, -1.0), 1: (3.0, -1.0), 2: (5.0, -1.0)}})
+    assert [result.policies[i].policy.knobs["tax_rates"] for i in result.front] == [0.0]
+
+
+# ----- one objective -----
+
+def one_objective_simulator(constrained: bool):
+    log: list[Profile] = []
+
+    def simulate(profiles: list[Profile]) -> list[Evaluation]:
+        out = []
+        for p in profiles:
+            profit, f, g = toy_eval(*toy_values(p))
+            out.append(Evaluation(run_id=f"one-r{len(log):04d}", profile=p, status="completed", objectives=f[:1],
+                                  constraints=g if constrained else [], profit=profit))
+            log.append(p)
+        return out
+
+    return log, simulate
+
+
+@pytest.mark.parametrize("constrained, delta", [(False, None), (True, None), (True, [0.05])])
+def test_search_with_one_objective(constrained, delta, caplog):
+    settings = SearchSettings(epsilon=0.02, budget_runs=18, initial_policies=3, initial_responses=2,
+                              batch_policies=2, batch_responses=2, seed=1, delta=delta)
+    log, simulate = one_objective_simulator(constrained)
+    driver = SearchDriver(toy_domains(), settings, simulate, ["F1"], ["G1"] if constrained else [], "toy",
+                          num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128)
+    rules: list[str] = []
+    propose = driver.municipality.propose
+
+    def recording(q, seen):
+        out = propose(q, seen)
+        rules.append(driver.municipality.rule)
+        return out
+
+    driver.municipality.propose = recording  # type: ignore[method-assign]
+    with caplog.at_level("WARNING"):
+        result = driver.run()
+    assert not any("proposal failed" in r.getMessage() for r in caplog.records), caplog.text
+    assert len(log) == 18
+    assert rules == ["expected improvement"] * 3              # the 3 batches after the first design
+    assert result.method["acquisition_policies"] == "qLogNEI"
+    assert result.method["policy_rule"] == "expected improvement"
+    ok = [i for i, pe in enumerate(result.policies) if pe.feasible]
+    worst = {i: max(o[0] for o in result.policies[i].worst_outcomes) for i in ok}
+    low = min(worst.values())
+    assert result.front == [i for i in ok if (worst[i] < low + delta[0] if delta else worst[i] == low)]
+    assert SearchResult.model_validate(result.model_dump(mode="json")) == result
+
+
+def test_municipality_with_one_objective_avoids_the_infeasible_region():
+    sm, so, Xm, Xo, profit, F, _ = training_data(40)
+    G = (Xm[:, 0] - 0.4).reshape(-1, 1)                        # G = t - 0.4, feasible when <= 0
+    op = make_operator(sm, so, Xm, Xo, profit)
+    mun = Municipality(sm, so, op, 1, 1, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=7)
+    mun.update(Xm, Xo, F[:, :1], G)
+    prop = mun.propose(2, sm.sample(6, seed=11))
+    assert mun.rule == "expected improvement" and prop.shape == (2, 2)
+    assert float(prop[:, 0].max()) < 0.55, prop
+    assert mun.alpha() == 0.0
