@@ -94,6 +94,15 @@ def fix_vector_functions() -> None:
     _replaced.append(library)
 
 
+def run_seed(base: int, number: int | str) -> int:
+    """The random seed of run `number` of an experiment whose settings have the seed `base`: 48 bits of a hash.
+
+    MATSim starts the random numbers of iteration i from seed + i. So the runs of two close seeds would share random
+    numbers, shifted by some iterations. The seeds of this function are far from each other.
+    """
+    return int.from_bytes(hashlib.sha256(f"{base}:{number}".encode()).digest()[:6], "big")
+
+
 def _processor() -> str:
     """The model name of the processor."""
     name = platform.processor()

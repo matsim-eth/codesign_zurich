@@ -20,7 +20,7 @@ KNOBS: dict[str, KnobInfo] = {
     "tax_rates": KnobInfo("municipality", "gamma", "real"),
     "subsidy_rates": KnobInfo("municipality", "psi", "real"),
     "incentives": KnobInfo("municipality", "d", "real", has_form=True),
-    "service_area": KnobInfo("municipality", "Z", "zones"),
+    "service_area": KnobInfo("municipality", "Z", "zones", has_form=True),
     "fleet_size": KnobInfo("operator", "N", "integer"),
     "start_points": KnobInfo("operator", "", "placement"),
     "vehicle_type": KnobInfo("operator", "", "categorical"),
@@ -29,6 +29,13 @@ KNOBS: dict[str, KnobInfo] = {
     "added_demand": KnobInfo("people", "", "categorical"),
 }
 MONEY_KNOBS = ("tax_rates", "subsidy_rates")      # they act on the money flows only: no applier is needed
+# the service area is a set of zones, or a list of streets (ids of links of the road network)
+SERVICE_AREA_FORMS = ("zones", "streets")
+
+
+def normal_form(knob: str, form: str | None) -> str | None:
+    """The form as the domains compare it: "zones" of the service area is the same as no form."""
+    return None if knob == "service_area" and form == "zones" else form
 
 
 def knob_info(name: str) -> KnobInfo:

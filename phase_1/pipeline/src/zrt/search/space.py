@@ -3,6 +3,9 @@
 One coordinate per component of a real or integer knob (scaled to its bounds), one coordinate per categorical knob
 (the index of the choice divided by the number of choices minus one), one binary coordinate per zone. The valid
 points are the ones that `snap` leaves unchanged: `decode` and `encode` are exact inverses on them.
+
+With an empty service area there is no robotaxi service. The space of the municipality says when the area is empty,
+the space of the operator gives the one strategy that is then left.
 """
 from __future__ import annotations
 
@@ -32,6 +35,47 @@ class StrategySpace:
             self._slots.append((d, dim, n))
             dim += n
         self.dim = dim
+
+    def _knob(self, name: str) -> KnobDomain | None:
+        return next((d for d in self.domains if d.knob == name), None)
+
+    # ----- no robotaxi service -----
+
+    @property
+    def area_can_be_empty(self) -> bool:
+        """Whether some strategy has no zone in `service_area`: the knob is free, or it is fixed and empty."""
+        d = self._knob("service_area")
+        return d is not None and (d.fixed_value is None or not d.fixed_value)
+
+    def empty_area(self, x: torch.Tensor) -> bool:
+        """Whether the point `x` of this space has no zone in `service_area`."""
+        if not self.area_can_be_empty:
+            return False
+        for d, start, n in self._slots:
+            if d.knob == "service_area":
+                return not bool((self.snap(x.reshape(-1))[start:start + n] > 0.0).any())
+        return True      # a fixed knob with no zone
+
+    def no_fleet_point(self) -> torch.Tensor | None:
+        """The point with a `fleet_size` of 0 and every other coordinate at 0.
+
+        None without the knob `fleet_size`, or if it is fixed to a fleet of vehicles. Raises ValueError if the
+        domain of the free knob does not contain 0.
+        """
+        d = self._knob("fleet_size")
+        if d is None or (d.fixed_value is not None and d.fixed_value != 0):
+            return None
+        x = torch.zeros(self.dim, dtype=DTYPE)
+        for slot, start, n in self._slots:
+            if slot is not d:
+                continue
+            if not d.contains(0 if n == 1 else [0] * n):
+                raise ValueError("the domain of fleet_size must contain 0, because the service area can be empty: "
+                                 "set its lower bound to 0")
+            for i in range(n):
+                lo, hi = self._bound(d.lower, i), self._bound(d.upper, i)
+                x[start + i] = -lo / (hi - lo) if hi > lo else 0.0
+        return self.snap(x)
 
     @staticmethod
     def _bound(bound: float | list[float] | None, i: int) -> float:

@@ -19,7 +19,7 @@ from zrt.cli import main
 from zrt.container import image
 from zrt.container.image import Apptainer, Docker, Mount, find_engine, image_id, path_inside, path_outside
 from zrt.container.relay import RelayHost, answer
-from zrt.data import Experiment, PersonalSettings, dump_yaml, load_yaml
+from zrt.data import Experiment, KnobDomains, PersonalSettings, dump_yaml, load_yaml
 from zrt.game.appliers import GAME_KNOBS, GameKnob
 from zrt.game.host import GameHost, prepare_game
 from zrt.hosts import CommandResult, Host, HostError, LocalHost, files_are_here
@@ -288,6 +288,24 @@ def test_a_game_pilot_in_the_second_process_gives_the_same_results(tmp_path, sec
     assert "runs/game-quick-r0001/metric_record.yaml" in plain
     assert inside == plain
     assert tmp_path / "cache" in [m.source for m in second_process.mounts if m.writable]
+
+
+def test_the_folder_of_the_zones_file_is_mounted(tmp_path, second_process):
+    experiment, settings = pilot(tmp_path), settings_file(tmp_path)
+    area = load_yaml(experiment.parent / "knob_domains.yaml", KnobDomains).get("service_area")
+    ring = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]
+    shapes = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"name": z}, "geometry": {"type": "Polygon", "coordinates": [ring]}}
+        for z in area.choices]}
+    (tmp_path / "shapes").mkdir()
+    (tmp_path / "shapes" / "zones.geojson").write_text(json.dumps(shapes), encoding="utf-8")
+    data = yaml.safe_load(experiment.read_text(encoding="utf-8"))
+    data["zones"] = {"file": "../shapes/zones.geojson", "name_property": "name"}
+    data["profiles"] = data["profiles"][:1]
+    experiment.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert main(["--settings", str(settings), "experiment", str(experiment), "--host", "game", "--container"]) == 0
+    assert tmp_path / "shapes" in [m.source for m in second_process.mounts if not m.writable]
+    assert (tmp_path / "cache" / RESULTS / "inputs" / "zones.geojson").is_file()
 
 
 class Cluster:

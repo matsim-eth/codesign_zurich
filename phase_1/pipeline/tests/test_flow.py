@@ -1,6 +1,7 @@
 """End-to-end tests of the experiment flow with a fake host and toy providers (illustrative values only)."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -17,6 +18,7 @@ from zrt.executor import Orchestrator, RunExecutor
 from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch, PlatformFile
 from zrt.hosts import CommandResult, HostError, LocalHost
 from zrt.metrics import MetricExtractor, RunOutputs
+from zrt.reproducibility import run_seed
 
 from fakes import FakeHost, fake_settings
 
@@ -221,7 +223,7 @@ def test_run_files_of_the_flow(tmp_path):
     run = flow.run_file_for(profile(0.1, 0.2, 3.0, 4), 7)
     assert run.run_id == "toy-r0007" and run.reference_run == "toy-ref"
     assert run.operator.knobs["fleet_size"] == 4
-    assert run.settings.seed == flow.experiment.run_settings.seed     # no seed in the profile: the experiment's
+    assert run.settings.seed == run_seed(flow.experiment.run_settings.seed, 7)   # no seed in the profile
 
 
 def test_reserve_run_gets_its_own_seed(tmp_path):
@@ -233,7 +235,7 @@ def test_reserve_run_gets_its_own_seed(tmp_path):
     assert run.settings.seed == base + 1234
     assert run.settings.iterations == flow.experiment.run_settings.iterations      # the rest is unchanged
     assert flow.experiment.run_settings.seed == base                               # the experiment is not changed
-    assert flow.run_file_for(profile(0.1, 0.2, 3.0, 4), 4).settings.seed == base
+    assert flow.run_file_for(profile(0.1, 0.2, 3.0, 4), 4).settings.seed == run_seed(base, 4)
 
 
 def test_simulate_order_and_objective_signs(tmp_path):
@@ -1557,3 +1559,172 @@ def test_the_record_of_a_run_that_cannot_be_built_has_no_personal_path(tmp_path)
     flow.simulate([profile(0.2, 0.3, 4.0, 5)])
     message = load_yaml(flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml", RunRecord).message
     assert message == "cannot read $HOME/model/x and $SCRATCH/y"
+
+
+# -- the seed of each run ---------------------------------------------------------------------------------
+
+def _seeds_on_the_host(host: FakeHost) -> dict[str, int]:
+    """The seed in the run file of every run folder of the host, by run id."""
+    runs = [from_yaml_text(text, RunFile) for path, text in host.files.items() if path.endswith("/run_file.yaml")]
+    return {run.run_id: run.settings.seed for run in runs}
+
+
+def _three_profiles() -> list[Profile]:
+    return [profile(0.2, 0.3, 4.0, 5), profile(0.3, 0.3, 4.0, 5), profile(0.4, 0.3, 4.0, 5)]
+
+
+def test_the_runs_of_an_experiment_and_its_reference_have_different_seeds(tmp_path):
+    host, _ = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).simulate(_three_profiles())
+    seeds = _seeds_on_the_host(host)
+    assert seeds == {"toy-ref": run_seed(1, "ref"),
+                     **{f"toy-r{n:04d}": run_seed(1, n) for n in range(3)}}
+    assert len(set(seeds.values())) == 4
+
+
+def test_the_same_experiment_file_gives_the_same_seeds_also_after_a_resume(tmp_path):
+    whole, _ = make_host(tmp_path / "a")
+    make_flow(tmp_path / "a", whole, {}).simulate(_three_profiles())
+    stopped, _ = make_host(tmp_path / "b")
+    _stop_in_the_build(make_flow(tmp_path / "b", stopped, {}), _three_profiles())
+    flow = make_flow(tmp_path / "b", stopped, {})
+    flow._load_state()
+    flow._finish_pending(flow.ensure_reference())
+    assert _seeds_on_the_host(stopped) == _seeds_on_the_host(whole)
+
+
+def test_the_base_seed_of_the_settings_changes_every_seed(tmp_path):
+    host, _ = make_host(tmp_path)
+    one = make_flow(tmp_path, host, {})
+    two = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, "seed": 2}})
+    p = profile(0.2, 0.3, 4.0, 5)
+    assert one.reference_run_file().settings.seed != two.reference_run_file().settings.seed
+    assert all(one.run_file_for(p, n).settings.seed != two.run_file_for(p, n).settings.seed for n in range(5))
+
+
+# -- the empty service area ----------------------------------------------------------------------------
+
+def _area_domains(fleet: dict, **area) -> dict:
+    knobs = [k for k in DOMAINS["knobs"] if k["knob"] != "fleet_size"]
+    knobs.append({"knob": "service_area", "type": "zones", "choices": ["z1", "z2"], **area})
+    knobs.append({"knob": "fleet_size", "type": "integer", "lower": 0, "upper": 10, **fleet})
+    return {"experiment": "toy", "knobs": knobs}
+
+
+def _area_problems(tmp_path: Path, domains: dict, extra: dict | None = None) -> list[str]:
+    host, _ = make_host(tmp_path)
+    extra = {"search": {"epsilon": 0.02, "budget_runs": 6}} if extra is None else extra
+    flow = make_flow(tmp_path, host, extra, domains=domains,
+                     registry=ApplierRegistry([Setter(k) for k in (*KNOBS, "service_area")]))
+    return [p for p in flow.preflight() if "service area" in p or "service_area" in p or "zones file" in p]
+
+
+@pytest.mark.parametrize("fleet", [{"lower": 1}, {"fixed_value": 5}])
+@pytest.mark.parametrize("area", [{}, {"fixed_value": []}])
+def test_preflight_needs_a_fleet_of_0_when_the_area_can_be_empty(tmp_path, fleet, area):
+    problems = _area_problems(tmp_path, _area_domains(fleet, **area))
+    assert len(problems) == 1 and "fleet_size does not contain 0" in problems[0]
+
+
+@pytest.mark.parametrize("fleet, area", [({}, {}), ({"fixed_value": 0}, {"fixed_value": []}),
+                                         ({"lower": 1}, {"fixed_value": ["z1"]})])
+def test_preflight_accepts_a_fleet_of_0_or_an_area_with_a_zone(tmp_path, fleet, area):
+    assert _area_problems(tmp_path, _area_domains(fleet, **area)) == []
+
+
+def test_preflight_has_no_fleet_check_without_a_search_or_a_fleet_knob(tmp_path):
+    assert _area_problems(tmp_path, _area_domains({"lower": 1}), extra={}) == []
+    domains = _area_domains({})
+    domains["knobs"] = [k for k in domains["knobs"] if k["knob"] != "fleet_size"]
+    assert _area_problems(tmp_path, domains) == []
+
+
+def test_preflight_names_a_profile_with_an_empty_area_and_a_fleet(tmp_path):
+    profiles = [profile(0.2, 0.3, 4.0, fleet).model_dump() for fleet in (5, 0, 5)]
+    for p, area in zip(profiles, (["z1"], [], [])):
+        p["municipality"]["knobs"]["service_area"] = area
+    problems = _area_problems(tmp_path, _area_domains({}), extra={"profiles": profiles})
+    assert len(problems) == 1
+    assert problems[0].startswith("profile 3 of the experiment file makes no valid run: the service area is empty")
+
+
+def test_preflight_stops_a_service_area_of_streets(tmp_path):
+    zones = {"zones": _write_zones(tmp_path, ["z1"])}
+    problems = _area_problems(tmp_path, _area_domains({}, form="streets", choices=["101", "102"]),
+                              extra={**zones, "profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    assert problems == ["knob 'service_area' has the form 'streets': a service area given as a list of streets "
+                        "is not implemented, use zones"]             # the link ids are not names of zones
+
+
+# -- the shapes of the zones ----------------------------------------------------------------------------
+
+def _feature(name, kind: str = "Polygon") -> dict:
+    ring = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]
+    return {"type": "Feature", "properties": {"label": name},
+            "geometry": {"type": kind, "coordinates": [ring] if kind == "Polygon" else [[ring]]}}
+
+
+def _write_zones(tmp_path: Path, names: list, data: object = None) -> dict:
+    """Write a zones file beside the experiment file; return the `zones` entry that names it."""
+    data = {"type": "FeatureCollection", "features": [_feature(n) for n in names]} if data is None else data
+    (tmp_path / "exp").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "exp" / "shapes.geojson").write_text(json.dumps(data), encoding="utf-8")
+    return {"file": "shapes.geojson", "name_property": "label"}
+
+
+def _zone_check(tmp_path: Path, entry: dict) -> list[str]:
+    return _area_problems(tmp_path, _area_domains({}), extra={
+        "zones": entry, "profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+
+
+def test_preflight_accepts_the_names_of_the_zones_file(tmp_path):
+    data = {"type": "FeatureCollection", "features": [_feature("z1"), _feature("z2", "MultiPolygon"), _feature(3)]}
+    assert _zone_check(tmp_path, _write_zones(tmp_path, [], data)) == []
+
+
+def test_preflight_names_the_missing_choices_and_the_known_names(tmp_path):
+    problems = _zone_check(tmp_path, _write_zones(tmp_path, ["z1", 7.0]))
+    assert len(problems) == 1 and problems[0].endswith(": z2; known names: z1, 7")
+
+
+@pytest.mark.parametrize("data, message", [
+    ({"type": "Feature"}, "is not a GeoJSON FeatureCollection"),
+    ([1], "is not a GeoJSON FeatureCollection"),
+    ({"type": "FeatureCollection", "features": [_feature("z1"), _feature("z2"), _feature("")]},
+     "feature 3 .* has no name in the property 'label'"),
+    ({"type": "FeatureCollection", "features": [_feature("z1"), _feature("z2"), _feature("z2")]},
+     "has 2 features with the name 'z2'"),
+    ({"type": "FeatureCollection", "features": [_feature("z1"), _feature("z2", "LineString")]},
+     "feature 2 .* has no geometry of type Polygon or MultiPolygon"),
+])
+def test_preflight_names_each_problem_of_the_zones_file(tmp_path, data, message):
+    problems = _zone_check(tmp_path, _write_zones(tmp_path, [], data))
+    assert len(problems) == 1 and re.search(message, problems[0]) and "\n" not in problems[0]
+
+
+def test_preflight_names_a_zones_file_that_is_missing_or_not_json(tmp_path):
+    entry = {"file": "none.geojson", "name_property": "label"}
+    assert "does not exist" in _zone_check(tmp_path, entry)[0]
+    entry = _write_zones(tmp_path, ["z1"])
+    (tmp_path / "exp" / "shapes.geojson").write_text("{", encoding="utf-8")
+    assert "cannot be read as GeoJSON" in _zone_check(tmp_path, entry)[0]
+
+
+def test_the_zones_file_is_kept_with_the_results(tmp_path):
+    host, _ = make_host(tmp_path)
+    entry_in = _write_zones(tmp_path, ["z1"])
+    flow = make_flow(tmp_path, host, {"zones": entry_in, "profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    flow.run()
+    copy = flow.results_dir / "inputs" / "zones.geojson"
+    assert copy.read_bytes() == (tmp_path / "exp" / "shapes.geojson").read_bytes()
+    entry = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
+    assert entry["files"]["zones"] == "inputs/zones.geojson" and entry["zones"] == {"name_property": "label"}
+
+
+def test_an_experiment_without_zones_keeps_none(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    flow.run()
+    entry = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
+    assert "zones" not in entry and "zones" not in entry["files"]
+    assert not (flow.results_dir / "inputs" / "zones.geojson").exists()

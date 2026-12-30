@@ -22,8 +22,8 @@ knobs:
     form: flat_per_trip
   - knob: service_area
     type: zones
-    choices: [zone_a, zone_b, zone_c]
-    fixed_value: [zone_a, zone_b]
+    choices: [Kreis 1, Kreis 4, Kreis 5]    # names of the zones file of the experiment
+    fixed_value: [Kreis 1, Kreis 4]
   - knob: fleet_size
     type: integer
     lower: 0

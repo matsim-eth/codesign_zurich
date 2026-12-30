@@ -32,7 +32,11 @@ class RunOutputs:
 
 @runtime_checkable
 class QuantityProvider(Protocol):
-    """Written by a metric owner: the elements of one quantity and their values."""
+    """Written by a metric owner: the elements of one quantity and their values.
+
+    Two equal runs write the same lines, but some files hold them in another order (spec.tex, Metric extraction).
+    A provider that adds decimal numbers of several lines sorts them first, or adds them with `math.fsum`.
+    """
 
     needed_outputs: list[str]
 
@@ -43,7 +47,10 @@ class QuantityProvider(Protocol):
 
 @runtime_checkable
 class MoneyFlowProvider(Protocol):
-    """Written by the owner of a money flow: its amount in the simulated run."""
+    """Written by the owner of a money flow: its amount in the simulated run.
+
+    It adds decimal numbers as a `QuantityProvider` does: the order of the lines must not matter.
+    """
 
     needed_outputs: list[str]
 

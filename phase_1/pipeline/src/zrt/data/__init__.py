@@ -1,8 +1,8 @@
 """Data objects of the study: the YAML file formats."""
 from .common import ID, KnobValue, Model, dump_yaml, from_yaml_text, load_yaml, to_yaml_text, write_text_atomic
-from .experiment import Experiment, SearchSettings
+from .experiment import Experiment, SearchSettings, ZonesFile
 from .knob_domains import KnobDomain, KnobDomains
-from .knobs import KNOBS, MONEY_KNOBS, KnobInfo, KnobKind, Owner, knob_info
+from .knobs import KNOBS, MONEY_KNOBS, SERVICE_AREA_FORMS, KnobInfo, KnobKind, Owner, knob_info
 from .metric_definitions import (
     AggregatorSpec,
     MetricDefinition,
@@ -17,6 +17,7 @@ from .records import MetricRecord, MetricValue, MoneyFlows, Role, RunRecord, Run
 from .run_file import Resources, RunFile, RunSettings, ScenarioRef, Strategy
 from .search_result import Evaluation, PolicyEstimate, Profile, SearchResult
 from .settings import PersonalSettings
+from .zones import zone_problems
 
 __all__ = [
     "ID", "KnobValue", "Model", "dump_yaml", "from_yaml_text", "load_yaml", "to_yaml_text",
@@ -27,4 +28,5 @@ __all__ = [
     "MetricRecord", "MetricValue", "MoneyFlows", "Role", "RunRecord", "RunStatus",
     "Resources", "RunFile", "RunSettings", "ScenarioRef", "Strategy",
     "Evaluation", "PolicyEstimate", "Profile", "SearchResult", "PersonalSettings",
+    "ZonesFile", "SERVICE_AREA_FORMS", "zone_problems",
 ]

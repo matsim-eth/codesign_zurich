@@ -6,7 +6,7 @@ import re
 from pydantic import Field, field_validator, model_validator
 
 from .common import ID, KnobValue, Model
-from .knobs import KNOBS, Owner
+from .knobs import KNOBS, SERVICE_AREA_FORMS, Owner
 
 _TIME = re.compile(r"^(\d+-)?\d{1,2}:\d{2}:\d{2}$")
 _HEX = re.compile(r"^[0-9a-fA-F]{7,40}$")
@@ -50,7 +50,9 @@ class Resources(Model):
 
 class RunSettings(Model):
     sample_size: float = Field(gt=0, le=1)
-    iterations: int = Field(ge=1)
+    iterations: int = Field(41, ge=1)     # the iterations 0 to 40 of the supplier's stored run
+    # in a run file: the seed of the run; in an experiment file: the base seed of the experiment, from which
+    # `zrt.reproducibility.run_seed` makes the seed of each run
     seed: int = Field(ge=0)
     resources: Resources = Resources()
     code_version: str
@@ -78,6 +80,20 @@ def _check_owner(knobs: dict, owner: Owner, where: str) -> list[str]:
     return problems
 
 
+def _check_forms(strategy: Strategy, where: str) -> list[str]:
+    problems = []
+    for name, form in strategy.forms.items():
+        info = KNOBS.get(name)
+        if info is None or not info.has_form:
+            problems.append(f"form given for knob '{name}' in {where}.forms, which has no form")
+        elif name not in strategy.knobs:
+            problems.append(f"form given for knob '{name}' in {where}.forms, but the knob is not set")
+        elif name == "service_area" and form not in SERVICE_AREA_FORMS:
+            problems.append(f"knob '{name}' in {where}.forms has the unknown form '{form}': use "
+                            f"{' or '.join(SERVICE_AREA_FORMS)}")
+    return problems
+
+
 class RunFile(Model):
     run_id: str = Field(pattern=ID)
     experiment: str = Field(pattern=ID)
@@ -87,6 +103,12 @@ class RunFile(Model):
     is_reference: bool = False
     reference_run: str | None = None
     settings: RunSettings
+
+    @property
+    def has_robotaxi(self) -> bool:
+        """Whether the run has a robotaxi service: no reference run, no fleet of 0 vehicles, no empty service area."""
+        return (not self.is_reference and self.operator.knobs.get("fleet_size") != 0
+                and self.municipality.knobs.get("service_area") != [])
 
     @model_validator(mode="after")
     def _check(self) -> RunFile:
@@ -105,13 +127,12 @@ class RunFile(Model):
         problems += _check_owner(self.municipality.knobs, "municipality", "municipality.knobs")
         problems += _check_owner(self.operator.knobs, "operator", "operator.knobs")
         problems += _check_owner(self.scenario.people_knobs, "people", "scenario.people_knobs")
-        for where, strategy in (("municipality", self.municipality), ("operator", self.operator)):
-            for name in strategy.forms:
-                info = KNOBS.get(name)
-                if info is None or not info.has_form:
-                    problems.append(f"form given for knob '{name}' in {where}.forms, which has no form")
-                elif name not in strategy.knobs:
-                    problems.append(f"form given for knob '{name}' in {where}.forms, but the knob is not set")
+        problems += _check_forms(self.municipality, "municipality")
+        problems += _check_forms(self.operator, "operator")
+        fleet = self.operator.knobs.get("fleet_size", 0)
+        if self.municipality.knobs.get("service_area") == [] and fleet != 0:
+            problems.append(f"the service area is empty, so there is no robotaxi service, but fleet_size is {fleet}: "
+                            f"set fleet_size to 0 or give the service area a zone")
         if problems:
             raise ValueError("; ".join(problems))
         return self

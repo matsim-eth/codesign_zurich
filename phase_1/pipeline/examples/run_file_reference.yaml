@@ -8,7 +8,7 @@ is_reference: true
 settings:
   sample_size: 0.1
   iterations: 20
-  seed: 1
+  seed: 116609715984138    # the seed of this run: run_seed(1, "ref") of zrt.reproducibility
   resources:
     cpus: 48
     mem_per_cpu_mb: 2560

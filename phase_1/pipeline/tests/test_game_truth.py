@@ -228,6 +228,41 @@ def test_constraint_cuts_q():
     assert by[(2.0, 2.0)] is False
 
 
+# ----- the empty service area -----
+
+def test_an_empty_service_area_has_only_the_fleet_of_0_vehicles():
+    g = tr.Game.from_dict(GAME)
+    ops = tr.Operators(np.array([0, 0, 50]), ["small", "large", "small"], np.array([1.0, 2.0, 1.0]),
+                       np.array([0.5, 0.5, 0.5]))
+    mapping = tr.Mapping.from_definitions(defs(bound=1e6))
+    ref = tr.reference_values(g)
+    empty = tr.analyse_policy(g, mapping, ref, tr.Policy(0.5, 0.0, 0.0, ()), ops, eps=1e12)
+    assert empty.n_br == 2 and empty.best_profit == 0.0 and empty.outcomes.tolist() == [[0.0, 0.0]]
+    assert tr.strategies_at(tr.Policy(0.0, 0.0, 0.0, ()), ops).fleet.tolist() == [0, 0]
+    with_area = tr.analyse_policy(g, mapping, ref, tr.Policy(0.5, 0.0, 0.0, ("centre",)), ops, eps=1e12)
+    assert with_area.n_br == 3
+
+
+def test_the_truth_uses_only_the_fleet_of_0_at_an_empty_area():
+    d = domains()
+    t = tr.compute_truth(GAME, d, defs(bound=1e9), eps=1e12, deltas=[1.0, 0.1], points=2, int_step=50)
+    n_empty = len(tr.knob_grid(d, "operator", {"default": 2}, 50)) // 3           # fleet 0, 50, 100
+    empty = [r for r in t.policies if r["knobs"]["service_area"] == []]
+    assert empty and all(r["n_br"] == n_empty for r in empty)
+
+
+def test_an_empty_area_needs_a_fleet_of_0_in_the_domain():
+    d = domains()
+    d.knobs[4] = KnobDomain(knob="fleet_size", type="integer", lower=10, upper=100)
+    with pytest.raises(ValueError, match="domain of fleet_size must contain 0"):
+        tr.compute_truth(GAME, d, defs(bound=1e9), eps=0.5, deltas=[1.0, 0.1], points=2, int_step=50)
+    g = tr.Game.from_dict(GAME)
+    ops = tr.Operators(np.array([10]), ["small"], np.zeros(1), np.zeros(1))
+    with pytest.raises(ValueError, match="domain of fleet_size must contain 0"):
+        tr.analyse_policy(g, tr.Mapping.from_definitions(defs()), tr.reference_values(g),
+                          tr.Policy(0.0, 0.0, 0.0, ()), ops, eps=0.5)
+
+
 # ----- the metrics by their provider -----
 
 def test_swapped_objectives_keep_their_values_under_their_names():
@@ -308,7 +343,7 @@ def test_tolerance_front_contains_the_front():
 def test_tolerance_boundary_and_no_self_beating():
     A = np.array([[0.0, 0.0]])
     B = np.array([[0.5, 0.0]])
-    assert tr.pareto_sets([A, B], np.array([0.5, 0.5])) == [0]          # A + 0.5 e_1 = (0.5, 0) <= (0.5, 0)
+    assert tr.pareto_sets([A, B], np.array([0.5, 0.5])) == [0]          # A is below B and max A_1 + 0.5 <= max B_1
     assert tr.pareto_sets([A, B], np.array([0.51, 0.51])) == [0, 1]     # just beyond the boundary
     rng = np.random.default_rng(1)
     for _ in range(20):
@@ -429,7 +464,7 @@ def test_an_infeasible_front_policy_adds_no_hypervolume(small_truth):
     bad = _result_from_truth(small_truth, 0.5, which="infeasible")
     rep = cmp.compare(bad, small_truth, 1.0)
     # the case is sharp only if the infeasible outcomes would add hypervolume
-    assert cmp.hypervolume(np.concatenate(rep["_sets"]["est"]), rep["hypervolume_reference_point"]) > 0
+    assert cmp.hypervolume(cmp._largest(rep["_sets"]["est"], 2), rep["hypervolume_reference_point"]) > 0
     assert rep["hypervolume_estimated_front"] == 0.0 and rep["hypervolume_ratio"] == 0.0
 
 
@@ -513,13 +548,62 @@ def test_compare_command_says_what_it_did_not_check(small_truth, tmp_path, capsy
     args = [str(tmp_path / "result.yaml"), str(tmp_path / "truth.yaml"), str(tmp_path / "out"),
             "--experiment", str(tmp_path / "experiment.yaml")]
     assert cmp.main(args) == 0                                  # no folder inputs/ beside the result
-    assert "not checked against the truth" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "not checked against the truth" in out
+    assert "worst case found" in out and "missed break of the bound" in out
     _copies(tmp_path / "inputs", GAME, defs(bound=1500.0, sense2="minimise"))
     assert cmp.main(args) == 0
     assert "not checked" not in capsys.readouterr().out
     _copies(tmp_path / "inputs", GAME, defs(bound=10.0, sense2="minimise"))
     with pytest.raises(ValueError, match="bound of the constraint"):
         cmp.main(args)
+
+
+def test_the_hypervolume_uses_the_largest_values_of_each_policy(small_truth):
+    pytest.importorskip("botorch")
+    two_points = np.array([[0.0, 2.0], [2.0, 0.0]])
+    assert cmp._largest([two_points, np.array([[1.0, 1.0]])], 2).tolist() == [[2.0, 2.0], [1.0, 1.0]]
+    rep = cmp.compare(_result_from_truth(small_truth, 0.5), small_truth, 1.0)
+    ref = rep["hypervolume_reference_point"]
+    for key, flag in (("hypervolume_true_P", "in_P"), ("hypervolume_true_P_delta", "in_P_delta")):
+        corners = [np.max(r["outcomes"], axis=0) for r in small_truth.policies if r[flag]]
+        assert rep[key] == pytest.approx(cmp.hypervolume(corners, ref))
+
+
+def test_the_worst_case_needs_every_worst_outcome_and_the_break_of_the_bound():
+    true = tr.PolicyOutcome(n_br=2, outcomes=np.array([[1.0, 0.0], [0.0, 1.0]]), feasible=False, best_profit=0.0)
+    F = np.array([[1.0, 0.0], [0.0, 0.5]])
+    ok, broken = np.array([[-1.0], [-1.0]]), np.array([[-1.0], [1.0]])
+    assert cmp._worst_case(true, F, broken, np.array([0.0, 0.5])) == (True, True)
+    assert cmp._worst_case(true, F, ok, np.array([0.0, 0.5])) == (True, False)
+    assert cmp._worst_case(true, F, broken, np.zeros(2)) == (False, True)
+    assert cmp._worst_case(true, true.outcomes - 1e-13, broken, np.zeros(2)) == (True, True)
+    assert cmp._worst_case(true, np.zeros((0, 2)), np.zeros((0, 1)), np.zeros(2)) == (False, False)
+    true.feasible = True
+    assert cmp._worst_case(true, F, ok, np.array([0.0, 0.5])) == (True, True)
+
+
+def test_compare_counts_the_worst_cases_found(small_truth):
+    pytest.importorskip("botorch")
+    g = tr.Game.from_dict(small_truth.inputs["game"])
+    d = KnobDomains.model_validate(small_truth.inputs["domains"])
+    ops, o_knobs = tr.operator_grid_from_truth(small_truth)
+    res = _result_from_truth(small_truth, 0.5, which="infeasible")
+    res.policies, res.front = res.policies[:3], []
+    for est in res.policies:                                  # all true eps-best responses of each policy
+        pol = tr.policy_from_knobs(est.policy.knobs, d, g)
+        strategies = tr.strategies_at(pol, ops)
+        mask = tr.best_responses(tr.evaluate(g, pol, strategies).profit, 0.5)
+        rows = [k for k in o_knobs if pol.zones or k["fleet_size"] == 0]
+        est.best_responses = [Strategy(knobs=rows[i], forms={"fare": "base_plus_distance"}) for i in mask.nonzero()[0]]
+    rep = cmp.compare(res, small_truth, 1.0)
+    assert rep["worst_case_share"] == 1.0 and rep["n_policies_worst_case_found"] == 3
+    assert rep["n_policies_missed_break_of_bound"] == 0 and rep["best_response_share"] == 1.0
+    res.policies[0].best_responses = []
+    rep = cmp.compare(res, small_truth, 1.0)
+    assert rep["n_policies_worst_case_found"] == 2 and rep["n_policies_missed_break_of_bound"] == 1
+    assert rep["worst_case_share"] == pytest.approx(2 / 3)
+    assert rep["policies"][0]["missed_break_of_bound"] and not rep["policies"][0]["worst_case_found"]
 
 
 def test_figure_is_written(small_truth, tmp_path):

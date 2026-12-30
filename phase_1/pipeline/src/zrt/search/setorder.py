@@ -45,21 +45,19 @@ def set_lt(A: Any, B: Any) -> bool:
 
 
 def beats_delta(A: Any, B: Any, delta: Any) -> bool:
-    """A beats B with the tolerances delta: for some i, A + delta_i e_i is below B in the set order.
+    """A beats B with the tolerances delta: A is below B in the set order (`set_leq`), and for some objective i the
+    largest i-th value in A plus delta_i is at most the largest i-th value in B. An empty A beats nothing.
 
-    `delta` has one positive entry per objective; the set order is `set_leq`.
+    `delta` has one positive entry per objective.
     """
     a, d = _points(A), np.asarray(delta, dtype=float).reshape(-1)
     if len(a) == 0:
         return False
     if a.shape[1] != len(d):
         raise ValueError(f"delta has {len(d)} entries, the outcomes have {a.shape[1]}")
-    for i in range(len(d)):
-        shifted = a.copy()
-        shifted[:, i] += d[i]
-        if set_leq(shifted, B):
-            return True
-    return False
+    if not set_leq(a, B):                  # also covers an empty B: a non-empty A is not below it
+        return False
+    return bool((a.max(axis=0) + d <= _points(B).max(axis=0)).any())
 
 
 def front_indices_delta(sets: list[Any], delta: Any) -> list[int]:

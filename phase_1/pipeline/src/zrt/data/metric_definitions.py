@@ -1,6 +1,7 @@
 """Metric definitions of one experiment (scoping.tex, Scheme; spec.tex, Metric definitions)."""
 from __future__ import annotations
 
+import math
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -70,6 +71,9 @@ class MetricDefinition(Model):
     None: every part weighs 1; "count": a part weighs its number of elements (for example the size of a group);
     any other string: the name of an element column, and a part weighs the sum of that column over its elements.
     It needs a `partition_key`.
+
+    The parts of `partition_key: time_bin` are the windows [a + k step, a + k step + width), k = 0, ..., K, where
+    [a, b) is `filter.time_window` and a + K step + width = b. `time_bins` gives width and step (default: width).
     """
 
     name: str = Field(pattern=ID)
@@ -100,12 +104,28 @@ class MetricDefinition(Model):
         if self.time_bins is not None and self.partition_key != "time_bin":
             raise ValueError(f"metric '{self.name}': time_bins needs partition_key 'time_bin' "
                              f"(without it the bins are ignored)")
+        if self.time_bins is not None:
+            self._check_windows()
         if self.outer_weights is not None:
             if not self.outer_weights.strip():
                 raise ValueError(f"metric '{self.name}': outer_weights is empty")
             if self.partition_key is None:
                 raise ValueError(f"metric '{self.name}': outer_weights needs a partition_key")
         return self
+
+    def _check_windows(self) -> None:
+        """The time window holds a whole number of steps after its first time bin."""
+        window = self.filter.time_window
+        if window is None:
+            raise ValueError(f"metric '{self.name}': time_bins needs filter.time_window; "
+                             f"add its start_s and end_s")
+        width = self.time_bins.width_s
+        step = self.time_bins.step_s or width
+        k = (window.end_s - window.start_s - width) / step
+        if not (math.isfinite(k) and k > -1e-9 and abs(k - round(k)) <= 1e-9 * max(1.0, k)):
+            raise ValueError(f"metric '{self.name}': the time window [{window.start_s}, {window.end_s}) does not "
+                             f"end with a time bin of width {width} and step {step}; set end_s to "
+                             f"start_s + width_s + K * step_s with a whole number K >= 0")
 
 
 class MoneyFlowDefinition(Model):

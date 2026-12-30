@@ -14,10 +14,14 @@ reference_scenario:
   config: zurich_config.xml
 knob_domains: knob_domains.yaml
 metric_definitions: metric_definitions.yaml
+# The shapes of the zones of service_area: the 12 city districts. Its choices are names of this file.
+zones:
+  file: ../../geodata/city_districts/Stadtkreise.geojson
+  name_property: bezeichnung
 run_settings:
   sample_size: 0.1
   iterations: 20
-  seed: 1
+  seed: 1          # the base seed: each run has a seed of its own, made from it
   resources:
     cpus: 48
     mem_per_cpu_mb: 2560

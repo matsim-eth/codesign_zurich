@@ -102,6 +102,8 @@ def run_in_container(args: argparse.Namespace, settings: PersonalSettings,
     folder = path.parent
     read_only = [SOURCE, *extra, folder, _absolute(folder / experiment.knob_domains).parent,
                  _absolute(folder / experiment.metric_definitions).parent]
+    if experiment.zones is not None:
+        read_only.append(_absolute(folder / experiment.zones.file).parent)
     if here and settings.runs_root is not None:
         runs_root = _absolute(host.expand(settings.runs_root))
         runs_root.mkdir(parents=True, exist_ok=True)        # a mount needs an existing folder

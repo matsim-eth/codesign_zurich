@@ -34,6 +34,9 @@
 % --- A page of the Euler documentation, given by its path and linked ---
 \providecommand{\eulerpage}[1]{\href{https://docs.hpc.ethz.ch/#1}{\path{#1}}}
 
+% --- Table of contents: room for a number such as 12.10 ---
+\makeatletter\renewcommand*{\l@subsection}{\@dottedtocline{2}{1.5em}{2.8em}}\makeatother
+
 % --- Style ---
 \hypersetup{colorlinks=true, linkcolor=blue!60!black, urlcolor=blue!60!black}
 \titleformat{\section}{\large\bfseries}{}{0em}{}[\titlerule]
@@ -88,14 +91,19 @@ exchange, so that collaborators can build different components at the same time.
   file of metric definitions (\texttt{scoping.tex}, \emph{Metrics}). A new definition needs no new run when
   the outputs it needs were kept.
   \item \textbf{Reproducible studies} (Lorenzo, 29 Dec 2026). A study is fully reproducible: the same inputs give
-  the same result to the last digit. The run file, the code version and the model version determine a run (checked
-  for the baseline, section \emph{Experiments}; not checked for a run with the robotaxi); the run
+  the same result to the last digit. The run file, the code version and the model version determine the results of a
+  run (checked for the baseline and for a run with the robotaxi, section \emph{Experiments}); only the order of the
+  lines of some output files varies (section \emph{Metric extraction}). The run
   folder keeps the run file, and the run record keeps the two versions. The experiment file, the knob domains, the
   metric definitions, the versions of the code and of its libraries, and the platform determine a search; the results
   folder keeps them (section \emph{Search driver}, \emph{Same arithmetic}). The checksum of the code covers the files
-  of the package \texttt{zrt} only, so it does not cover a provider or an applier outside the package. The flow, the
-  metrics and the search of the experiments of the report run in a container image, which gives
+  of the package \texttt{zrt} only. So, for the experiments of the report, the providers and the appliers of the owners
+  are files of the package; a trial may use code outside it (Lorenzo, 30 Dec 2026). The flow, the
+  metrics and the search of these experiments run in a container image, which gives
   every computer the same platform and the same libraries (same section, \emph{Container}).
+  \item \textbf{A wrapper around the digital twin} (Lorenzo, 30 Dec 2026). The study builds the program around the digital
+  twin. It changes the digital twin where it needs to: to model the robotaxi, for a sensitivity analysis, or for another
+  study. It makes no change of the core of the digital twin that has a large effect and little evidence behind it.
   \item \textbf{Interfaces only.} The components exchange only the data objects of section \emph{Data
   objects}. Each component can be built and tested alone, on stored or mock data.
   \item \textbf{Black-box search.} The search driver sees a run as a black box. It gives the experiment flow a
@@ -300,6 +308,10 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item The settings become overrides directly (iterations, seed, threads, network calibration); each knob
     that acts on the simulation needs the applier of its owner, or the build stops and names the knob. The tax and
     the subsidy act on the money flows only, and need none.
+    \item \textbf{Iterations} (Lorenzo, 30 Dec 2026): the setting \texttt{iterations} is the number of iterations, the
+    iteration 0 included. Its default is 41, that is, the iterations 0 to 40 of the supplier's stored run. The digital
+    twin computes from it the share of the persons who choose again in each iteration (section \emph{Reference
+    configuration}); no key of the run file sets this share.
     \item The sample size belongs to the scenario: its population and its road capacities. When the config has the
     parameter \texttt{eqasim.sampleSize}, the builder stops if $s$ differs from it.
     \item Owners add checks across knobs: an applier may have a method \texttt{check(run)}, which gives the problems of
@@ -389,20 +401,30 @@ test the interfaces only; how a component meets them is the choice of its owner.
     (\texttt{scoping.tex}, \emph{Scheme}). A provider whose quantity needs the width of its bins, such as
     volume/capacity, receives the width in its parameters (\texttt{quantity\_params}); the time bins of the
     definition set only the parts. An element difference needs element identifiers that are unique in each run.
-    \item \textbf{Parts and weights}: The parts may weigh in the outer
-    aggregator by their number of elements or by a column; a time bin without elements is not a part. The sum of
-    no values is 0, and every other aggregator of no values gives no
-    value: without a partition key the whole set is one part, even when it is empty; with a partition key an
-    empty set has no parts. The elements without a value of the partition key form one more part, with a
-    warning. A part whose total weight is
-    zero is left out of the outer aggregation, if its inner aggregator divides by the total weight (every one but
-    sum, max and min). A metric with every part left out is missing.
+    \item \textbf{Order of the lines} (30 Dec 2026): two equal runs write the same lines, but some files hold them in
+    another order: the events, the movements and the activities of the robotaxis, the link statistics and the PT link
+    volumes. A sum of decimal numbers in another order can change its last digit, and the optimiser then chooses other
+    runs. So the core sorts the values before it aggregates them. A provider that adds decimal numbers of several lines
+    sorts them first, or adds them with \texttt{math.fsum}, which gives the same sum in every order.
+    \item \textbf{Parts} (Lorenzo, 30 Dec 2026): the definition fixes the parts of a metric, so they are the same in
+    every run. With the partition key \texttt{time\_bin}, the parts are all the windows of the time window of the
+    filter; the last one ends where the time window ends. With another key, the provider returns at least one element
+    for every part, with the value 0 when nothing happens there. Without a partition key, the whole set is one part.
+    The elements without a value of the partition key form one more part, with a warning.
+    \item \textbf{Empty parts and weights}: the sum of no values is 0. Every other aggregator of no values gives no
+    value, and the part is left out of the outer aggregation. So is a part whose total weight is
+    zero, if its inner aggregator divides by the total weight (every one but
+    sum, max and min). A metric with every part left out is missing. The parts may weigh in the outer
+    aggregator by their number of elements or by a column; an empty part has the weight 0.
     \item \textbf{Missing values}: A reference
     run with another sample size gives no comparison. A metric whose
     provider or scheme raises, or whose value is not finite, is listed as missing with the reason, and the record
     keeps the other metrics. The ratio to the
     reference needs $m(r_0) > 0$; otherwise the metric is missing, with the reason.
-    \item \textbf{Money flows}: The money flows are finite numbers: a provider that raises or gives an amount that is
+    \item \textbf{Money flows}: In a run without a robotaxi, that is, a reference run or a run with $N = 0$, the core
+    sets $R = C = T = S = 0$ and does not call their providers (Lorenzo, 30 Dec 2026). In a reference run, $I = 0$
+    too. The money flows are finite
+    numbers: a provider that raises or gives an amount that is
     not finite leaves the record without money flows, with the reason. A money flow has the key
     \texttt{extensive} (default true), and only an extensive flow is divided by $s$. In an extensive flow that also
     has a lump sum, the provider multiplies the lump sum by $s$.
@@ -453,20 +475,24 @@ test the interfaces only; how a component meets them is the choice of its owner.
     player's own strategy space, or none; the driver does not call it, only the tests do.
     \item The operator estimates $\mathrm{BR}_\varepsilon(x_M)$ from the shared Gaussian process of $\Pi$; the
     municipality estimates $O_\varepsilon(x_M)$ and whether $x_M \in Q_\varepsilon$.
-    \item \textbf{Safety margin of the constraints} (Lorenzo, 29 Dec 2026). Let
+    \item \textbf{Safety margin of the constraints} (Lorenzo, 29 and 30 Dec 2026). Let
     $G_j^{\max}(x_M) = \sup_{x_O \in \mathrm{BR}_\varepsilon(x_M)} G_j(x_M, x_O)$. Then
     $x_M \in Q_\varepsilon \iff G_j^{\max}(x_M) \le 0\ \forall j$. The search draws $\Pi$ and $G_j$ from their
     Gaussian processes, jointly over all the candidate points of the operator. Each draw has its own
-    $\mathrm{BR}_\varepsilon(x_M)$ and its own $G_j^{\max}(x_M)$. Let $q_j(x_M)$ be the $p$-quantile of
-    $G_j^{\max}(x_M)$ over the draws. The policy counts as feasible if $q_j(x_M) \le 0\ \forall j$, that is, if each
-    constraint holds at every $\varepsilon$-best response with a probability of at least $p$. Under the models,
-    $x_M \in Q_\varepsilon$ then has a probability of at least $1 - h(1 - p)$, with $h$ the number of constraints.
+    $\mathrm{BR}_\varepsilon(x_M)$ and its own $G_j^{\max}(x_M)$. The policy counts as feasible if
+    $G_j^{\max}(x_M) \le 0\ \forall j$ in at least the share $p$ of the draws, that is, if all the constraints hold
+    together, at every $\varepsilon$-best response, with a probability of at least $p$ under the models.
     The level $p$ is the
     setting \texttt{feasibility\_level} of the experiment file; its default is 0.95. It holds for each policy, not
     for the whole front.
-    This is the probabilistic constraint of Gelbart et al. 2014, taken over all the $\varepsilon$-best responses
-    together; no published rule for an estimated set of responses was found
+    This is the joint form of the probabilistic constraint of Gelbart et al. 2014 (Section 1.5, footnote 1), taken over
+    all the
+    $\varepsilon$-best responses together; no published rule for an estimated set of responses was found
     (\path{phase_1/literature/read_D3_feasibility_margin.md}).
+    \item \textbf{Constraints of the acquisition} (Lorenzo, 30 Dec 2026). The choice of the next policies needs one
+    number for each constraint. Let $h$ be the number of constraints, and $q_j(x_M)$ the quantile of
+    $G_j^{\max}(x_M)$ of level $1 - (1 - p)/h$ over the draws. If $q_j(x_M) \le 0\ \forall j$, each constraint fails in at
+    most the share $(1 - p)/h$ of the draws, so the policy counts as feasible. The converse holds for $h = 1$ only.
     \item \texttt{SearchDriver} chooses the policies with qLogNEHVI on the componentwise maximum of
     $O_\varepsilon(x_M)$, under the constraints $q_j(x_M) \le 0$, and the operator's responses with qLogNEI (the
     logarithm of the noisy expected improvement) on $\Pi$ at fixed $x_M$.
@@ -511,8 +537,12 @@ test the interfaces only; how a component meets them is the choice of its owner.
       request that changes the package (\path{.github/workflows/zrt-container.yml}). These computers have processors
       of Intel or of AMD. The check uses only the public repository and invented numbers.
     \end{itemize}
-    \item It assumes $X_O(x_M) = X_O$. This holds when the knob domains fix the start points by a placement rule
+    \item With $Z \ne \emptyset$, it assumes $X_O(x_M) = X_O$. This holds when the knob domains fix the start points by a
+    placement rule
     relative to the service area, for example uniform in $Z$. A free knob of start points is not supported.
+    \item With $Z = \emptyset$, there is no robotaxi service (\texttt{scoping.tex}, \emph{Knobs}; Lorenzo, 30 Dec 2026).
+    The search then uses one strategy of the operator: $N = 0$, and the first value of the other knobs. Such a policy
+    needs one run.
     \item Each free knob becomes coordinates of the unit cube: a real knob one per component, scaled to its bounds;
     an integer knob one per component, on its grid; a categorical knob one coordinate, the index of the choice; the
     service area one binary coordinate per zone.
@@ -527,9 +557,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     the policies: qLogNEHVI needs at least two objectives, and qLogNEI is its single-objective form (Ament et al.
     2023; \path{phase_1/literature/read_D_mobo_libraries.md}). The search result names the acquisition used.
     \item The models use only the evaluations whose objectives, constraints and profit are all finite.
-    \item The last runs of the budget, the reserve, re-evaluate with new seeds the worst $\varepsilon$-best responses
+    \item The last runs of the budget, the reserve, evaluate again, with new seeds, the worst $\varepsilon$-best responses
     of the policies of the current front.
-    \item Every other run of a search, and its reference run, has the seed of the run settings.
     \item For each estimated $\varepsilon$-best response, the search result gives the probability that it is one,
     from joint posterior draws of the profit model.
     \item The first design is a scrambled Sobol sequence. It runs once: a failed run of it is not run again, and a
@@ -574,7 +603,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \texttt{-{}-stop-after}~$N$, the host stops the process at the submission after $N$ jobs, as a crash would;
     the reference run is the first job.
   \end{itemize}
-  \item \textbf{Not tested}: MATSim, the owners' appliers and providers, congestion, run times on Euler.
+  \item \textbf{Not tested}: MATSim, the owners' appliers and providers, congestion, run times on Euler, and the fixed
+  random numbers of the mode choice (section \emph{Reference configuration}): in the game, they depend on the seed.
   \item \textbf{Build order}: 5, with the search driver.
 \end{itemize}
 
@@ -628,7 +658,7 @@ expected utility of the choice. Every metric and money flow above is a sum or a 
 so its expected value over the seed has a closed form. A separate program, \texttt{zrt.game.truth}, which does not
 import \texttt{zrt.search}, evaluates it on a grid of the knob domains and computes $\mathrm{BR}_\varepsilon$,
 $W_\varepsilon$, $O_\varepsilon$, $Q_\varepsilon$, $P_\varepsilon$ and $P_{\varepsilon,\delta}$ (\texttt{scoping.tex},
-\emph{Target}) by enumeration. Its option \texttt{-{}-sample-size} gives $s$, which is
+\emph{Target}) by enumeration. For a policy with $Z = \emptyset$, it takes the strategies with $N = 0$ only. Its option \texttt{-{}-sample-size} gives $s$, which is
 \texttt{run\_settings.sample\_size} of the experiment file. The output records $\varepsilon$, $\delta$ and $s$, and
 also the bound of the constraint, the game file and the metric definitions. The program knows each metric by its
 provider, and refuses a provider that it does not know.
@@ -640,16 +670,22 @@ constraints, another bound, another game file and other metric definitions, comp
 folder. The search result does not record $s$: the program reads it
 from the experiment file, by default the copy \path{inputs/experiment.yaml} beside the search result. It reports:
 \begin{itemize}
-  \item the share of the policies evaluated whose estimated $\varepsilon$-best responses all have a true profit
+  \item \textbf{best-response share}: the share of the policies evaluated whose estimated $\varepsilon$-best responses
+  all have a true profit
   within $\varepsilon + \delta_\Pi$ of the true best, with $\delta_\Pi$ 1\,\% of the range of the true profit;
-  \item whether every policy of the estimated front lies in the true $Q_\varepsilon$;
-  \item a hypervolume share. The numerator is the hypervolume of the true worst outcomes of the policies of the
+  \item \textbf{worst case found} (Lorenzo, 30 Dec 2026): the share of the policies evaluated whose estimated
+  $\varepsilon$-best responses hold the true worst case. For every $o$ in the true $O_\varepsilon(x_M)$, one of them has a
+  true $F \ge o - \delta$; and if $x_M$ lies outside the true $Q_\varepsilon$, one of them truly breaks a bound. The program
+  also counts the policies where no response shows the broken bound;
+  \item \textbf{criterion on the front}: whether every policy of the estimated front lies in the true $Q_\varepsilon$;
+  \item \textbf{hypervolume share} (Lorenzo, 30 Dec 2026). Each policy gives one point: the largest value of each
+  objective over its true worst outcomes. The numerator is the hypervolume of the points of the policies of the
   estimated front that lie in the true $Q_\varepsilon$; a policy outside $Q_\varepsilon$ adds nothing. The
-  denominator is the hypervolume of the true $P_{\varepsilon,\delta}$. The reference point of both is the
+  denominator is the hypervolume of the points of the true $P_{\varepsilon,\delta}$. The reference point of both is the
   componentwise worst point of the true $O_\varepsilon$ over $Q_\varepsilon$.
 \end{itemize}
-The targets of the first and the third measure, at least 90\,\% each, belong to the Jira task \emph{Budget of runs},
-which fixes the budget (Lorenzo, 22 Dec 2026).
+The targets of the best-response share and of the hypervolume share, at least 90\,\% each, belong to the Jira task
+\emph{Budget of runs}, which fixes the budget (Lorenzo, 22 Dec 2026).
 
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -672,12 +708,21 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   \item \textbf{Jira}: task \emph{Orchestration of the runs}.
   \item \textbf{Pre-flight check}: before any run, the flow stops and lists every problem that would make the
   experiment fail later, for example a knob without an applier, or an output that a provider needs and the run
-  settings do not keep.
+  settings do not keep. If the service area can be empty, the domain of $N$ must hold 0. If the experiment file names a
+  file of zones, the check reads it: each zone has its own name and a polygon, and each choice of the service area is
+  the name of a zone (Lorenzo, 30 Dec 2026).
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the experiment flow (\texttt{zrt.flow}) writes
   \path{experiment_entry.yaml} in the results folder of each experiment, with its status and its runs; section
-  \emph{Experiments} stays the register. Before the first run, the flow copies the experiment file, the knob domains and
-  the metric definitions into the subfolder \path{inputs/}; a resume stops if one of them has changed, unless
+  \emph{Experiments} stays the register. Before the first run, the flow copies the experiment file, the knob domains,
+  the metric definitions and the file of the zones into the subfolder \path{inputs/}; a resume stops if one of them has
+  changed, unless
   the person asks for the copies to be replaced (\texttt{-{}-overwrite}).
+  \item \textbf{Seed of a run} (Lorenzo, 30 Dec 2026): each run of an experiment, the reference run included, has its own
+  seed, so the random numbers of two runs are unrelated. The seed is a fixed function of the seed of the run settings and of the
+  number of the run: the first 48 bits of a checksum (SHA-256) of the two
+  (\texttt{zrt.reproducibility.run\_seed}). A run of the reserve takes the seed of the search settings and its place in
+  the reserve. Consecutive seeds would not do: MATSim starts the random numbers of iteration $i$ from the seed plus
+  $i$, so two runs with the seeds 1 and 2 would share them, one iteration apart.
   \item \textbf{Checkpoint} (Lorenzo, 22 Dec 2026): before a batch of runs, the flow writes \path{pending.yaml} in
   the results folder, with the run identifiers and the profiles of the batch. It adds each job identifier when the
   job is submitted, and each evaluation when the run ends. After the whole batch, it appends the evaluations to
@@ -739,7 +784,7 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   final report, to submit to authorities and institutions (Lorenzo, 10 Dec 2026).
   \item \textbf{Inputs}: the report file; the entries of the experiments that it names, with their search
   results; the metric records that the search results list, and the tables they point to; the knob domains, for
-  the names of the zones. A map also needs the shapes of the zones, which no file of the results folder gives.
+  the names of the zones; for a map, the shapes of the zones (\path{inputs/zones.geojson} of the results folder).
   \item \textbf{Outputs}: the final report.
   \item \textbf{Depends on}: the search result, the metric record and the experiment entry only. It can start
   now on mock data.
@@ -812,7 +857,7 @@ One YAML file per run: the only source of the parameters of the run.
 \typerow{strategy of the municipality}{the values of $\gamma$, $\psi$ and $Z$; the form of the incentives with its values $d$}{each value in its knob domain; a form that the code implements}
 \typerow{strategy of the operator}{the values of $N$, the start points and the vehicle type; the form of the fare with its values $f$}{each value in its knob domain and in $X_O(x_M)$; a form that the code implements}
 \typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has the scenario of the runs that compare with it, with no robotaxi and no knob of the municipality or of the operator (\texttt{scoping.tex}, \emph{Scheme}; Lorenzo, 21 Dec 2026)}
-\typerow{settings}{sample size $s$ (the share of the real population that the run simulates), number of iterations, random seed, computing resources, code version, outputs to keep, network calibration (the components that it updates; none in the study runs), the robotaxi predictions of the first iteration and the limit on the predicted wait. The service type and the rebalancing follow (Jira task \emph{Service type and rebalancing as run settings})}{the outputs to keep include those that the metric definitions need; $s$ equals the sample size of the scenario (\texttt{eqasim.sampleSize} in its config)}
+\typerow{settings}{sample size $s$ (the share of the real population that the run simulates), number of iterations (default 41), random seed (each run has its own, section \emph{Experiment flow}), computing resources, code version, outputs to keep, network calibration (the components that it updates; none in the study runs), the robotaxi predictions of the first iteration and the limit on the predicted wait. The service type and the rebalancing follow (Jira task \emph{Service type and rebalancing as run settings})}{the outputs to keep include those that the metric definitions need; $s$ equals the sample size of the scenario (\texttt{eqasim.sampleSize} in its config)}
 \tabend
 
 Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{experiment}, \texttt{scenario} (\texttt{model\_tag},
@@ -856,7 +901,7 @@ One per experiment.
 \typerow{domain}{an interval, a set, a catalogue or a set of zones}{not empty}
 \typerow{unit}{the unit of the value}{---}
 \typerow{fixed value}{for a knob that the experiment keeps constant, its value}{in the domain}
-\typerow{form}{for the fare and the incentives, the form whose values the knob holds (Lorenzo, 10 Dec 2026)}{a form that the code implements; one form for all runs of the experiment}
+\typerow{form}{for the fare and the incentives, the form whose values the knob holds (Lorenzo, 10 Dec 2026); for the service area, \texttt{zones} (the default) or \texttt{streets} (Lorenzo, 30 Dec 2026)}{a form that the code implements; one form for all runs of the experiment. The program does not implement \texttt{streets} yet: the pre-flight check stops}
 \tabend
 
 Keys (Lorenzo, 21 Dec 2026): \texttt{experiment} and \texttt{knobs}. Each entry of \texttt{knobs}:
@@ -878,14 +923,16 @@ One per experiment: the input of the experiment flow (Lorenzo, 21 Dec 2026).
 \typerow{purpose}{what the experiment is for, in one sentence}{---}
 \typerow{scenarios}{the scenario of the runs and the scenario of the reference run}{as in section \emph{Run file}}
 \typerow{knob domains, metric definitions}{the locations of the two files, relative to the experiment file}{---}
-\typerow{run settings}{the settings of every run}{as in section \emph{Run file}}
+\typerow{zones}{the location of the GeoJSON file with the shapes of the zones, relative to the experiment file, and the property that holds the name of a zone (Lorenzo, 30 Dec 2026)}{optional; each choice of the service area is the name of a zone}
+\typerow{run settings}{the settings of every run; their seed is the base from which each run gets its own}{as in section \emph{Run file}}
 \typerow{search or profiles}{the search settings ($\varepsilon$, tolerances $\delta$, level $p$ of the safety margin, budget of runs and its reserve, sizes of the first design and of the batches, settings of the approximate hypervolume, seed), or the profiles of a pilot}{exactly one of the two; one $\delta_i$ for each objective; each size at least 1}
 \typerow{parallel jobs}{the largest number of jobs at a time}{at least 1}
 \tabend
 
 \begin{sloppypar}
 Keys: \texttt{experiment\_id}, \texttt{purpose}, \texttt{scenario}, \texttt{reference\_scenario} (equal to
-\texttt{scenario}), \texttt{knob\_domains}, \texttt{metric\_definitions}, \texttt{run\_settings},
+\texttt{scenario}), \texttt{knob\_domains}, \texttt{metric\_definitions}, \texttt{zones} (\texttt{file},
+\texttt{name\_property}), \texttt{run\_settings},
 \texttt{profiles} or \texttt{search} (\texttt{epsilon}, \texttt{delta}, \texttt{feasibility\_level},
 \texttt{budget\_runs}, \texttt{reserve}, \texttt{initial\_policies}, \texttt{initial\_responses},
 \texttt{batch\_policies}, \texttt{batch\_responses}, \texttt{hv\_approx\_min\_objectives}, \texttt{hv\_alpha},
@@ -947,7 +994,9 @@ key \texttt{experiment} is information only: no part of the program compares it.
   \texttt{revenue} and \texttt{operating\_cost}, each with \texttt{provider}, \texttt{form}, \texttt{params}
   and \texttt{extensive} (default true).
 \end{itemize}
-\texttt{time\_bins} is allowed only with \texttt{partition\_key:\ time\_bin}.
+\texttt{time\_bins} is allowed only with \texttt{partition\_key:\ time\_bin}. It needs the \texttt{time\_window} of the
+filter, $[a, b)$: with the width $\Delta$ and the step $\Delta_{\mathrm{step}}$, $b - a - \Delta$ is a whole multiple of
+$\Delta_{\mathrm{step}}$ (\texttt{scoping.tex}, \emph{Scheme}; Lorenzo, 30 Dec 2026).
 
 \subsection{Metric record}
 
@@ -1012,7 +1061,8 @@ Keys: \texttt{experiment}, \texttt{epsilon}, \texttt{delta}, \texttt{objective\_
 
 One per experiment, in the results store (section \emph{Using Euler}, rule \emph{Results store}). Layout
 (Lorenzo, 21 Dec 2026): \path{experiment_entry.yaml}, \path{inputs/} (copies of the experiment file, the knob
-domains and the metric definitions; with the game host, also of the game file), \path{evaluations.yaml},
+domains and the metric definitions; of the zones, as \path{zones.geojson}, if the experiment file names them; with the
+game host, also of the game file), \path{evaluations.yaml},
 \path{pending.yaml} (the batch being run, section
 \emph{Experiment flow}), \path{platforms.yaml} (of a search: the platform and the versions that chose its runs,
 same section), \path{reference_job.yaml} (the job of the reference run, same section), \path{flow.lock} (only while
@@ -1104,7 +1154,9 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   settings, the home folder and the scratch folder without their paths.
   \item \textbf{Own scenario copy} (Lorenzo, 13 Dec 2026): each person who runs keeps their own copy of the
   scenario inputs in their storage on Euler, cloned from a tagged version of the shared model store, and points
-  to it in their personal settings. The tag in each run record keeps the runs of different people comparable.
+  to it in their personal settings. The clone lies in \path{$HOME/nobackup/model}: Euler makes no backup of a folder
+  named \texttt{nobackup}, so deleting the clone at the end of the project deletes every copy on Euler, as the data
+  agreement asks (Lorenzo, 30 Dec 2026). The tag in each run record keeps the runs of different people comparable.
   The versions \texttt{model-v1} and \texttt{model-v2} hold the model as supplied (13 Dec 2026).
   \item \textbf{Scenario data}: the scenario data and the calibrated model are confidential under a data
   agreement with the Centre for Sustainable Future Mobility (CSFM) of ETH Zurich, signed on 2 Dec 2026. A
@@ -1306,6 +1358,18 @@ every strategy run start from it. The facts below were read on 11 Dec 2026.
   2 Dec 2026, 17:01 and 16:07), and the config of the robotaxi example updates no component either.
   \item \textbf{Pilots}: two pilots on Euler passed (section \emph{Experiments}): the stored run with its own
   config, to check our build, and the reference run with network calibration off.
+  \item \textbf{Random numbers of the mode choice}: with the parameter \texttt{randomNumbers} at \texttt{fixed}, as in
+  the supplied configs, the random number of a choice depends only on the person and on the tour
+  (\path{RandomValueGenerator.java}, called by \path{MultinomialLogitSelector.java}). So it is the same in every
+  iteration, in every run and for every seed. The study keeps this setting (Lorenzo, 30 Dec 2026): two strategies then
+  differ less by chance. The spread across seeds does not hold the randomness of the choice; the pilot
+  \emph{Noise across random seeds} measures it.
+  \item \textbf{Who chooses again}: in each iteration, a share of the persons chooses their modes again. The class
+  \texttt{StrategyWeightDecay} computes this share: 17\,\% in the iterations 1 to 5, 14\,\% in 6 to 10, 10\,\% in 11 to
+  15; then a weight of the config, lowered in four steps over the last 30 iterations. The first three shares, the 30
+  iterations and the four steps are constants of the class. After iteration 40, 6.7\,\% of the persons have never chosen
+  again, so they cannot have taken the robotaxi; more iterations lower this share (Jira task \emph{Settings of one
+  run}). The study keeps this rule; another one is an open option (\texttt{scoping.tex}, \emph{Knobs}).
 \end{itemize}
 
 \section{Robotaxi behaviour and costs}
@@ -1511,6 +1575,13 @@ chooses the implementation and records it here.
   scheme \texttt{serviceAreaBased}, \texttt{DrtServiceAreaConstraint} allows a robotaxi trip only when both its
   origin and its destination lie inside the area of a shape file. \texttt{CreateDrtVehicles} can keep the start
   links on links with an end inside a shape file.
+  \item \textbf{Zones} (Lorenzo, 30 Dec 2026): $\mathcal{Z}$ holds the 12 districts of the city of Zurich
+  (\emph{Stadtkreise}), from the open data of the city, licence CC0
+  (\path{phase_1/geodata/city_districts/Stadtkreise.geojson}, in the Swiss grid of the road network). They lie inside
+  the region for which the digital twin is enabled (\path{phase_1/geodata/model_region/}). Ilia may propose another set.
+  \item \textbf{Streets} (Lorenzo, 30 Dec 2026): the municipality may also name the available streets one by one, as a
+  list of links of the road network. This list is the result of another study. The knob domains and the run file allow
+  the form \texttt{streets}; the program does not implement it yet.
   \item \textbf{Reads}: the zones $\mathcal{Z}$ and the chosen subset $Z$, from the run folder.
   \item \textbf{Applier}: the knob \texttt{service\_area} (Ilia).
   \item \textbf{Changes}: the robotaxi trips available to people, and where the vehicles start.
@@ -1521,6 +1592,7 @@ chooses the implementation and records it here.
 \begin{itemize}
   \item No robotaxi trip has its origin or its destination outside $Z$.
   \item Every vehicle starts on a link with an end inside $Z$.
+  \item A run file with $Z = \emptyset$ and $N > 0$ stops the run builder.
 \end{itemize}
 
 \subsection{Incentives to people}
@@ -1725,6 +1797,7 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 \tabstart{L{1.9cm}L{2.0cm}L{2.9cm}L{1.9cm}L{3.7cm}L{1.2cm}}{Experiment & Purpose & Parameter values & Runs & Result & Status}
 {\raggedright Pilot: robotaxi example with the whole supplied population\par} & {\raggedright Check that the robotaxi works with the whole supplied population (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplier's robotaxi example, unchanged: 100 vehicles, 2 iterations; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler. The 100 vehicles stand for 1,000 real ones.\par} & {\raggedright One run on the public share, 13 Dec 2026: 28 min on 48 cores, peak memory 22 GiB\par} & {\raggedright Passes. Iteration 1: 3,361 rides; 3,039 requests rejected (47\,\%); wait 12.0 min on average, 27.7 min at the 95th percentile; 0.80 passenger km per vehicle km\par} & {\raggedright done\par} \\
 {\raggedright Pilot: reproduce the baseline on Euler\par} & {\raggedright Check that our build and Euler give the supplier's results (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config with the two settings of the stored run: network calibration of \texttt{agent} and \texttt{subpopulations}, iterations 0 to 40; inputs identical to \texttt{model-v2} (checksums); code \texttt{96250dfae}, jar built on Euler\par} & {\raggedright One run on the public share, 13--14 Dec 2026: 2~h~04~min on 48 cores, peak memory 29 GiB\par} & {\raggedright Passes. At iteration 40, each mode share differs from the stored run by 0.000 points. The files of mode shares, scores and travel distances equal those of the stored run (checksums), in all 41 iterations\par} & {\raggedright done\par} \\
+{\raggedright Test: two equal runs with the robotaxi\par} & {\raggedright Check that the run file, the code and the model determine a run with the robotaxi (section \emph{Vision and principles})\par} & {\raggedright The robotaxi example of the first row, unchanged, twice with the same seed; code \texttt{96250dfae}, the same jar. All output files are compared, first line by line, then without the order of the lines\par} & {\raggedright Two runs on the public share, 30 Dec 2026, on 48 cores: 22 min on an AMD EPYC 7742 and 14 min on an AMD EPYC 9654\par} & {\raggedright Passes. Of the 188 output files, 174 are equal, among them the trips, the legs, the plans, the scores and the robotaxi rides. Nine files hold the same lines in another order: three files of events, four tables of the movements and activities of the robotaxis, the link statistics and the PT link volumes. The other five name the output folder or give the times of the program. The run of the first row, of 13 Dec 2026, passes the same comparison\par} & {\raggedright done\par} \\
 {\raggedright Test: one run of the package \texttt{zrt}\par} & {\raggedright Check that the package builds a run folder, submits the job and writes the run record (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, 2 iterations, seed 1; code \texttt{96250dfae}\par} & {\raggedright One run on the public share, 21 Dec 2026: 12 min on 48 cores\par} & {\raggedright Passes at the second submission. The first job script had Windows line ends, which \texttt{sbatch} refuses; commit \texttt{7271eb23f} fixes it\par} & {\raggedright done\par} \\
 {\raggedright Test: the whole flow of the package \texttt{zrt}\par} & {\raggedright Check that the package runs an experiment from its file to the metric records (section \emph{Acceptance of the pilots})\par} & {\raggedright The robotaxi example of \texttt{model-v2}, with the supplied config as reference run; no knob; 2 iterations, seed 1; two metrics: the sum of the shares of all modes in \path{modestats.csv}, and the change of the car share from the reference run; code \texttt{96250dfae}\par} & {\raggedright Two runs on the public share, 21 Dec 2026, on 48 cores: 11 min for the reference run, 24 min for the robotaxi run\par} & {\raggedright Passes. The mode shares sum to 1.000; after 2 iterations, the car share changes by $-0.36$ points. Two defects found: the run records gave local times without a time zone, and the results did not keep the input files; commit \texttt{00f9a3aee} fixes both\par} & {\raggedright done\par} \\
 {\raggedright Test: the flow as a Slurm job on Euler\par} & {\raggedright Check that the flow runs as a job on Euler and submits the runs itself (section \emph{Acceptance of the pilots})\par} & {\raggedright As the test of the whole flow, with the flow in a job of one core on the public share: first with runs of 48 cores (\texttt{flowtest-2}), then of 47 (\texttt{flowtest-3}); package at commit \texttt{9bbfe44b9}\par} & {\raggedright 21 Dec 2026: \texttt{flowtest-2} cancelled before its first run; \texttt{flowtest-3}: two runs of 7 and 14 min on 47 cores, flow job 23 min\par} & {\raggedright \texttt{flowtest-2} fails: the public share allows 48 cores per user, so the flow job and a run of 48 cores block each other (subsection \emph{What the Euler facts mean for the study}). \texttt{flowtest-3} passes: the mode shares sum to 1.000; the car share changes by $-0.36$ points; the run records give UTC; \texttt{scp} copies the results folder\par} & {\raggedright done\par} \\
@@ -1749,13 +1822,15 @@ Each pilot passes or fails by a rule fixed before it runs (Lorenzo, 11 Dec 2026)
 of bike, car, car passenger, PT and walk, out of the trips of these five modes, in \path{modestats.csv} at the
 last iteration of a run. The \emph{stored run} is the baseline in \path{data/zurich_scenario/simulation_output/},
 at its last iteration, 40. The \emph{spread} is the standard deviation of a metric across random seeds, which
-the noise pilot measures.
+the noise pilot measures. This pilot also measures two parts that the seeds of the runs do not show (Lorenzo, 30 Dec
+2026): the spread with free random numbers of the mode choice (\texttt{randomNumbers} at \texttt{random}), and the
+spread of the reference run, because one reference run serves all the runs of an experiment.
 
 \tabstart{L{3.6cm}L{4.6cm}L{6.5cm}}{Pilot & What it checks & Acceptance rule}
 \typerow{Pilot: reproduce the baseline on Euler}{our build and Euler give the supplier's results}{each mode share within 0.5 points of the stored run}
 \typerow{Reference run without the robotaxi}{the mode shares become stable, close to those of the supplier's calibrated run}{each mode share moves less than 0.1 points over the last 10 iterations, and ends within 1 point of the stored run}
 \typerow{Pilot: robotaxi example with the whole supplied population}{the robotaxi works with the whole supplied population}{the run ends and records at least one ride}
-\typerow{Noise across random seeds}{how much the metrics vary by chance}{no rule: it measures the spread}
+\typerow{Noise across random seeds}{how much the metrics vary by chance: across seeds, with free random numbers of the mode choice, and across reference runs}{no rule: it measures the spread}
 \typerow{One knob at a time}{each knob acts on the metrics}{for each knob, some metric moves in the expected direction by more than twice its spread}
 \typerow{Test: one run of the package \texttt{zrt}}{the package submits a run and records it}{the run record says completed, and the run folder holds the outputs to keep}
 \typerow{Test: the whole flow of the package \texttt{zrt}}{the package runs an experiment from its file to the metric records}{both runs complete; the metric record of the robotaxi run holds both metrics; the mode shares sum to 1, up to rounding}

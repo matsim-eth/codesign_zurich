@@ -215,7 +215,8 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
   public share, or their own group's share. `my_share_info` lists your shares, and a job script names its share in
   the line `#SBATCH --account=<share>`. The pilots run on the public share; the search campaign runs on the share
   of the person who launches it (Jira task *Group share with group storage*).
-- Each person keeps their own copy of the scenario on Euler, cloned from a tagged version of the model store.
+- Each person keeps their own copy of the scenario on Euler, cloned from a tagged version of the model store into
+  `$HOME/nobackup/model`: Euler makes no backup of a folder named `nobackup` (Lorenzo, 30 Dec 2026).
   The run record keeps the tag, so the runs of different people stay comparable.
 - Before starting, each person works through `phase_1/requirements.md`: the accounts, the software, the model,
   and two checks on Euler (the login and a short run of the baseline).
@@ -233,7 +234,10 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
    `phase_1/pipeline/README.md`, section 3.6), so that every computer can repeat their searches. Pilots, tests and
    trials may run without it. Whoever reviews the merge request of a search into the results store checks this: every
    entry of its file `platforms.yaml` names the same `container`.
-6. The metric extraction writes the metric record of each run. The owner of the experiment records its output
+6. The providers and the appliers that the experiments of the report use are files of the package
+   (`phase_1/pipeline/src/zrt/`), merged into `cmdp_codesign` (Lorenzo, 30 Dec 2026). So the checksum of the code in
+   each search result covers them, and a change of them does not stay unseen. A trial may use code outside the package.
+7. The metric extraction writes the metric record of each run. The owner of the experiment records its output
    folder and its result in the register.
 
 Details: `phase_1/spec.tex`, section *Using Euler*.

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import math
 
 import numpy as np
 import pandas as pd
@@ -29,7 +28,7 @@ def _check_columns(defn: MetricDefinition, df: pd.DataFrame, label: str) -> None
 
 
 def _prepare(defn: MetricDefinition, df: pd.DataFrame, sample_size: float) -> pd.DataFrame:
-    """Extensive values, filter, and sliding time windows (column "time_bin")."""
+    """Extensive values and filter."""
     df = df.copy()
     if defn.extensive:
         df["value"] = df["value"].astype(float) / sample_size
@@ -38,38 +37,46 @@ def _prepare(defn: MetricDefinition, df: pd.DataFrame, sample_size: float) -> pd
     tw = defn.filter.time_window
     if tw is not None:
         df = df[(df["time"] >= tw.start_s) & (df["time"] < tw.end_s)]
-    if defn.time_bins is not None and defn.partition_key == "time_bin":
-        width = defn.time_bins.width_s
-        step = defn.time_bins.step_s or width
-        rows = []
-        for pos, t in enumerate(df["time"].to_numpy(dtype=float)):
-            first = max(0, math.floor((t - width) / step) + 1)
-            last = math.floor(t / step)
-            rows.extend((pos, k) for k in range(first, last + 1))
-        if rows:
-            idx, ks = zip(*rows)
-            df = df.iloc[list(idx)].copy()
-            df["time_bin"] = list(ks)
-        else:
-            df = df.iloc[0:0].copy()
-            df["time_bin"] = pd.Series(dtype=int)
     return df
+
+
+def _windows(defn: MetricDefinition, df: pd.DataFrame) -> list[pd.DataFrame]:
+    """The elements of every time bin of the time window, the bins without an element included."""
+    window = defn.filter.time_window
+    width = defn.time_bins.width_s
+    step = defn.time_bins.step_s or width
+    k = np.arange(round((window.end_s - window.start_s - width) / step) + 1)
+    times = df["time"].to_numpy(dtype=float)
+    order = np.argsort(times, kind="stable")
+    times = times[order]
+    # with step == width, a bin ends exactly where the next one starts
+    first = np.searchsorted(times, window.start_s + k * step, side="left")
+    end = np.searchsorted(times, window.start_s + (k + width / step) * step, side="left")
+    return [df.iloc[np.sort(order[i:j])] for i, j in zip(first, end)]
+
+
+def _parts(defn: MetricDefinition, df: pd.DataFrame) -> list[pd.DataFrame]:
+    """The parts of the prepared elements."""
+    key = defn.partition_key
+    if key is None:
+        return [df]
+    if key == "time_bin":
+        return _windows(defn, df)
+    unkeyed = int(df[key].isna().sum())
+    if unkeyed:
+        log.warning("metric %s: %d elements have no value of the partition key '%s'; they form one more part",
+                    defn.name, unkeyed, key)
+    return [g for _, g in df.groupby(key, sort=True, dropna=False, observed=True)]
 
 
 def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
     """m = A_out({A_in(part)}) on prepared elements."""
-    key = defn.partition_key
-    if key is None:
-        groups = [df]
-    else:
-        unkeyed = int(df[key].isna().sum())
-        if unkeyed:
-            log.warning("metric %s: %d elements have no value of the partition key '%s'; they form one more part",
-                        defn.name, unkeyed, key)
-        groups = [g for _, g in df.groupby(key, sort=True, dropna=False, observed=True)]
     parts, part_w = [], []
-    left_out = 0
-    for g in groups:
+    left_out = empty = 0
+    for g in _parts(defn, df):
+        if defn.partition_key == "time_bin" and not len(g) and defn.inner_aggregator.name != "sum":
+            empty += 1
+            continue
         y = g["value"].to_numpy(dtype=float)
         w = g[defn.weights].to_numpy(dtype=float) if defn.weights else None
         if (w is not None and defn.inner_aggregator.name in DIVIDES_BY_WEIGHT
@@ -80,11 +87,13 @@ def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
         if defn.outer_weights == "count":
             part_w.append(float(len(g)))
         elif defn.outer_weights is not None:
-            part_w.append(float(g[defn.outer_weights].astype(float).sum()))
+            part_w.append(float(np.sort(g[defn.outer_weights].to_numpy(dtype=float)).sum()))
+    if empty:
+        log.info("metric %s: %d time bins without an element left out", defn.name, empty)
     if left_out:
         log.info("metric %s: %d parts of zero total weight left out", defn.name, left_out)
-        if not parts:  # not the value of an empty set: the sum of no part would be 0
-            return float("nan")
+    if (empty or left_out) and not parts:  # not the value of an empty set: the sum of no part would be 0
+        return float("nan")
     outer_w = np.array(part_w, dtype=float) if defn.outer_weights is not None else None
     return aggregate(defn.outer_aggregator, np.array(parts, dtype=float), outer_w)
 
@@ -97,13 +106,19 @@ def evaluate_metric(
 ) -> float:
     """Return F_m for the elements of run r and, when needed, of the reference run r0.
 
-    Rules:
-    - Empty parts: a part with no element is absent. This holds for the time bins too: a bin that no element
-      reaches is not created, so an outer `mean` over the bins averages over the non-empty bins only.
+    The order of the elements does not matter. Rules:
+    - Time bins (`partition_key: time_bin`): the parts are the windows of `MetricDefinition`, whatever the
+      run holds. An element belongs to every window that contains its time. A window without an element has
+      the value 0 with the inner aggregator `sum`; with any other one it has no value and is left out of the
+      outer aggregation, with its outer weight. If every window is left out, the metric is nan. The outer
+      weight of an empty window is 0.
+    - Other partition keys: the scheme cannot know the parts that no element has. The provider gives at least
+      one element for every part that the metric needs, with the value 0 if nothing happens there (for
+      example a link without a passage).
     - No element: without a partition key there is always exactly one part, the whole set, even when it is
-      empty. With a partition key, an empty set has no parts and the outer aggregator receives no value.
-      The `sum` of no values is 0, every other aggregator of no values is nan. So a plain sum of no element
-      is 0, and a mean over the hours of no element is nan.
+      empty. The `sum` of no values is 0, every other aggregator of no values is nan. So a plain sum of no
+      element is 0, a mean over the hours of sums of no element is 0, and a mean over the hours of means of no
+      element is nan. With another partition key, an empty set has no parts.
     - Missing partition key: the elements without a value of the key form one more part, and a warning gives
       their number. A filter on that column can exclude them.
     - Outer weights: see `MetricDefinition.outer_weights`.

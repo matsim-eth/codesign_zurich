@@ -99,6 +99,21 @@ class Operators:
     f1: np.ndarray
     f2: np.ndarray
 
+    def take(self, mask: np.ndarray) -> Operators:
+        """The strategies where the boolean mask holds."""
+        return Operators(self.fleet[mask], [t for t, m in zip(self.vtype, mask) if m], self.f1[mask], self.f2[mask])
+
+
+def strategies_at(policy: Policy, ops: Operators) -> Operators:
+    """The rows of `ops` that are strategies at the policy: with an empty service area, only a fleet of 0 vehicles."""
+    if policy.zones:
+        return ops
+    empty = ops.fleet == 0
+    if not empty.any():
+        raise ValueError("a policy with an empty service area has no robotaxi service, but no operator strategy has "
+                         "a fleet of 0 vehicles: the domain of fleet_size must contain 0")
+    return ops.take(empty)
+
 
 def _utilities(game: Game, policy: Policy, ops: Operators) -> tuple[np.ndarray, np.ndarray]:
     """Systematic utilities V of shape (m, C, 3) for car, PT, RT (-inf where unavailable), and the RT availability."""
@@ -296,16 +311,6 @@ def operators_from_knobs(knob_list: list[dict], domains: KnobDomains, game: Game
 
 # ----- the set order and the fronts -----
 
-def _le_sets(A: np.ndarray, B: np.ndarray, ia: np.ndarray, ib: np.ndarray) -> np.ndarray:
-    """M[i, j] = (set i of A) below (set j of B) in the set order: every point of i is <= some point of j.
-
-    A and B stack the points of the sets; `ia` and `ib` give the start row of each set (sets are non-empty).
-    """
-    le = (A[:, None, :] <= B[None, :, :]).all(axis=2)
-    any_b = np.logical_or.reduceat(le, ib, axis=1)
-    return np.logical_and.reduceat(any_b, ia, axis=0)
-
-
 def _stack(sets: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     starts = np.cumsum([0] + [len(s) for s in sets[:-1]])
     return np.concatenate(sets, axis=0), starts
@@ -313,33 +318,31 @@ def _stack(sets: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
 
 def set_order_matrix(sets: list[np.ndarray]) -> np.ndarray:
     """M[i, j] = sets[i] below sets[j] (scoping.tex, Target: for all a in i there is b in j with a <= b)."""
-    P, st = _stack(sets)
-    return _le_sets(P, P, st, st)
+    P, st = _stack(sets)                                 # the sets are non-empty
+    le = (P[:, None, :] <= P[None, :, :]).all(axis=2)
+    any_j = np.logical_or.reduceat(le, st, axis=1)       # point i <= some point of set j
+    return np.logical_and.reduceat(any_j, st, axis=0)
 
 
 def pareto_sets(sets: list[np.ndarray], deltas: np.ndarray | None = None) -> list[int]:
     """Indices of the sets that no other set beats.
 
     Without `deltas`: A beats B if A is strictly below B (A below B and B not below A), the rule of P_eps.
-    With `deltas` (componentwise > 0): A beats B if there is i with A + delta_i e_i below B in the set order (every
-    a in A has some b in B with a + delta_i e_i <= b), the rule of P_{eps,delta}. For finite sets a set never beats
-    itself, because the point of A with the largest i-th coordinate, shifted, lies above every point of A. P_eps is
-    contained in P_{eps,delta}: if A + delta_i e_i is below B, then A is below B and the largest i-th coordinate of B
-    exceeds that of A, so B is not below A, and A is strictly below B.
+    With `deltas` (one number > 0 per objective): A beats B if A is below B and, for some i, the largest i-th value
+    in A plus delta_i is at most the largest i-th value in B, the rule of P_{eps,delta}. This is a strict partial
+    order. No set beats itself, because delta_i > 0. It is transitive, because the set order is transitive and A below
+    B gives max A <= max B in every coordinate. P_eps lies in P_{eps,delta}: a set that beats another with the
+    tolerances is strictly below it, because B below A would give max B <= max A.
     """
     if not sets:
         return []
-    P, st = _stack(sets)
-    M = _le_sets(P, P, st, st)
+    M = set_order_matrix(sets)
     if deltas is None:
         beats = M & ~M.T                                  # beats[i, j]: set i strictly below set j
     else:
-        beats = np.zeros_like(M)
-        for i, d in enumerate(deltas):
-            shift = np.zeros(P.shape[1])
-            shift[i] = d
-            Ps = P + shift[None, :]
-            beats |= _le_sets(Ps, P, st, st)              # shifted i below j
+        P, st = _stack(sets)
+        mx = np.maximum.reduceat(P, st, axis=0)           # (n, k): the largest value of each set per objective
+        beats = M & (mx[:, None, :] + deltas <= mx[None, :, :]).any(axis=2)
     np.fill_diagonal(beats, False)
     return [j for j in range(len(sets)) if not beats[:, j].any()]
 
@@ -369,8 +372,11 @@ class PolicyOutcome:
 
 def analyse_policy(game: Game, mapping: Mapping, ref: tuple[float, float], policy: Policy, ops: Operators,
                    eps: float) -> PolicyOutcome:
-    """BR_eps, W_eps, O_eps and membership of Q_eps of one policy on the operator grid."""
-    out = evaluate(game, policy, ops)
+    """BR_eps, W_eps, O_eps and membership of Q_eps of one policy on the operator grid.
+
+    Only the strategies at the policy count (`strategies_at`).
+    """
+    out = evaluate(game, policy, strategies_at(policy, ops))
     br = best_responses(out.profit, eps)
     F = mapping.objectives(out, ref)[br]
     G = mapping.constraints(out)[br]
@@ -431,7 +437,7 @@ def compute_truth(game_dict: dict, domains: KnobDomains, defs: MetricDefinitions
     rows, lo, hi = [], math.inf, -math.inf
     for knobs in m_knobs:
         pol = policy_from_knobs(knobs, domains, game)
-        out = evaluate(game, pol, ops)
+        out = evaluate(game, pol, strategies_at(pol, ops))
         lo, hi = min(lo, float(out.profit.min())), max(hi, float(out.profit.max()))
         a = analyse_policy(game, mapping, ref, pol, ops, eps)
         rows.append({"knobs": knobs, "n_br": a.n_br, "outcomes": a.outcomes.tolist(), "feasible": a.feasible,

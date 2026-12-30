@@ -13,6 +13,7 @@ package "zrt.data" as P_data {
     +is_reference: bool
     +reference_run: str
     +settings: RunSettings
+    +has_robotaxi: bool
   }
   class RunSettings {
     +sample_size: float
@@ -79,6 +80,7 @@ package "zrt.data" as P_data {
     PolicyEstimate
     Evaluation, Profile
     Experiment, SearchSettings
+    ZonesFile
   }
   class SearchResult {
     +experiment: str
@@ -99,6 +101,7 @@ package "zrt.data" as P_data {
     +from_yaml_text(text, cls) : Model
     +to_yaml_text(obj) : str
     +write_text_atomic(path, text) : None
+    +zone_problems(path, name_property, choices) : list[str]
   }
 }
 
@@ -159,7 +162,9 @@ package "zrt.data" as P_in {
   }
   class "knob functions" as F_knobs << (M,#FFF3B0) >> {
     +MONEY_KNOBS: tuple
+    +SERVICE_AREA_FORMS: tuple
     +knob_info(name) : KnobInfo
+    +normal_form(knob, form) : str | None
   }
   class MetricDefinitions {
     +experiment: str
@@ -523,6 +528,7 @@ package "zrt.reproducibility" as P_repro {
     +library_versions() : dict[str, str]
     +code_commit() : str
     +platform_changes(old, new) : list[str]
+    +run_seed(base, number) : int
   }
 }
 

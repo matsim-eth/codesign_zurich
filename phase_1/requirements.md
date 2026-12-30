@@ -145,8 +145,9 @@ Check: with `hostname` as the command, it prints the name of a login node and as
 
 ### The model and the jar on Euler
 
-Clone the model into your Euler home, with the read-only deploy token that Lorenzo gives you: a token user name and
-a token, with an expiry date. Never store a personal private key on Euler. Keep the token only on Euler: type these
+Clone the model into the folder `nobackup` of your Euler home, with the read-only deploy token that Lorenzo gives
+you: a token user name and a token, with an expiry date. Euler makes no backup of a folder with this name, so deleting
+your clone at the end of the project deletes the model there (Lorenzo, 30 Dec 2026). Never store a personal private key on Euler. Keep the token only on Euler: type these
 commands yourself, in your own SSH session on Euler, not through a coding agent. The two `read` commands ask for the
 token user name and the token; the token is not shown, and it does not enter the shell history.
 
@@ -156,18 +157,29 @@ module load git-lfs/3.5.1
 git lfs install
 read -r -p "Token user name: " TOKEN_USER
 read -r -s -p "Token: " TOKEN; echo
-git clone --branch model-v2 "https://$TOKEN_USER:$TOKEN@gitlab.nccr-automation.ch/zurich-robotaxi/model.git" $HOME/model
+mkdir -p $HOME/nobackup
+git clone --branch model-v2 "https://$TOKEN_USER:$TOKEN@gitlab.nccr-automation.ch/zurich-robotaxi/model.git" $HOME/nobackup/model
 unset TOKEN
 ```
 
-Check: `ls -l $HOME/model/scenario/zurich_population.xml.gz` shows about 224 MB. If it shows about 130 bytes, Git
-LFS did not download the large files: run `git -C $HOME/model lfs pull`, and check again. If it stays small, tell
-Lorenzo.
+Check: `ls -l $HOME/nobackup/model/scenario/zurich_population.xml.gz` shows about 224 MB. If it shows about 130
+bytes, Git LFS did not download the large files: run `git -C $HOME/nobackup/model lfs pull`, and check again. If it
+stays small, tell Lorenzo.
 
 On your work computer, write the location of the scenario into `scenario_dir` of your personal settings:
-`/cluster/home/<ETH user name>/model/scenario`.
+`/cluster/home/<ETH user name>/nobackup/model/scenario`.
 
-- The clone keeps the token in the file `$HOME/model/.git/config`. Your Euler home is private: only you can read it.
+If your clone is in `$HOME/model`, move it when none of your runs waits or runs, because a run reads the scenario there.
+On Euler:
+
+```text
+mkdir -p $HOME/nobackup
+mv $HOME/model $HOME/nobackup/model
+```
+
+Check: `git -C $HOME/nobackup/model describe --tags` prints `model-v2`. Then change `scenario_dir` as above.
+
+- The clone keeps the token in the file `$HOME/nobackup/model/.git/config`. Your Euler home is private: only you can read it.
 - Every later Git command in this clone that changes its files, such as `git checkout` or `git pull`, needs Git LFS:
   run the two `module load` commands above first, in each new login.
 - When the token expires, Git answers `Authentication failed`. Ask Lorenzo for a new token, and put it into the
@@ -176,7 +188,7 @@ On your work computer, write the location of the scenario into `scenario_dir` of
 ```text
 read -r -p "Token user name: " TOKEN_USER
 read -r -s -p "Token: " TOKEN; echo
-git -C $HOME/model remote set-url origin "https://$TOKEN_USER:$TOKEN@gitlab.nccr-automation.ch/zurich-robotaxi/model.git"
+git -C $HOME/nobackup/model remote set-url origin "https://$TOKEN_USER:$TOKEN@gitlab.nccr-automation.ch/zurich-robotaxi/model.git"
 unset TOKEN
 ```
 
@@ -234,7 +246,7 @@ RUN=$SCRATCH/zrt_test
 mkdir -p $RUN/work
 cd $RUN/work
 java -Djava.awt.headless=true -Xmx100g -jar $HOME/codesign_zurich/switzerland/target/switzerland.jar \
-  --config-path $HOME/model/scenario/zurich_config.xml \
+  --config-path $HOME/nobackup/model/scenario/zurich_config.xml \
   --config:controller.outputDirectory $RUN/output \
   --config:controller.lastIteration 1 \
   --config:eqasim:networkCalibration.calibrate agent,subpopulations

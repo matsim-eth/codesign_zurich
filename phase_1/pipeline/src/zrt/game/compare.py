@@ -18,8 +18,8 @@ import yaml
 
 from zrt.data import Experiment, KnobDomains, MetricDefinitions, SearchResult, load_yaml
 
-from .truth import (Game, Mapping, Truth, analyse_policy, evaluate, operator_grid_from_truth, operators_from_knobs,
-                    policy_from_knobs, reference_values)
+from .truth import (Game, Mapping, PolicyOutcome, Truth, analyse_policy, evaluate, operator_grid_from_truth,
+                    operators_from_knobs, policy_from_knobs, reference_values)
 
 DELTA_PI_SHARE = 0.01
 
@@ -46,6 +46,22 @@ def hypervolume(points: Any, ref: Any) -> float:
 def _union(sets: list[Any], k: int) -> np.ndarray:
     return np.concatenate([np.asarray(s, dtype=float).reshape(-1, k) for s in sets], axis=0) if sets \
         else np.zeros((0, k))
+
+
+def _largest(sets: list[Any], k: int) -> np.ndarray:
+    """One point per set of outcomes: the largest value of each objective over the set."""
+    return np.array([np.asarray(s, dtype=float).reshape(-1, k).max(axis=0) for s in sets]).reshape(-1, k)
+
+
+def _worst_case(true: PolicyOutcome, F: np.ndarray, G: np.ndarray, slack: np.ndarray) -> tuple[bool, bool]:
+    """Whether the estimated best responses of a policy show its worst case: (covered, break seen).
+
+    `F` and `G` are the true objectives and constraints of these responses, one row each. Covered: every true worst
+    outcome o has a response with o <= F + slack in every objective, up to rounding. Break seen: the policy is truly
+    feasible, or some response has some G > 0.
+    """
+    covered = all((o <= F + slack + 1e-9 * np.maximum(1.0, np.abs(o))).all(axis=1).any() for o in true.outcomes)
+    return bool(covered), bool(true.feasible or (G > 0).any())
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -112,7 +128,15 @@ def _check_copies(folder: Path | None, truth: Truth) -> list[str]:
 
 
 def compare(result: SearchResult, truth: Truth, sample_size: float, inputs_dir: Path | None = None) -> dict:
-    """The three acceptance measures and the data behind them.
+    """The acceptance measures and the data behind them.
+
+    Best-response share: the share of policies whose estimated best responses all have a true profit within
+    epsilon + delta_Pi of the best. Front in Q: all policies of the estimated front are truly feasible. Hypervolume
+    share: each policy gives one point, the largest value of each objective over its true worst outcomes; the
+    hypervolume of the points of the truly feasible policies of the estimated front, divided by that of the points of
+    P_{eps,delta}. Worst case found: the share of the policies of the search result whose estimated best responses
+    show the worst case (`_worst_case`, with the slack delta, or 0 if the search has none); a policy that is truly
+    infeasible and has no response with G > 0 counts as a missed break of the bound.
 
     `sample_size` is the one of the runs of the search (`run_settings.sample_size`): the search result does not
     record it. `inputs_dir` is the folder `inputs/` beside the search result; without it the game file and the bound
@@ -130,28 +154,35 @@ def compare(result: SearchResult, truth: Truth, sample_size: float, inputs_dir: 
     delta_pi = DELTA_PI_SHARE * truth.profit_range
     grid_ops, _ = operator_grid_from_truth(truth)
 
-    # 1. the estimated eps-best responses
-    ok_policies, details = 0, []
+    # 1. the estimated eps-best responses, and whether they show the worst case
+    slack = np.zeros(k) if result.delta is None else np.asarray(result.delta, dtype=float)
+    ok_policies, n_found, n_missed, details, analyses = 0, 0, 0, [], []
     for est in result.policies:
         pol = policy_from_knobs(est.policy.knobs, domains, game)
-        best = float(evaluate(game, pol, grid_ops).profit.max())
+        a = analyse_policy(game, mapping, ref, pol, grid_ops, eps)
+        analyses.append(a)
         if est.best_responses:
-            ops = operators_from_knobs([b.knobs for b in est.best_responses], domains, game)
-            gaps = best - evaluate(game, pol, ops).profit
-            worst_gap = float(gaps.max())
+            out = evaluate(game, pol, operators_from_knobs([b.knobs for b in est.best_responses], domains, game))
+            worst_gap = float((a.best_profit - out.profit).max())
+            F, G = mapping.objectives(out, ref), mapping.constraints(out)
         else:
             worst_gap = float("inf")
+            F, G = np.zeros((0, k)), np.zeros((0, len(mapping.constraint_bound)))
         ok = worst_gap <= eps + delta_pi
         ok_policies += ok
-        details.append({"policy": est.policy.knobs, "worst_profit_gap": worst_gap, "within": bool(ok)})
-    share = ok_policies / len(result.policies) if result.policies else float("nan")
+        covered, seen = _worst_case(a, F, G, slack)
+        n_found += covered and seen
+        n_missed += not seen
+        details.append({"policy": est.policy.knobs, "worst_profit_gap": worst_gap, "within": bool(ok),
+                        "worst_case_found": covered and seen, "missed_break_of_bound": not seen})
+    n = len(result.policies)
+    share = ok_policies / n if n else float("nan")
+    worst_share = n_found / n if n else float("nan")
 
     # 2. the estimated front lies in the true Q_eps; 3. its true worst outcomes
     front_sets, in_q, front_info = [], [], []
     for i in result.front:
-        est = result.policies[i]
-        pol = policy_from_knobs(est.policy.knobs, domains, game)
-        a = analyse_policy(game, mapping, ref, pol, grid_ops, eps)
+        est, a = result.policies[i], analyses[i]
         front_sets.append(a.outcomes)
         in_q.append(a.feasible)
         front_info.append({"policy": est.policy.knobs, "in_true_Q": a.feasible})
@@ -160,15 +191,17 @@ def compare(result: SearchResult, truth: Truth, sample_size: float, inputs_dir: 
     pd_sets = [np.array(p["outcomes"]) for p in truth.policies if p["in_P_delta"]]
     nadir = _union(q_sets, k).max(axis=0) if q_sets else np.full(k, np.nan)
     # only the front policies that are in the true Q_eps count: an infeasible policy adds nothing
-    hv_est = hypervolume(_union([s for s, ok in zip(front_sets, in_q) if ok], k), nadir) if q_sets else float("nan")
-    hv_true = hypervolume(_union(p_sets, k), nadir) if q_sets else float("nan")
-    hv_true_delta = hypervolume(_union(pd_sets, k), nadir) if q_sets else float("nan")
+    feasible_front = [s for s, ok in zip(front_sets, in_q) if ok]
+    hv_est, hv_true, hv_true_delta = (hypervolume(_largest(sets, k), nadir) if q_sets else float("nan")
+                                      for sets in (feasible_front, p_sets, pd_sets))
     ratio = hv_est / hv_true_delta if hv_true_delta > 0 else float("nan")
     return {
         "epsilon": eps, "delta": result.delta, "sample_size": sample_size, "delta_Pi": delta_pi,
         "profit_range": truth.profit_range, "unchecked_inputs": unchecked,
         "best_response_share": share, "best_response_pass": bool(share >= 0.9),
-        "n_policies": len(result.policies), "n_policies_within": int(ok_policies),
+        "n_policies": n, "n_policies_within": int(ok_policies),
+        "worst_case_share": worst_share, "n_policies_worst_case_found": int(n_found),
+        "n_policies_missed_break_of_bound": int(n_missed),
         "front_size": len(result.front),
         "front_in_true_Q": bool(in_q) and all(in_q),
         "hypervolume_reference_point": [float(x) for x in nadir],
@@ -238,7 +271,9 @@ def main(argv: list[str] | None = None) -> int:
     if report["unchecked_inputs"]:
         print(f"not checked against the truth, no copy in {inputs_dir}: {', '.join(report['unchecked_inputs'])}")
     print(f"best-response share {report['best_response_share']:.3f}, front in Q: {report['front_in_true_Q']}, "
-          f"hypervolume ratio {report['hypervolume_ratio']:.3f}; written to {out / 'report.yaml'}")
+          f"hypervolume ratio {report['hypervolume_ratio']:.3f}, worst case found {report['worst_case_share']:.3f} "
+          f"({report['n_policies_worst_case_found']}/{report['n_policies']}), missed break of the bound "
+          f"{report['n_policies_missed_break_of_bound']}; written to {out / 'report.yaml'}")
     return 0
 
 

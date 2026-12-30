@@ -11,7 +11,7 @@ from .run_file import Strategy
 class Profile(Model):
     municipality: Strategy
     operator: Strategy
-    seed: int | None = None   # the random seed of a repeated run; None: the seed of the run settings
+    seed: int | None = None   # the seed of a repeated run; None: the seed of the run's number
 
 
 class Evaluation(Model):

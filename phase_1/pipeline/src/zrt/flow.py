@@ -6,6 +6,7 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
     inputs/experiment.yaml       byte-for-byte copies of the experiment file, the knob domains and the metric
     inputs/knob_domains.yaml     definitions, made before the first run
     inputs/metric_definitions.yaml
+    inputs/zones.geojson         the shapes of the zones, when the experiment file names them
     evaluations.yaml             every evaluation so far (the checkpoint of a resume)
     reference_job.yaml           the job of the reference run; a resume polls it while `done` is false
     pending.yaml                 the batch being run: run ids, profiles, job ids and the evaluations of the runs
@@ -33,15 +34,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
+from pydantic import ValidationError
 
 from .builder import BuildError, RunBuilder, RunFolder
 from .data import (MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings,
-                   Profile, RunFile, RunRecord, SearchResult, dump_yaml, from_yaml_text, load_yaml, write_text_atomic)
+                   Profile, RunFile, RunRecord, RunSettings, SearchResult, dump_yaml, from_yaml_text, load_yaml,
+                   write_text_atomic, zone_problems)
 from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
 from .hosts import Host, files_are_here
 from .metrics import MetricExtractor, RunOutputs
 from .report import ReportBuilder, report_after_experiment, report_problems
-from .reproducibility import library_versions, platform_changes, platform_record
+from .reproducibility import library_versions, platform_changes, platform_record, run_seed
 
 log = logging.getLogger(__name__)
 
@@ -297,12 +300,14 @@ class ExperimentFlow:
                   self.evaluations_path)
 
     def _input_sources(self) -> dict[str, Path]:
-        """The input files by their key: the three files of every experiment, resolved as the flow resolves them to
-        load them, and the extra inputs.
+        """The input files by their key: the three files of every experiment and the zones file if the experiment
+        names one, resolved as the flow resolves them to load them, and the extra inputs.
         """
         folder = self.experiment_file.parent
+        zones = self.experiment.zones
         return {"experiment": self.experiment_file, "knob_domains": folder / self.experiment.knob_domains,
-                "metric_definitions": folder / self.experiment.metric_definitions, **self.extra_inputs}
+                "metric_definitions": folder / self.experiment.metric_definitions,
+                **({"zones": folder / zones.file} if zones is not None else {}), **self.extra_inputs}
 
     def _store_inputs(self) -> dict[str, str]:
         """Copy the input files, byte for byte, to `<results_dir>/inputs/`; return their paths relative to it.
@@ -313,7 +318,8 @@ class ExperimentFlow:
         if self._stored_inputs is not None:  # checked and copied at the first call only
             return self._stored_inputs
         sources = self._input_sources()
-        copies = {key: self.results_dir / "inputs" / f"{key}.yaml" for key in sources}
+        copies = {key: self.results_dir / "inputs" / (f"{key}.geojson" if key == "zones" else f"{key}.yaml")
+                  for key in sources}
         data = {key: path.read_bytes() for key, path in sources.items()}
         if not self.overwrite_inputs:
             for key, copy in copies.items():
@@ -338,6 +344,7 @@ class ExperimentFlow:
             "experiment_id": exp.experiment_id,
             "purpose": exp.purpose,
             "files": self._store_inputs(),
+            **({"zones": {"name_property": exp.zones.name_property}} if exp.zones is not None else {}),
             "run_settings": exp.run_settings.model_dump(mode="json"),
             "epsilon": exp.search.epsilon if exp.search is not None else None,
             "status": status,
@@ -394,6 +401,8 @@ class ExperimentFlow:
             problems.append(f"scenario and reference_scenario differ in {', '.join(fields)}: a reference run has "
                             f"the scenario of the runs of its experiment")
         problems += self.domains.check_people(exp.scenario.people_knobs)
+        problems += self._service_area_problems()
+        problems += self._profile_problems()
         defs = self.definitions
         keep = exp.run_settings.outputs_to_keep
         for path in self._provider_paths():
@@ -431,6 +440,38 @@ class ExperimentFlow:
         return problems + report_problems(self.report_builder, self.report_file, self.experiment.experiment_id,
                                           self.results_dir)
 
+    def _service_area_problems(self) -> list[str]:
+        """The problems of the service area: its form, the zones file, and a fleet for an empty area."""
+        exp, problems = self.experiment, []
+        area = self.domains.get("service_area")
+        streets = area is not None and area.form == "streets"
+        if streets:
+            problems.append("knob 'service_area' has the form 'streets': a service area given as a list of streets "
+                            "is not implemented, use zones")
+        if exp.zones is not None:
+            choices = [] if area is None or streets else area.choices or []
+            problems += zone_problems(self.experiment_file.parent / exp.zones.file, exp.zones.name_property, choices)
+        fleet = self.domains.get("fleet_size")
+        if exp.search is None or area is None or fleet is None or area.fixed_value not in (None, []):
+            return problems
+        allows_zero = fleet.contains(0) if fleet.fixed_value is None else fleet.fixed_value == 0
+        if not allows_zero:
+            problems.append("the service area can be empty, and then the only fleet is 0, but the domain of "
+                            "fleet_size does not contain 0: let fleet_size contain 0, or fix service_area to a "
+                            "set with a zone")
+        return problems
+
+    def _profile_problems(self) -> list[str]:
+        """The profiles of a pilot that make no valid run file with the fixed knobs of the domains, with the reasons."""
+        problems = []
+        for i, profile in enumerate(self.experiment.profiles):
+            try:
+                self.run_file_for(profile, i)
+            except ValidationError as exc:
+                reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
+                problems.append(f"profile {i + 1} of the experiment file makes no valid run: {reasons}")
+        return problems
+
     def check(self) -> None:
         """Raise ValueError with one message that lists every problem of the pre-flight."""
         problems = self.preflight()
@@ -439,10 +480,15 @@ class ExperimentFlow:
 
     # -- run files ---------------------------------------------------------------------------------
 
+    def _settings_of(self, number: int | str, seed: int | None = None) -> RunSettings:
+        """The run settings of one run: the seed is `seed`, or the seed of the run's number and the base seed."""
+        settings = self.experiment.run_settings
+        return settings.model_copy(update={"seed": run_seed(settings.seed, number) if seed is None else seed})
+
     def reference_run_file(self) -> RunFile:
         return RunFile(run_id=self.reference_id, experiment=self.experiment.experiment_id,
                        scenario=self.experiment.reference_scenario, is_reference=True,
-                       settings=self.experiment.run_settings)
+                       settings=self._settings_of("ref"))     # no run has the number "ref": a seed of its own
 
     def _complete(self, profile: Profile) -> Profile:
         """The profile with the fixed knobs of the domains; the given profile is not changed."""
@@ -452,9 +498,7 @@ class ExperimentFlow:
 
     def run_file_for(self, profile: Profile, index: int) -> RunFile:
         exp = self.experiment
-        settings = exp.run_settings
-        if profile.seed is not None:      # a repeated run of the search's reserve has its own seed
-            settings = settings.model_copy(update={"seed": profile.seed})
+        settings = self._settings_of(index, profile.seed)     # a profile of the search's reserve gives its seed
         profile = self._complete(profile)
         return RunFile(run_id=f"{exp.experiment_id}-r{index:04d}", experiment=exp.experiment_id,
                        scenario=exp.scenario, municipality=profile.municipality, operator=profile.operator,
