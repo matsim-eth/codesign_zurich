@@ -300,7 +300,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): \texttt{zrt.builder.RunBuilder}.
   \begin{itemize}
     \item It checks the run file against the knob domains (for a reference run, only the knobs of the people)
-    and the model tag of the scenario copy.
+    and the model tag of the scenario copy. The run file names every knob of the municipality and of the operator that
+    the domains hold, the fixed ones included, because the builder completes nothing.
     \item It then writes the run folder: the run file, the config overrides (\path{overrides.yaml}, one
     \texttt{-{}-config:<key> <value>} each), the runner options (\path{runner_options.yaml}, one
     \texttt{-{}-<name> <value>} each), the files that the knobs need, and \path{build_info.yaml}.
@@ -370,6 +371,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
     in a row (24 hours at one poll per minute), the executor cancels the job and records the run as failed, with the
     job's number. An error that does not come from the host (its connection, Slurm or a file), such as a run file that
     is not valid, does not pass with time: it counts apart, and 10 failures in a row are enough.
+    \item \texttt{sacct} has a time-out of 120 s. Its empty answer, usual for some seconds after a submission, counts as
+    a poll that fails. \texttt{sbatch} has a time-out of 300 s: if its answer does not come, the run is recorded as
+    failed and is not submitted again, because its job may run. The message gives the command that looks for the job.
+    \item A location of the personal settings may hold a variable, for example \texttt{\$SCRATCH}. If the variable is
+    not set on the host, or is empty, the program stops with its name.
   \end{itemize}
 \end{itemize}
 \blockhead{Acceptance criteria}
@@ -403,7 +409,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     not divided by $s$; the core divides the values of a metric marked \texttt{extensive} by $s$
     (\texttt{scoping.tex}, \emph{Scheme}). A provider whose quantity needs the width of its bins, such as
     volume/capacity, receives the width in its parameters (\texttt{quantity\_params}); the time bins of the
-    definition set only the parts. An element difference needs element identifiers that are unique in each run.
+    definition set only the parts. An element difference needs element identifiers that are unique in each run, and at
+    least one that both runs have: without one, the metric is missing.
     \item \textbf{Order of the lines} (30 Dec 2026): two equal runs write the same lines, but some files hold them in
     another order: the events, the movements and the activities of the robotaxis, the link statistics and the PT link
     volumes. A sum of decimal numbers in another order can change its last digit, and the optimiser then chooses other
@@ -418,7 +425,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
     value, and the part is left out of the outer aggregation. So is a part whose total weight is
     zero, if its inner aggregator divides by the total weight (every one but
     sum, max and min). A metric with every part left out is missing. The parts may weigh in the outer
-    aggregator by their number of elements or by a column; an empty part has the weight 0.
+    aggregator by their number of elements or by a column; an empty part has the weight 0. Sum, max and min take no
+    weights: the program refuses a definition that gives them some.
+    \item \textbf{Precision near 0}: the power mean with $\rho$ near 0 is computed around the weighted mean of
+    $\ln y_i$, and the Kolm--Pollak index with $\alpha$ near 0 around the weighted mean of $y_i$. The plain formulas
+    lose their digits there.
     \item \textbf{Tables of the parts} (30 Dec 2026; Jira task \emph{Tables per part in the metric record}): a
     diagnostic with the key \texttt{keep\_parts} gives one value per part instead of one number (\texttt{scoping.tex},
     \emph{Diagnostics}), for example the delay of each link. The core writes a table with one row per part: the key of
@@ -936,9 +947,13 @@ One per experiment.
 
 Keys (Lorenzo, 21 Dec 2026): \texttt{experiment} and \texttt{knobs}. Each entry of \texttt{knobs}:
 \texttt{knob}, \texttt{type}, \texttt{dimension}, \texttt{lower}, \texttt{upper}, \texttt{choices},
-\texttt{unit}, \texttt{fixed\_value} and \texttt{form}. The package fixes the owner and the type
-of a knob. A free placement knob is not searched. The form is checked against the form of the domains, and the
+\texttt{unit}, \texttt{fixed\_value} and \texttt{form}. The key \texttt{experiment} is information only: no part of the
+program compares it. The package fixes the owner and the type
+of a knob. A free placement knob is not searched. A placement rule is one of the \texttt{choices}, if the domain has
+them. The form is checked against the form of the domains, and the
 applier of the knob implements it.
+The tax rates, the subsidy rates, the incentives and the fleet size are not negative (\texttt{scoping.tex},
+\emph{Knobs}), so their \texttt{lower} is at least 0.
 The bounds of an integer knob are integers. A free knob, without \texttt{fixed\_value}, has at least two values,
 and so has each component of a free integer knob: a knob with one value is a fixed knob (Lorenzo, 29 Dec 2026).
 A run reads the knobs of the people from its scenario. So the scenario names each knob of the people that the domains
@@ -1088,7 +1103,7 @@ One per experiment.
 \typerow{best responses}{for each policy, the estimated $\mathrm{BR}_\varepsilon$ points with the probability that each is an $\varepsilon$-best response, the $W_\varepsilon$ points, and the standard deviation of the worst outcomes}{---}
 \typerow{feasible policies}{for each policy, the probability that every constraint holds at all its $\varepsilon$-best responses, and whether the policy counts as feasible (section \emph{Search driver}, \emph{Safety margin of the constraints}): the estimated set $Q_\varepsilon$}{---}
 \typerow{front}{the indices of the policies of the estimated front $P_{\varepsilon,\delta}$}{---}
-\typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
+\typerow{method}{the search method and its settings: among others $\varepsilon$, the level $p$, the budget and its reserve, the sizes of the first design and of the batches, and the seed}{chosen in the Jira epic \emph{Search method}}
 \typerow{versions}{the versions that made the result (Lorenzo, 29 Dec 2026): Python; the package \texttt{zrt}, as a checksum of its source files, without the command line, the report and the start of the container, which compute nothing of a search; PyTorch, BoTorch, GPyTorch, linear\_operator, numpy, SciPy and pandas; the git commit, for information}{a seeded search repeats only with the same versions; \path{phase_1/pipeline/constraints.txt} lists the tested versions}
 \typerow{platform}{the operating system with its version, the processor type (such as x86-64), whether the numerical settings are fixed, the model name of the processor, for information, and the identity of the container image, if the search ran in it (Lorenzo, 29 and 30 Dec 2026)}{never the name of the computer}
 \tabend
@@ -1839,6 +1854,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{Metrics from the money flows (Jira task \emph{Metrics from the money flows $\Pi$ and $B$}; sections \emph{Metric definitions}, \emph{Metric extraction} and \emph{Test game}): a metric with the key \texttt{money\_flow} takes the value of $\Pi$ or $B$, with its sense, role and bound; 857 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{a1fac1115}}
 \quadrow{30 Dec 2026}{The service type and the rebalancing (Jira task \emph{Service type and rebalancing as run settings}; sections \emph{Run builder}, \emph{Run file}, \emph{Service type} and \emph{Rebalancing}): two run settings, \texttt{service\_type} and \texttt{rebalancing}, each applied by the applier of its owner; the pre-flight check and the builder read the robotaxi settings in one place, so the check also finds a missing applier when the limit on the predicted wait is 0 s; 875 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{c20eaae9a}}
 \quadrow{30 Dec 2026}{Tables of the parts (Jira task \emph{Tables per part in the metric record}; sections \emph{Metric extraction}, \emph{Metric definitions}, \emph{Metric record}, \emph{Results folder} and \emph{Experiment flow}): a diagnostic with the key \texttt{keep\_parts} writes a table with one value per part, and the metric record names the table; 918 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}, \path{phase_1/classes_search_metrics.puml}}{\texttt{49c38b91c}}
+\quadrow{30 Dec 2026}{The smaller points of the review of the package (Jira task \emph{Smaller points of Ilia's review of pull request \#1}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Knob domains} and \emph{Search result}): the run file names every fixed knob of the domains; the calls to Slurm have time-outs, and a run is not submitted again after one; a variable that is not set stops the program with its name; an element difference without a common element is missing, not 0; sum, max and min take no weights; the power mean and the Kolm--Pollak index keep their digits near 0; the domains respect the signs of the knobs; the search result names more settings; 988 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{02ce20b66}, \texttt{012abc05c}, \texttt{bebbeb988}}
 \tabend
 
 \needspace{0.4\textheight}
