@@ -66,7 +66,8 @@ def platform_record() -> dict[str, str]:
     else:
         settings = f"one thread, {'baseline instruction set' if _X86_64 else 'instruction set of the processor'}"
     return {"system": system, "machine": "x86-64" if _X86_64 else platform.machine(), "processor": _processor(),
-            "numerical_settings": settings}
+            "numerical_settings": settings,
+            **({"container": os.environ["ZRT_IMAGE"]} if "ZRT_IMAGE" in os.environ else {})}
 
 
 def _digest(folder: Path) -> str:
@@ -91,6 +92,11 @@ def _commit(folder: Path) -> str:
     return f"{head}+changes" if changes else head
 
 
+def code_commit() -> str:
+    """The git commit of the code: ZRT_COMMIT when it is set, otherwise the commit of the package's checkout."""
+    return os.environ.get("ZRT_COMMIT") or _commit(Path(__file__).resolve().parent)
+
+
 def library_versions() -> dict[str, str]:
     """The versions of the code that computes a search. `commit` is information for a reader only."""
     def installed(name: str) -> str:
@@ -105,7 +111,7 @@ def library_versions() -> dict[str, str]:
     except ImportError:
         torch_version = "missing"
     package = Path(__file__).resolve().parent
-    return {"python": platform.python_version(), "zrt": _digest(package), "commit": _commit(package),
+    return {"python": platform.python_version(), "zrt": _digest(package), "commit": code_commit(),
             "torch": torch_version,
             **{name: installed(name) for name in ("botorch", "gpytorch", "linear_operator", "numpy", "scipy",
                                                   "pandas")}}

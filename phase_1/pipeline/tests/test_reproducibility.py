@@ -151,3 +151,17 @@ def test_the_test_process_has_fixed_settings():
     torch = pytest.importorskip("torch")
     assert os.environ["OMP_NUM_THREADS"] == "1" and torch.get_num_threads() == 1
     assert rp.platform_record()["numerical_settings"].startswith("one thread")
+
+
+def test_the_container_entry_and_the_commit_come_from_the_environment(monkeypatch):
+    monkeypatch.delenv("ZRT_IMAGE", raising=False)
+    monkeypatch.delenv("ZRT_COMMIT", raising=False)
+    outside = rp.platform_record()
+    assert "container" not in outside
+    monkeypatch.setenv("ZRT_IMAGE", "zrt:abc")
+    monkeypatch.setenv("ZRT_COMMIT", "123456789+changes")
+    inside = rp.platform_record()
+    assert list(inside)[-1] == "container" and inside["container"] == "zrt:abc"
+    assert rp.code_commit() == "123456789+changes" == rp.library_versions()["commit"]
+    assert rp.platform_changes(outside, inside) == ["container: nothing -> zrt:abc"]
+    assert rp.platform_changes(inside, {**inside, "processor": "another processor"}) == []

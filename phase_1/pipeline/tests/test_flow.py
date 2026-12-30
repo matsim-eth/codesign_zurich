@@ -1372,3 +1372,15 @@ def test_an_extra_input_is_kept_and_a_change_stops_the_resume(tmp_path):
     assert submitted == ["toy-ref", "toy-r0000"] and copy.read_text(encoding="utf-8") == "a: 1\n"
     make_flow(tmp_path, host, extra, extra_inputs={"game": game}, overwrite_inputs=True).run()
     assert copy.read_bytes() == game.read_bytes()
+
+
+def test_a_search_started_outside_the_container_does_not_go_on_inside_it(tmp_path, one_run_driver, monkeypatch):
+    monkeypatch.delenv("ZRT_IMAGE", raising=False)
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, SEARCH).run()
+    monkeypatch.setenv("ZRT_IMAGE", "zrt:abc")
+    with pytest.raises(ValueError, match="container: nothing -> zrt:abc"):
+        make_flow(tmp_path, host, SEARCH).run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    make_flow(tmp_path, host, SEARCH, accept_platform=True).run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]

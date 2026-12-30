@@ -1,7 +1,7 @@
 @startuml classes_data
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 1 of 9): the data objects of the runs in zrt.data
+title Phase 1, level 2 (view 1 of 10): the data objects of the runs in zrt.data
 
 package "zrt.data" as P_data {
   class RunFile {
@@ -125,7 +125,7 @@ endlegend
 @startuml classes_data_inputs
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 2 of 9): the knobs and the metric definitions in zrt.data
+title Phase 1, level 2 (view 2 of 10): the knobs and the metric definitions in zrt.data
 
 package "zrt.data" as P_in {
   class KnobDomains {
@@ -242,7 +242,7 @@ endlegend
 @startuml classes_hosts_builder
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 3 of 9): classes of zrt.hosts and zrt.builder
+title Phase 1, level 2 (view 3 of 10): classes of zrt.hosts and zrt.builder
 
 package "zrt.builder" as P_build {
   class RunBuilder {
@@ -376,6 +376,7 @@ package "zrt.hosts" as P_hosts {
   class HostError
   class "hosts functions" as F_hosts << (M,#FFF3B0) >> {
     +check_safe_path(path, what) : str
+    +files_are_here(host) : bool
   }
 }
 
@@ -417,7 +418,7 @@ endlegend
 @startuml classes_executor_flow
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 4 of 9): classes of zrt.executor, zrt.flow, zrt.report, zrt.cli and zrt.reproducibility
+title Phase 1, level 2 (view 4 of 10): classes of zrt.executor, zrt.flow, zrt.report, zrt.cli and zrt.reproducibility
 
 package "zrt.cli" as P_cli {
   class "cli functions" as F_cli << (M,#FFF3B0) >> {
@@ -431,6 +432,8 @@ package "zrt.cli" as P_cli {
     +cmd_run(args, settings, factory) : int
     +cmd_experiment(args, settings, factory) : int
     +cmd_report(args, settings, factory) : int
+    +cmd_container(args, settings, factory) : int
+    +run_command(args, settings, host_factory) : int
   }
 }
 
@@ -505,6 +508,8 @@ package "zrt.flow" as P_flow {
   class "flow functions" as F_flow << (M,#FFF3B0) >> {
     +inside_git_repository(path) : bool
     +glob_matches(path, pattern) : bool
+    +cache_in_repository(cache_dir) : str | None
+    +results_folder(settings, experiment_id, results_dir) : Path
   }
 }
 
@@ -513,6 +518,7 @@ package "zrt.reproducibility" as P_repro {
     +fix_settings() : None
     +platform_record() : dict[str, str]
     +library_versions() : dict[str, str]
+    +code_commit() : str
     +platform_changes(old, new) : list[str]
   }
 }
@@ -525,6 +531,8 @@ package "zrt.report" as P_rep {
     +load_report_builder(import_path) : ReportBuilder
     +report_experiments(report_file) : list[str]
     +build_report(builder, report_file, experiments_root) : Path
+    +report_problems(report_builder, report_file, experiment_id, results_dir) : list[str]
+    +report_after_experiment(builder, report_file, experiment_id, results_dir) : tuple
   }
   class ReportNotReady {
     +missing: dict[str, str]
@@ -617,5 +625,96 @@ legend bottom left
 <back:#DDDDDD> X </back> a class drawn in another view
 <$sym_holds> holds
 <$sym_uses> creates, calls or reads
+endlegend
+@enduml
+
+@startuml classes_container
+!include uml_style.iuml
+top to bottom direction
+title Phase 1, level 2 (view 5 of 10): classes of zrt.container, which runs an experiment in the container
+
+class "cli functions" as F_cli << (X,#DDDDDD) >>
+class Host << (X,#DDDDDD) >>
+
+package "zrt.container.outside" as P_out {
+  class "outside functions" as F_out << (M,#FFF3B0) >> {
+    +run_in_container(args, settings, factory, engine) : int
+    +serve(process, host, start) : int
+    +check(settings, store) : int
+  }
+}
+
+package "zrt.container.~__main~__" as P_main {
+  class "main functions" as F_main << (M,#FFF3B0) >> {
+    +main() : int
+  }
+}
+
+package "zrt.container.relay" as P_relay {
+  class RelayHost {
+    +files_are_here: bool
+    +run(command, login_shell, check, timeout) : CommandResult
+    +write_text(path, text) : None
+    +read_text(path) : str
+    +exists(path) : bool
+    +mkdir(path) : None
+    +put(local, remote) : None
+    +get(remote, local) : None
+    +expand(path) : str
+  }
+  class "relay functions" as F_relay << (M,#FFF3B0) >> {
+    +answer(host, line, local) : str
+  }
+}
+
+package "zrt.container.image" as P_img {
+  class "image functions" as F_img << (M,#FFF3B0) >> {
+    +image_id() : str
+    +image_name() : str
+    +path_inside(path) : str
+    +path_outside(path) : Path
+    +find_engine(settings) : Docker | Apptainer
+    +build(wheels) : str
+    +write_sif(folder) : Path
+  }
+  class Docker {
+    +missing() : str | None
+    +command(name, mounts, env) : list[str]
+  }
+  class Apptainer {
+    +folder: Path
+    +file: Path
+    +missing() : str | None
+    +command(name, mounts, env) : list[str]
+  }
+  class Mount << (D,#C7E3F0) >> {
+    +source: Path
+    +writable: bool
+    +target: str
+  }
+}
+
+F_cli .right.> F_out
+F_out .up.> F_main
+F_main .down.> F_cli
+F_out .down.> Host
+RelayHost .down.|> Host
+F_main .down.> RelayHost
+F_out .down.> F_relay
+F_out .down.> F_img
+F_out .down.> Docker
+F_out .down.> Apptainer
+F_img .left.> Docker
+F_img .right.> Apptainer
+Docker .down.> Mount
+Apptainer .down.> Mount
+
+legend bottom left
+<back:#ADD1B2> C </back> a class
+<back:#C7E3F0> D </back> a dataclass
+<back:#FFF3B0> M </back> the functions of a module
+<back:#DDDDDD> X </back> a class drawn in another view
+<$sym_uses> creates, calls or reads
+<$sym_offers> implements a Protocol
 endlegend
 @enduml

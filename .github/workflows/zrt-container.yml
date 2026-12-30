@@ -1,0 +1,39 @@
+# Repeats a small search of the test game in the container, on a computer of GitHub, and compares it with the stored
+# result (phase_1/spec.tex, Container). It uses only this public repository and invented numbers: no file and no value
+# of the model, no secret, no access to Euler.
+name: zrt container
+
+on:
+  pull_request:
+    paths:
+      - 'phase_1/pipeline/**'
+      - '.github/workflows/zrt-container.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: phase_1/pipeline
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+    - name: Install zrt
+      run: python -m pip install -c constraints.txt -e .
+    - name: Personal settings (the template, without values)
+      run: cp ../settings.template.yaml ../settings.local.yaml
+    - name: Build the image
+      run: zrt container build
+    - name: Compare with the stored result
+      run: zrt container check

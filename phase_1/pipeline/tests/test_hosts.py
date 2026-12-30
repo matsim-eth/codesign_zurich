@@ -246,3 +246,9 @@ def test_ssh_from_settings():
 def test_command_result_fields():
     r = CommandResult(0, "o", "e")
     assert (r.returncode, r.stdout, r.stderr) == (0, "o", "e")
+
+
+def test_two_copies_get_their_own_temporary_name(tmp_path):
+    """The process number is the same in every container, so it cannot tell two copies apart."""
+    names = {hosts._unique_sibling(tmp_path / "run1").name for _ in range(20)}
+    assert len(names) == 20 and all(n.startswith("run1.part-") for n in names)

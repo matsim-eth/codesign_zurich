@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -62,13 +63,9 @@ def check_safe_path(path: str, what: str = "path") -> str:
 
 
 def _unique_sibling(target: Path) -> Path:
-    """A name beside `target` that does not exist yet, for a copy that is renamed when complete."""
-    n = 0
-    while True:
-        part = target.with_name(f"{target.name}.part-{os.getpid()}-{n}")
-        if not part.exists():
-            return part
-        n += 1
+    """A new name beside `target`, for a copy that is renamed when complete."""
+    # random, not the process number: in a container every process has the same number
+    return target.with_name(f"{target.name}.part-{uuid.uuid4().hex[:8]}")
 
 
 def _checked(command: str, result: CommandResult, check: bool) -> CommandResult:
@@ -143,6 +140,11 @@ class LocalHost:
         if "$" not in path and not path.startswith("~"):
             return path
         return self.run(f"echo {path}").stdout.strip()
+
+
+def files_are_here(host: Host) -> bool:
+    """Whether the files of the runs lie on this computer, so that nothing is copied."""
+    return isinstance(host, LocalHost) or getattr(host, "files_are_here", False)
 
 
 class SshHost:
