@@ -387,13 +387,15 @@ waiting time & the sum of the waiting times in PT legs and robotaxi rides & h & 
 \endgroup
 
 \begin{itemize}
-  \item Open (Ilia): the quantity of a welfare metric with the role objective or constraint, \emph{utility} or
-  \emph{logsum}. The expected value of \emph{utility} over the choice is the logsum minus the entropy of the choice
-  probabilities, so it can fall when an option gets better. The logsum cannot.
-  \item Money: a difference $\Delta u(p)$ of the utility of one person $p$ is $\Delta u(p)/|\beta_c(p)|$ in CHF,
-  with $\beta_c(p)$ the person's cost coefficient in the mode-choice model. This coefficient depends on the distance of
-  the trip. Open (Ilia): the coefficient of a trip of a reference distance, a parameter of the metric, or one
-  coefficient for each trip. A level of utility has no value in money.
+  \item A welfare metric with the role objective or constraint uses the quantity \emph{logsum}; \emph{utility} is a
+  diagnostic (Ilia, 30 Dec 2026). The expected value of \emph{utility} over the choice is the logsum minus the
+  entropy of the choice probabilities, so it can fall when an option gets better. The logsum cannot.
+  \item Money: a difference $\Delta u(p)$ of the utility of one person $p$ is
+  $\Delta u(p)/|\beta_c^{\mathrm{ref}}|$ in CHF. In the mode-choice model, the cost coefficient is a function of the
+  distance of the trip and of the income of the person. $\beta_c^{\mathrm{ref}}$ is its value at a reference distance
+  and a reference income, parameters of the metric, the same for every person and every trip, not one coefficient
+  for each trip (Ilia, 30 Dec 2026). So a unit of utility has one value in CHF. Such an amount is no payment: it is
+  not added to a money flow. A level of utility has no value in money.
   \item Partition key $\kappa$: groups by one attribute or by a product of attributes: income (quantiles), age
   (bands), sex, employment, home district, PT quality class of the home, PT subscriptions; or none.
   \item Example: $c$ = element difference (the change of each person), $A_{\mathrm{in}}$ = mean,
