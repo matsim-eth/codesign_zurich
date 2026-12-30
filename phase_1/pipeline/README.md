@@ -50,9 +50,10 @@ experiments need them.
 `python -m pip freeze` shows the versions of `constraints.txt` (torch may end in `+cpu`).
 
 **The same result again.** A search gives the same result, to the last digit, with the same inputs, the same code, the
-same library versions and the same operating system. The number of threads and the instruction set of the processor
-also change the last digits. So `zrt` fixes them itself when it is imported: one thread and, on x86-64 processors, the
-oldest instruction set of the libraries. It overrides the settings of your shell. In your own script, import `zrt`
+same library versions and the same operating system. The number of threads and the processor also change the last
+digits. So `zrt` fixes what depends on them: one thread, the oldest instruction set of the libraries on x86-64
+processors, and numpy and SciPy for 15 functions of PyTorch whose last digit differs between processors of Intel and of
+AMD. It overrides the settings of your shell. In your own script, import `zrt`
 before numpy, SciPy and PyTorch. The search result records everything that decides the arithmetic, in its fields
 `versions` and `platform`. Check: `platform` has `numerical_settings: one thread, baseline instruction set`.
 A computer with another operating system gives other last digits. The container of section 3.6 gives every computer the
@@ -444,7 +445,8 @@ zrt container check
   `container/Dockerfile` and `container/requirements.lock`. When one of them changes, build the image again.
 - The second command repeats a small search of the test game (section 3.5) and compares it with
   `container/check_result.yaml`. It needs about 3 minutes. Check: it prints that the container gives the stored result.
-  If it names a difference instead, tell Lorenzo before you start an experiment.
+  If it names a difference instead, send its message to Lorenzo before you start an experiment. The message names your
+  processor, the first line that differs and the runs that differ.
 - A computer with an Apple processor runs the image too, by translation. It is slower there (not tested).
 
 **Run an experiment.** Add `--container` to the command:
@@ -458,8 +460,9 @@ zrt experiment examples/game/experiment.yaml --host game --container
 - The program in the container gets no key and needs no network; Docker switches its network off. The program outside
   makes the calls to Euler for it, with your SSH agent, as without a container.
 - The container sees these folders of your computer, and nothing else: the code of `zrt`, the folders of `PYTHONPATH`,
-  and the folders of the experiment file, of the knob domains and of the metric definitions, all read-only; the cache folder
-  and the results folder, to write. A provider or an applier that reads a file of its own must find it in one of them.
+  and the folders of the experiment file, of the knob domains and of the metric definitions, all read-only; with
+  `--host local`, the root folder of the runs, read-only; the cache folder and the results folder, to write. A provider
+  or an applier that reads a file of its own must find it in one of them.
 - The packages in the container are those of `container/requirements.lock`. Your providers and appliers can import
   only these. The report builder runs outside the container, with the packages of your own environment.
 - The messages show the paths as the container sees them. On Windows, `/c/Users/...` is `C:\Users\...`.
@@ -494,6 +497,8 @@ line, and give the folder to the build:
 python -m pip download --dest <folder> --no-deps --require-hashes --only-binary=:all: --implementation cp --python-version 3.12 --abi cp312 --abi abi3 --abi none --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 --platform any --extra-index-url https://download.pytorch.org/whl/cpu -r container/requirements.lock
 zrt container build --wheels <folder>
 ```
+
+For the file of Euler, give both options: `zrt container build --wheels <folder> --sif <folder of the file>`.
 
 **New versions of the packages.** The first lines of `container/lock.py` give the steps. New versions make a new image,
 and they can change the digits: `zrt container check --store` then replaces the stored result.
