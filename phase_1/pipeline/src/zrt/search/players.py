@@ -17,6 +17,7 @@ from botorch.acquisition.objective import GenericMCObjective
 from botorch.optim import optimize_acqf
 from botorch.sampling.normal import SobolQMCNormalSampler
 from botorch.utils.transforms import t_batch_mode_transform
+from gpytorch.settings import cholesky_jitter
 
 from zrt.data import Profile, Strategy
 
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 _MC_SAMPLES = 64
 _FEASIBILITY_DRAWS = 1024     # joint posterior draws behind the verdict on the constraints
 _FEASIBILITY_SEED = 15485863  # its offset from the municipality's seed: the profit, then one seed per constraint
+_JITTER = 1e-8                # GPyTorch's constant for a covariance matrix, here a share of the outcome's variance
 
 
 def _sampler(seed: int, n: int = _MC_SAMPLES) -> SobolQMCNormalSampler:
@@ -37,11 +39,22 @@ def _sampler(seed: int, n: int = _MC_SAMPLES) -> SobolQMCNormalSampler:
 
 
 def _joint_draws(model, inputs: torch.Tensor, n: int, seed: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """The posterior mean of a one-outcome model at `inputs` and n joint draws of it, shapes (m,) and (n, m)."""
+    """The posterior mean of a one-outcome model at `inputs` and n joint draws of it, shapes (m,) and (n, m).
+
+    The covariance matrix of many near points is almost singular. If its factorisation fails, GPyTorch adds a constant
+    to its diagonal, by default 1e-8 in the squared unit of the outcome. This is too much for an outcome with small
+    values, whose draws become too wide, and too little for one with large values. Here the constant is a share of the
+    variance of the outcome, so the draws do not depend on its unit. An outcome with the same value in every run (a
+    standard deviation below 1e-8, the limit of `Standardize`) has no variance: its draws are this value.
+    """
+    outcome = model.outcome_transform
     with torch.no_grad():
         post = model.posterior(inputs)
-        draws = _sampler(seed, n)(post).reshape(n, len(inputs))
-        return post.mean.reshape(-1), draws
+        mean = post.mean.reshape(-1)
+        if float(model.train_targets.abs().max()) < 0.5:      # standardised: at least 0.7, unless all are the same
+            return mean, outcome.means.reshape(1, 1).expand(n, len(inputs))
+        with cholesky_jitter(double_value=_JITTER * float(outcome.stdvs) ** 2):
+            return mean, _sampler(seed, n)(post).reshape(n, len(inputs))
 
 
 class Player(ABC):
