@@ -80,7 +80,7 @@ merged.
 - The repository is a fork of `eqasim-org/eqasim-java`, so GitHub's own button proposes that repository and its
   branch `main` as the base of a new pull request. The address above sets `matsim-eth/codesign_zurich` and
   `cmdp_codesign` instead.
-- Run the tests on your machine before asking for a review: the continuous integration runs only on `develop`.
+- Run the tests on your machine before asking for a review: GitHub runs the Java tests only on `develop`.
   The command below runs the tests of `core` and `switzerland`, and does not stop at a failed test. Maven lists the
   failed tests at the end, under *Results*. Compare them with the known failures in upstream code (Jira task
   *Upstream test failures at 6e20d2348*).
@@ -88,6 +88,13 @@ merged.
   ```text
   mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true
   ```
+
+- GitHub makes one check of the Python package. For every pull request that changes `phase_1/pipeline`, it repeats a
+  small search of the test game in the container, and compares it with the stored result
+  `phase_1/pipeline/container/check_result.yaml`. Merge only when this check is green.
+  - When a change of the search or of the libraries changes the result on purpose, the author runs
+    `zrt container check --store`, commits the new stored result, and says in the pull request why it changes.
+  - The reviewer checks this reason: a new stored result means that every later search changes too.
 
 - A reviewer writes each doubt about some lines as a comment on them: in the tab *Files changed*, move the mouse
   over the line, click the blue icon *Add comment*, and write the doubt. Click *Start a review* for the first
@@ -179,6 +186,9 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
   private folder without backup (`phase_1/spec.tex`, rule *Raw outputs*). Results
   enter from a work computer, by a merge request that Lorenzo merges; the store's README gives the layout.
 - Nothing of the model goes into GitHub or Jira: no file and no value.
+- The automatic checks run on GitHub's own computers. They use only the files of this public repository and the test
+  game, whose numbers are invented. They never get a file or a value of the model, or a key or a token for Euler or
+  GitLab.
 - Totals and results computed from the model, such as a count of persons or the gap of a mode share from its
   target, are not values of the model.
 - The documents of this repository give rules, never values of the model.
@@ -220,7 +230,11 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
    settings of the person who starts it, and writes the run record with the code version.
 4. The orchestration of the runs (Jira task *Orchestration of the runs*) submits all runs of an experiment as
    Slurm jobs. Until it exists, the owner of a pilot submits each run from its run file.
-5. The metric extraction writes the metric record of each run. The owner of the experiment records its output
+5. The experiments of the report run in the container from start to end (`zrt experiment --container`;
+   `phase_1/pipeline/README.md`, section 3.6), so that every computer can repeat their searches. Pilots, tests and
+   trials may run without it. Whoever reviews the merge request of a search into the results store checks this: every
+   entry of its file `platforms.yaml` names the same `container`.
+6. The metric extraction writes the metric record of each run. The owner of the experiment records its output
    folder and its result in the register.
 
 Details: `phase_1/spec.tex`, section *Using Euler*.

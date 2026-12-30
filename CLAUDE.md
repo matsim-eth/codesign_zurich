@@ -36,12 +36,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/scoping.tex` and its PDF | The framework: the templates of the target, the knobs and the metrics | a template is agreed |
 | `phase_1/spec.tex` and its PDF | The vision, the components and the interfaces of the study; how to use Euler; the code base and the data available for the metrics; the implementation choices; the changelog; the experiment register | an interface or a component changes; an implementation choice is made; the code changes; an experiment is planned or run |
 | `phase_1/architecture.puml` and its four SVG views | The UML component diagram: the parts of the study as abstract boxes, their interfaces, the data objects between them and their owners | a component, an interface or an owner changes |
-| `phase_1/classes_pipeline.puml`, `phase_1/classes_search_metrics.puml` and their nine SVG views | The UML class diagrams of the package `zrt`: its classes and the functions they expose; `phase_1/pipeline/tests/test_uml.py` fails when a public name is in no view | a public class or function of the package changes |
+| `phase_1/classes_pipeline.puml`, `phase_1/classes_search_metrics.puml` and their ten SVG views | The UML class diagrams of the package `zrt`: its classes and the functions they expose; `phase_1/pipeline/tests/test_uml.py` fails when a public name is in no view | a public class or function of the package changes |
 | `phase_1/uml_style.iuml` | The shared style of the diagrams: Graphviz layout with right-angled arrows, the owners' colours, the symbols of the legends | the style of all diagrams changes |
 | `phase_1/collaboration_protocol.md` | How the team works together: the marks of a Jira task, branches and pull requests, fixing or changing an interface, the confidential model, Euler and the runs | the way of working changes; Lorenzo approves |
 | `phase_1/requirements.md` | What each collaborator sets up and checks before the first task: accounts, software, the model, the two checks on Euler | a step, a command or a tool changes |
 | `phase_1/settings.template.yaml` | The keys of the personal settings, without values; each person's copy, `phase_1/settings.local.yaml`, is git-ignored | a personal setting is added or removed |
 | `phase_1/pipeline/` | The study's Python package `zrt`: the data objects, the run builder, the run executor, the metric extraction core, the search, the flow and the command line, with their tests; its README gives the set-up | the Python code changes |
+| `phase_1/pipeline/container/` | The container image of the package: its definition, its fixed packages, and the stored result of the check `zrt container check` | a library version changes; a search changes on purpose |
+| `.github/workflows/zrt-container.yml` | The check that GitHub makes for a pull request that changes the package | the check changes |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions, the old instructions file | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
@@ -75,7 +77,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Studies are fully reproducible** (Lorenzo, 29 Dec 2026): the same inputs give the same result to the last digit.
   Seed every random choice. Fix what else decides the arithmetic (the number of threads, the instruction set of the
   processor), and record what cannot be fixed (the library versions, the platform, the versions of the code and of
-  the model). Details: `phase_1/spec.tex`, *Search driver*, *Same arithmetic*.
+  the model). The experiments of the report run in the container, `zrt experiment --container` (Lorenzo,
+  30 Dec 2026). Details: `phase_1/spec.tex`, *Search driver*, *Same arithmetic* and *Container*.
 - **`phase_1/spec.tex` is updated while working** (Lorenzo, 10 Dec 2026): it records the changes and the experiments.
 - **LaTeX with its PDF** (Lorenzo, 10 Dec 2026). After editing `scoping.tex` or `spec.tex`, rebuild in
   `phase_1/` with `latexmk -pdf <name>.tex`. Accept the build only with zero errors, zero undefined
@@ -117,7 +120,9 @@ Decided by Lorenzo on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The
   change goes through a branch and a pull request, Lorenzo's own edits included.
 - **Pull requests** merge a task branch into `cmdp_codesign`; another collaborator reviews each one, and Lorenzo
   merges it (Lorenzo, 14 Dec 2026).
-- CI tests run only on pushes and pull requests to `develop`: run the tests locally before a review.
+- GitHub runs the Java tests only on `develop`: run the tests locally before a review. For a pull request that changes
+  `phase_1/pipeline`, GitHub repeats a small search in the container and compares it with the stored result
+  (`.github/workflows/zrt-container.yml`); it uses the public repository and invented numbers only.
 - Details: `phase_1/project_history.md`, section *Workflow*.
 
 ## Build, test, run
