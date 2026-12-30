@@ -316,7 +316,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item The sample size belongs to the scenario: its population and its road capacities. When the config has the
     parameter \texttt{eqasim.sampleSize}, the builder stops if $s$ differs from it.
     \item Owners add checks across knobs and settings: an applier may have a method \texttt{check(run)}, which gives
-    the problems of the run. The builder calls it for each knob and each robotaxi setting of the run.
+    the problems of the run. The builder calls it for each knob and each robotaxi setting of the run; the pre-flight
+    check of an experiment calls it before the first run (section \emph{Experiment flow}).
     \texttt{ApplierRegistry.add\_check} adds a check that belongs to no applier.
   \end{itemize}
   \item \textbf{Reference run and runner options} (Lorenzo, 21 Dec 2026): a reference run has the scenario of the
@@ -372,10 +373,12 @@ test the interfaces only; how a component meets them is the choice of its owner.
     job's number. An error that does not come from the host (its connection, Slurm or a file), such as a run file that
     is not valid, does not pass with time: it counts apart, and 10 failures in a row are enough.
     \item \texttt{sacct} has a time-out of 120 s. Its empty answer, usual for some seconds after a submission, counts as
-    a poll that fails. \texttt{sbatch} has a time-out of 300 s: if its answer does not come, the run is recorded as
-    failed and is not submitted again, because its job may run. The message gives the command that looks for the job.
-    \item A location of the personal settings may hold a variable, for example \texttt{\$SCRATCH}. If the variable is
-    not set on the host, or is empty, the program stops with its name.
+    a poll that fails. \texttt{sbatch} has a time-out of 300 s: if its answer does not come, or the call ends with
+    another error of the host, the run is recorded as failed and is not submitted again, because its job may run. The
+    message gives the error and the command that looks for the job.
+    \item A location of the personal settings may hold a variable, for example \texttt{\$SCRATCH}. The host expands it
+    with \texttt{bash}, whatever the login shell of the account is. If the variable is not set on the host, or is empty,
+    the program stops with its name.
   \end{itemize}
 \end{itemize}
 \blockhead{Acceptance criteria}
@@ -433,10 +436,11 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item \textbf{Tables of the parts} (30 Dec 2026; Jira task \emph{Tables per part in the metric record}): a
     diagnostic with the key \texttt{keep\_parts} gives one value per part instead of one number (\texttt{scoping.tex},
     \emph{Diagnostics}), for example the delay of each link. The core writes a table with one row per part: the key of
-    the part (for a time bin, its start and its end), the value, and the number of elements of the part in the run. A
-    difference or a ratio compares each part with the same part of the reference run. A part that only one of the two
-    runs has gets an empty value, with a warning; so does a part whose ratio has no positive reference value. The sense
-    applies to every value.
+    the part (for a time bin, its start and its end), the value, and the number of elements of the part in the run (for
+    an element difference, of the elements that both runs have). A difference or a ratio compares each part with the
+    same part of the reference run. A part that only one of the two runs has gets an empty value, with a warning; so
+    does a part whose ratio has no positive reference value. The sense applies to every value. When a run is evaluated
+    again and such a diagnostic fails, its old table is removed.
     \item \textbf{Missing values}: A reference
     run with another sample size gives no comparison. A metric whose
     provider or scheme raises, or whose value is not finite, is listed as missing with the reason, and the record
@@ -731,15 +735,17 @@ The targets of the best-response share and of the hypervolume share, at least 90
   \item \textbf{Jira}: task \emph{Orchestration of the runs}.
   \item \textbf{Pre-flight check}: before any run, the flow stops and lists every problem that would make the
   experiment fail later, for example a knob without an applier, or an output that a provider needs and the run
-  settings do not keep. If the service area can be empty, the domain of $N$ must hold 0. If the experiment file names a
-  file of zones, the check reads it: each zone has its own name and a polygon, and each choice of the service area is
-  the name of a zone (Lorenzo, 30 Dec 2026).
+  settings do not keep. In a pilot, it compares the knobs of each profile with their domains. It also calls the checks
+  of the appliers: for a pilot, on each profile; for a search, on the run settings and the fixed knobs, which all its
+  runs share. If the service area can be empty, the domain of $N$ must hold 0. If the experiment file names a file of
+  zones, the check reads it: each zone has its own name and a polygon, and each choice of the service area is the name
+  of a zone (Lorenzo, 30 Dec 2026).
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the experiment flow (\texttt{zrt.flow}) writes
   \path{experiment_entry.yaml} in the results folder of each experiment, with its status and its runs; section
   \emph{Experiments} stays the register. Before the first run, the flow copies the experiment file, the knob domains,
   the metric definitions and the file of the zones into the subfolder \path{inputs/}; a resume stops if one of them has
-  changed, unless
-  the person asks for the copies to be replaced (\texttt{-{}-overwrite}).
+  changed, unless the person asks for the copies to be replaced (\texttt{-{}-overwrite}). Each copy is written whole or
+  not at all.
   \item \textbf{Seed of a run} (Lorenzo, 30 Dec 2026): each run of an experiment, the reference run included, has its own
   seed, so the random numbers of two runs are unrelated. The seed is a fixed function of the seed of the run settings and of the
   number of the run: the first 48 bits of a checksum (SHA-256) of the two
@@ -1053,10 +1059,10 @@ aggregators (with \texttt{keep\_parts}, only the inner one). \texttt{money\_flow
 file needs \texttt{money\_flows}. The value is
 then the money flow of the run, after the sense. The sense, the role, the bound and the unit work as for any metric.
 The program refuses the other keys for such a metric: the keys of the scheme do not apply to one number per run; every
-money flow of a reference run is 0, so there is no comparison; the money flows are already divided by $s$, so
-\texttt{extensive} stays false. For example, the constraint $B \geq -5 \cdot 10^6$ CHF is \texttt{money\_flow:\ B},
-\texttt{sense:\ maximise}, \texttt{role:\ constraint} and \texttt{bound:\ 5000000}, because the bound applies after the
-sense: $-B \leq 5 \cdot 10^6$.
+money flow of a reference run is 0, so there is no comparison; the definition of each money flow says whether it is
+divided by $s$, so \texttt{extensive} stays false. For example, the constraint $B \geq -5 \cdot 10^6$ CHF is
+\texttt{money\_flow:\ B}, \texttt{sense:\ maximise}, \texttt{role:\ constraint} and \texttt{bound:\ 5000000}, because the
+bound applies after the sense: $-B \leq 5 \cdot 10^6$.
 
 \subsection{Metric record}
 
@@ -1871,9 +1877,10 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The smaller points of the review of the package (Jira task \emph{Smaller points of Ilia's review of pull request \#1}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Knob domains} and \emph{Search result}): the run file names every fixed knob of the domains; the calls to Slurm have time-outs, and a run is not submitted again after one; a variable that is not set stops the program with its name; an element difference without a common element is missing, not 0; sum, max and min take no weights; the power mean and the Kolm--Pollak index keep their digits near 0; the domains respect the signs of the knobs; the search result names more settings; 988 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{02ce20b66}, \texttt{012abc05c}, \texttt{bebbeb988}}
 \quadrow{30 Dec 2026}{The failing tests of the original code (Jira task \emph{Upstream test failures at 6e20d2348}; sections \emph{Code base} and \emph{Data available for the metrics}): ten tests repaired, and three small repairs in \texttt{core}: the VDF engine moves drivers who are not in the population; the traffic module does not add the group of the intersection delays to a config; the standalone mode choice closes its statistics files and its log files, and a simulation that it starts next writes its own log. The table of the available data says that the link flows and the delays at intersections leave out the robotaxis. No test fails: 301 in \texttt{core} and 235 in \texttt{switzerland}, of which 8 are skipped}{\path{core/}, \path{switzerland/}, \path{docs/vdf.md}}{\texttt{b5e255e09}, \texttt{8c3227740}, \texttt{760d5f5da}, \texttt{cf03dd599}, \texttt{79fcb2754}, \texttt{79904317d}}
 \quadrow{30 Dec 2026}{The last round of reading for the search (Jira task \emph{Literature: multi-objective bilevel optimisation with expensive simulations}; section \emph{Search driver}): nineteen works read in full, on the pessimistic rule, on the uncertainty about the follower, on the safety margin, on the noise of a run and on congestion pricing; eight new reading records, and one with two more works; the source of the general form of the safety margin. The code does not change}{\path{phase_1/literature/}}{\texttt{de169b8d0}, \texttt{45c2980a2}, \texttt{4571d260a}}
+\quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#20 to \#25 (Jira task \emph{Fixes from Ilia's notes on the pull requests 20 to 25}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Experiment flow} and \emph{Metric definitions}): the pre-flight check compares the profiles of a pilot with the knob domains and calls the checks of the appliers; the copies of the inputs and of the definitions are written whole or not at all; a table of the parts keeps whole-number keys, and the old table of a diagnostic that fails is removed; a failed \texttt{sbatch} is recorded with its real error; the host expands a variable with \texttt{bash}; 1008 tests}{\path{phase_1/pipeline/}}{\texttt{5c6f19b77}}
 \tabend
 
-\needspace{0.4\textheight}
+\Needspace*{0.4\textheight}
 \section{Experiments}
 
 One row per experiment, with the fields of the experiment entry (section \emph{Data objects}).
