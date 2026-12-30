@@ -89,7 +89,8 @@ exchange, so that collaborators can build different components at the same time.
   the same result to the last digit. The run file, the code version and the model version determine a run; the run
   folder keeps the run file, and the run record keeps the two versions. The experiment file, the versions of the
   code and of its libraries, and the platform determine a search; the results folder keeps them (section
-  \emph{Search driver}, \emph{Same arithmetic}).
+  \emph{Search driver}, \emph{Same arithmetic}). The experiments of the report run in a container image, which gives
+  every computer the same platform and the same libraries (same section, \emph{Container}).
   \item \textbf{Interfaces only.} The components exchange only the data objects of section \emph{Data
   objects}. Each component can be built and tested alone, on stored or mock data.
   \item \textbf{Black-box search.} The search driver sees a run as a black box. It gives the experiment flow a
@@ -213,7 +214,7 @@ exchange, so that collaborators can build different components at the same time.
   \item \textbf{Diagrams} (Lorenzo, 21 Dec 2026): \path{phase_1/architecture.puml} shows the components as
   abstract boxes, with their interfaces and owners, in four views; \path{phase_1/classes_pipeline.puml} and
   \path{phase_1/classes_search_metrics.puml} show the classes of the package and the functions they expose, in
-  nine views. The test \path{tests/test_uml.py} fails when a public class, function or method of the package is
+  ten views. The test \path{tests/test_uml.py} fails when a public class, function or method of the package is
   in no class view. Each view is one SVG file, named after the view. Every diagram includes the shared style
   \path{phase_1/uml_style.iuml}: right-angled arrows drawn by Graphviz, no text on the arrows, and a legend of
   symbols.
@@ -447,15 +448,39 @@ test the interfaces only; how a component meets them is the choice of its owner.
     Python from the settings' seed, the number of evaluations recorded and the step. A resumed search therefore
     makes the choices of an uninterrupted one.
     \item \textbf{Same arithmetic} (Lorenzo, 29 Dec 2026; Jira task \emph{Search: the same result on every computer}):
-    seeds alone do not repeat a search. The number of threads and the instruction set of the processor change the
-    last digits of a computation, and the optimiser then chooses other runs. The package fixes both when it is
-    imported, before numpy, SciPy and PyTorch load, whatever the shell sets (\texttt{zrt.reproducibility}): one
-    thread and, on x86-64 processors, the oldest instruction set that PyTorch, oneMKL (the linear algebra of
-    PyTorch), OpenBLAS (the linear algebra of numpy and SciPy) and numpy support. A batch of the test game takes
-    about 16\,\% longer. The sources and the measurements are in
+    seeds alone do not repeat a search. The number of threads, the instruction set of the processor and its maker
+    change the last digits of a computation, and the optimiser then chooses other runs. The package fixes all three,
+    whatever the shell sets (\texttt{zrt.reproducibility}). The sources and the measurements are in
     \path{phase_1/literature/read_G_reproducible_arithmetic.md}.
-    \item The same search on two computers also needs the same operating system and the same library versions. The
-    mathematical functions of an operating system, such as the exponential, have their own rounding.
+    \begin{itemize}
+      \item When the package is imported, before numpy, SciPy and PyTorch load, it sets one thread and, on x86-64
+      processors, the oldest instruction set that PyTorch, oneMKL (the linear algebra of PyTorch), OpenBLAS (the
+      linear algebra of numpy and SciPy) and numpy support. A batch of the test game takes about 16\,\% longer.
+      \item When the search is imported, numpy and SciPy replace oneMKL's vector library. PyTorch computes 15
+      functions with it, such as the square root and the logarithm. With the settings above, their last digit still
+      differs between processors of Intel and of AMD.
+    \end{itemize}
+    \item \textbf{Container} (Lorenzo, 30 Dec 2026; same Jira task): the same search on two computers also needs the
+    same operating system and the same library versions. The mathematical functions of an operating system, such as
+    the exponential, have their own rounding. A container image fixes both: a Linux system (Debian 12), Python 3.12
+    and the packages of the search, each fixed by its version and checksum
+    (\path{phase_1/pipeline/container/}).
+    \begin{itemize}
+      \item \textbf{Rule}: the experiments of the report run in the container from start to end, with the option
+      \texttt{-{}-container} of \texttt{zrt experiment}. Pilots, tests and trials may run without it.
+      \item The whole program runs inside: the flow, the metrics and the search. It gets no key and needs no network;
+      Docker switches its network off. The program outside makes the calls to the host (SSH, Slurm, copies of files)
+      for it. Each call and each answer is one line of JSON, a text format for data (\texttt{zrt.container}).
+      \item The C library also chooses its code by the processor. The image switches the newer variants off.
+      \item The identity of the image is a checksum of the two files that define it. The search result gives it in
+      the field \texttt{platform}.
+      \item A work computer runs the image with Docker. Euler has only Apptainer, which runs the same image from one
+      file.
+      \item \texttt{zrt container check} repeats a small search of the test game in the container and compares it with
+      the stored result \path{container/check_result.yaml}. GitHub makes this check on its own computers for every pull
+      request that changes the package (\path{.github/workflows/zrt-container.yml}). These computers have processors
+      of Intel or of AMD. The check uses only the public repository and invented numbers.
+    \end{itemize}
     \item It assumes $X_O(x_M) = X_O$. This holds when the knob domains fix the start points by a placement rule
     relative to the service area, for example uniform in $Z$. A free knob of start points is not supported.
     \item Each free knob becomes coordinates of the unit cube: a real knob one per component, scaled to its bounds;
@@ -635,7 +660,8 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   the versions of the section \emph{Search result}. On a resume, the flow compares them with the present ones. If
   one that decides the arithmetic differs, the flow stops before it submits a run, and names the differences: the
   later runs may differ from those of an uninterrupted search. With \texttt{-{}-accept-platform}, the search goes
-  on, and the file records from which evaluation on the new platform chose the runs.
+  on, and the file records from which evaluation on the new platform chose the runs. The container image belongs to
+  the platform; the processor does not. So a search in the container goes on in the same image on any computer.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -663,7 +689,10 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   commands use \texttt{build\_report}: \texttt{zrt report}, after the experiments, and \texttt{zrt experiment}, at its
   end, after it marks its experiment done. When another experiment is not done, \texttt{zrt experiment} leaves the
   report for \texttt{zrt report} (Lorenzo, 21 and 29 Dec 2026; Jira task \emph{Report command after the experiments}).
-  An error of the report builder stops the command with exit code 1; the experiment stays done. The pre-flight check
+  An error of the report builder stops the command with exit code 1; the experiment stays done. The function warns
+  about each search of the report that did not run in one container image from start to end (section \emph{Search
+  driver}, \emph{Container}). With \texttt{-{}-container}, the report builder itself runs outside the container, because
+  it may need other packages. The pre-flight check
   of the flow reads the report file; if the file lists the experiment, its results folder has the name of the
   experiment.
 \end{itemize}
@@ -886,7 +915,7 @@ One per experiment.
 \typerow{front}{the indices of the policies of the estimated front $P_{\varepsilon,\delta}$}{---}
 \typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
 \typerow{versions}{the versions that made the result (Lorenzo, 29 Dec 2026): Python; the package \texttt{zrt}, as a checksum of its source files; PyTorch, BoTorch, GPyTorch, linear\_operator, numpy, SciPy and pandas; the git commit, for information}{a seeded search repeats only with the same versions; \path{phase_1/pipeline/constraints.txt} lists the tested versions}
-\typerow{platform}{the operating system with its version, the processor type (such as x86-64), whether the numerical settings are fixed, and the model name of the processor, for information (Lorenzo, 29 Dec 2026)}{never the name of the computer}
+\typerow{platform}{the operating system with its version, the processor type (such as x86-64), whether the numerical settings are fixed, the model name of the processor, for information, and the identity of the container image, if the search ran in it (Lorenzo, 29 and 30 Dec 2026)}{never the name of the computer}
 \tabend
 
 \subsection{Results folder}
@@ -1071,6 +1100,7 @@ The column \emph{Page} gives the page under that address.
 \typerow{Internet on compute nodes}{None by default. \texttt{module load eth\_proxy} opens it, with limited capacity: thousands of jobs must not reach the same external service at the same time.}{\eulerpage{connections/firewall/}}
 \typerow{Java and Maven}{\texttt{module load stack/2024-06 gcc/12.2.0}, then \texttt{module load openjdk/25.0.2\_10}, gives Java 25.0.2 (Temurin); \texttt{maven/3.8.4}, in the same stack, runs on it. \texttt{maven/3.9.8} needs \texttt{stack/2025-06}, which has no Java 25 (checked on Euler, 13 Dec 2026).}{\eulerpage{software/proglang/java/}, \eulerpage{software/software-stack/}}
 \typerow{Python}{Modules \texttt{python/3.9.18} to \texttt{python/3.12.8} with stack 2024-06; own packages in a virtual environment (\texttt{python -m venv}).}{\eulerpage{software/proglang/python/}}
+\typerow{Containers}{Apptainer 1.4, without a module. A user asks for access with the command \texttt{get-access}. An image is built on another computer and copied to Euler as one file, or taken from a public registry (read on 30 Dec 2026).}{\eulerpage{software/apptainer/}}
 \typerow{Data transfer}{\texttt{rsync} or \texttt{scp} to \texttt{euler.ethz.ch}; Globus for users with access to Project storage. For terabytes, contact cluster support first.}{\eulerpage{support/faq/}, \eulerpage{tutorials/getting-started/}, \eulerpage{services/globus/}}
 \typerow{Support}{\texttt{cluster-support@id.ethz.ch}. Maintenance and outages are announced on the mailing list cluster-news.}{\eulerpage{support/contact/}}
 \tabend
@@ -1565,6 +1595,8 @@ chooses the implementation and records it here.
 \quadrow{29 Dec 2026}{The UML follows the code (Jira task \emph{Fixes from Ilia's review of pull request \#2}; sections \emph{Architecture} and \emph{Search driver}): the flow calls \texttt{Orchestrator.run\_all}; the calls of the search driver to the players; nine class views with every public class, function and method; the test \path{tests/test_uml.py} fails when a public name is in no view; ``uses'' arrows where a class only returns or reads another; 607 tests}{\path{phase_1/*.puml}, \path{phase_1/pipeline/tests/}}{\texttt{3945dd249}}
 \quadrow{29 Dec 2026}{The safety margin of the constraints (Jira task \emph{Search: a safety margin for the constraints}; sections \emph{Search driver}, \emph{Experiment file} and \emph{Search result}): a policy counts as feasible if each constraint holds at every $\varepsilon$-best response with a probability of at least \texttt{feasibility\_level}, from joint draws of the models of $\Pi$ and of the constraint; the search result gives the probability of each policy; 616 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_search_metrics.puml}}{\texttt{b1d7fba04}}
 \quadrow{30 Dec 2026}{The same result again (Jira task \emph{Search: the same result on every computer}; sections \emph{Vision and principles}, \emph{Search driver}, \emph{Experiment register}, \emph{Search result} and \emph{Results folder}): the package fixes the number of threads and the instruction set of the numerical libraries when it is imported; the search seeds the generator of Python too; the search result gives the platform and more versions; a search resumed on another platform or with other versions stops and names the changes; 632 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{f4737ae0a}}
+\quadrow{30 Dec 2026}{The container (Jira task \emph{Search: the same result on every computer}; sections \emph{Vision and principles}, \emph{Search driver}, \emph{Experiment register}, \emph{Report builder}, \emph{Search result} and \emph{Euler facts}): an image with one Linux system and fixed packages; the option \texttt{-{}-container} of \texttt{zrt experiment}, which runs the whole program in it and makes the calls to the host from outside; \texttt{zrt container build} and \texttt{zrt container check}, with a stored result; a check on the computers of GitHub; the report builder warns about a search that did not run in one image; 669 tests}{\path{phase_1/pipeline/}, \path{.github/workflows/}, \path{phase_1/classes_pipeline.puml}}{\texttt{0f968a4e5}}
+\quadrow{30 Dec 2026}{The same last digit on processors of Intel and of AMD (Jira task \emph{Search: the same result on every computer}; sections \emph{Search driver} and \emph{Experiment register}): numpy and SciPy compute the 15 functions that PyTorch took from oneMKL's vector library; \texttt{zrt container check} names the processor, the place of the first difference and the runs that differ; a new stored result; 671 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{e6fbc71a3}}
 \tabend
 
 \section{Experiments}
@@ -1585,6 +1617,8 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 {\raggedright Test game: safety margin on earlier searches\par} & {\raggedright Check the safety margin on searches made without it, among them four on another platform\par} & {\raggedright The stored evaluations of eleven searches: the full searches at $s = 1$ and $s = 0.1$, the five seeds without the margin, and Ilia's four full searches at $s = 1$ on macOS (commits \texttt{f592b0d98} and \texttt{228202394}, two sets of library versions). The models are fitted again, and the policies judged again\par} & {\raggedright No new run; 29 Dec 2026\par} & {\raggedright Without the margin, 28 of the 160 accepted policies lie outside the true $Q_\varepsilon$, and 6 of the 11 fronts fail. With $p = 0.8$, 1 of 87 does, and with $p = 0.95$ none of 49; every front holds at both levels. The margin refuses the 8 policies of Ilia's four fronts: their probabilities are 0.22 to 0.73. Ilia's searches have our first design, with values equal within $5 \cdot 10^{-13}$; they leave ours at evaluation 40, the first batch that the optimiser chooses. So the rounding of a platform is enough to change a search\par} & {\raggedright done\par} \\
 {\raggedright Test game: a stop and a resume\par} & {\raggedright Check that a stopped and resumed search gives the result of one uninterrupted search (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$, under two identifiers: \path{examples/game/experiment_robust_whole.yaml}, without a stop, and \path{examples/game/experiment_robust_resume.yaml}, stopped by \texttt{-{}-stop-after 47} at the 48th job, inside the first batch after the first design, then resumed. Code \texttt{d87e2c1f6}, except its rule of the first design, which differs only when a run fails\par} & {\raggedright $2 \times 150$ game runs on the work computer, 22 Dec 2026, beside other work: 1~h~44~min without a stop; 6~min before the stop and 1~h~39~min after it\par} & {\raggedright Passes. The resumed search equals the uninterrupted one in every evaluation (profile, status, objectives, constraints, profit, run number), in the 44 policy estimates, the front and the method. Each used 151 jobs, the reference run and 150 runs: no run ran twice\par} & {\raggedright done\par} \\
 {\raggedright Test game: the same search under other settings\par} & {\raggedright Check that a search gives the same result to the last digit, whatever the settings of the shell (section \emph{Search driver}, \emph{Same arithmetic})\par} & {\raggedright The settings of the full search at $s = 1$, with a budget of 70 runs: 40 of the first design, two batches of 12 and a reserve of 6. Three searches: the shell of the first asks for four threads and for AVX2, the shell of the second for two threads and for SSE4.2; the third has a shell without such settings, stops by \texttt{-{}-stop-after 47} and resumes. Code \texttt{f4737ae0a}, except the wording of two messages\par} & {\raggedright $3 \times 70$ game runs on the work computer, 30 Dec 2026, three searches at once: 12~min\par} & {\raggedright Passes. The three searches are equal to the last digit in every evaluation, in the policy estimates, the front and the method. In a small search with the fixed settings switched off, two runs under different shells part at the first batch that the optimiser chooses\par} & {\raggedright done\par} \\
+{\raggedright Test game: the search in the container\par} & {\raggedright Check that the container gives the same search to the last digit, and that its check can fail (section \emph{Search driver}, \emph{Container})\par} & {\raggedright (a) The settings of the row above, 70 runs: three searches in a first version of the image, with the same packages, and one in the image of the code. (b) \path{examples/game/experiment.yaml}, 24 runs, in the image: stored; repeated; stopped by Ctrl-C after run 18 and resumed; with a host outside that plays Euler; with Apptainer 1.4.5 in place of Docker. (c) The search of (b) on Windows without the container. Code \texttt{0f968a4e5}\par} & {\raggedright $4 \times 70$ and $6 \times 24$ game runs on the work computer, 30 Dec 2026, beside other work: 6 to 15~min for a search of 70 runs, 2 to 5~min for one of 24\par} & {\raggedright Passes. (a) The four searches are equal to the last digit. (b) Every search equals the stored result. With the host outside, 776 calls pass through the channel. (c) Without the container, the six runs that the optimiser chooses are others: so the check can fail\par} & {\raggedright done\par} \\
+{\raggedright Test game: the container on other processors\par} & {\raggedright Check that the container gives the same search on processors of Intel and of AMD (section \emph{Search driver}, \emph{Same arithmetic} and \emph{Container})\par} & {\raggedright (a) The check \texttt{zrt container check}, 24 runs, on a computer of GitHub. (b) 474 operations of the numerical libraries, and every operation of PyTorch in the check, on six computers of GitHub, compared with the work computer. (c) After the repair: 536 operations with up to 2 million values each and the check, on eight computers; the search of 70 runs of the rows above and the check, on six computers and on the work computer. Code \texttt{94f6f16d7} in (a) and (b), \texttt{e6fbc71a3} in (c)\par} & {\raggedright Computers of GitHub with processors Intel Xeon 6973P-C, 6975P-C, Platinum 8370C and Platinum 8573C, and AMD EPYC 7763, 9V45 and 9V74, 30 Dec 2026: 2~min for a search of 70 runs\par} & {\raggedright (a) Fails: the 24 runs are equal, but one estimate differs in its last digit. (b) Only functions of oneMKL's vector library, and the distances computed with them, differ, and only on processors of AMD. (c) Passes: every operation and every search is equal to the last digit on all computers\par} & {\raggedright done\par} \\
 {\raggedright Test game: runs that fail\par} & {\raggedright Check that the search completes when runs fail (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$: \path{examples/game/experiment_robust_fail10.yaml}, with \texttt{-{}-fail-fraction 0.1}; code \texttt{d87e2c1f6}\par} & {\raggedright 150 game runs on the work computer, 22 Dec 2026: 21 min. 8 runs failed, as the rule of the game host draws them: runs 3, 33, 41, 45, 67, 78, 91 and 101\par} & {\raggedright Passes: the search completes with 142 completed runs, 44 policies and a front of 2 policies. A first run, before the rule of the first design changed, found a defect: after the 2 failed runs of the first design, the search ran 40 space-filling runs as a second design. Commit \texttt{d87e2c1f6} fixes it: the first design runs once. On macOS, with torch 2.16.0 and BoTorch 0.19.0, the same eight runs fail and the front has 5 policies (Ilia, 29 Dec 2026)\par} & {\raggedright done\par} \\
 {\raggedright Pilot: reference run without the robotaxi\par} & {\raggedright Check that the mode shares become stable with network calibration off, close to the supplier's calibrated run (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, network calibration off, the supplied population ($s = 1$); 41 iterations (0 to 40), seed 1, 48 cores on the public share, wall-time limit 8~h; outputs kept: \path{modestats.csv}, \path{scorestats.csv}; jar at code \texttt{96250dfae}, package \texttt{zrt} at \texttt{efabdadb7}\par} & {\raggedright One run on the public share, 29 Dec 2026: 1~h~34~min on 48 cores, peak memory 28 GiB\par} & {\raggedright Passes. Over iterations 31 to 40, each mode share moves by at most 0.035 points (bike). At iteration 40, each mode share differs from the stored run by at most 0.151 points (car)\par} & {\raggedright done\par} \\
 \tabend

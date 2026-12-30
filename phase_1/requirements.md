@@ -28,6 +28,7 @@ On Windows, run the commands of this file in Git Bash, which comes with Git for 
 | Maven | macOS: `brew install maven`. Debian or Ubuntu: `sudo apt install maven`. Windows: the binary zip archive from https://maven.apache.org/download.cgi, unpacked, with its folder `bin` on the `PATH` (below) | `mvn -v` prints a version and Java 25 |
 | LaTeX with `latexmk`, to rebuild the PDFs in `phase_1` | TeX Live (https://tug.org/texlive/), which includes `latexmk`, or MiKTeX (https://miktex.org/download) | `latexmk -v` prints a version |
 | PlantUML and Graphviz, only to change the diagrams `phase_1/*.puml` | PlantUML: the file `plantuml-<version>.jar` of the latest release, from https://github.com/plantuml/plantuml/releases; it runs on the JDK above. Graphviz, which draws the layout: macOS `brew install graphviz`; Debian or Ubuntu `sudo apt install graphviz`; Windows the ZIP archive from https://graphviz.org/download/, unpacked in a folder of your choice. Then set the environment variable `GRAPHVIZ_DOT` to the program `dot` (on Windows `<folder>\bin\dot.exe`) | `java -jar <path of the jar> -testdot` prints the Graphviz version and `Installation seems OK` |
+| Docker, only to run the experiments of the report or to check the container (`phase_1/pipeline/README.md`, section 3.6) | Windows and macOS: Docker Desktop, from https://www.docker.com/products/docker-desktop/. Debian or Ubuntu: Docker Engine, as https://docs.docker.com/engine/install/ says | with Docker started, `docker version` prints a part `Client` and a part `Server` |
 | Python 3.10 or later, for the study's package `phase_1/pipeline` | https://www.python.org/downloads/. macOS: `brew install python`. Debian or Ubuntu: `sudo apt install python3 python3-venv` | `python --version` (or `python3 --version`) prints 3.10 or later |
 
 If `java -version` or `mvn -v` shows another Java, or `mvn` is not found, set the variables of your shell. Add these
@@ -192,6 +193,18 @@ mvn -B -Pstandalone -pl switzerland -am package -DskipTests -Drust.router.bundle
 ```
 
 Check: Maven ends with `BUILD SUCCESS`, and `ls -l switzerland/target/switzerland.jar` shows about 135 MB.
+
+### Containers on Euler
+
+Only for the experiments of the report that you run on Euler itself. Euler gives the right to run containers on
+request. In your SSH session on Euler:
+
+```text
+get-access
+```
+
+Answer its questions, and choose Apptainer. Check: `id | grep ID-HPC-SINGULARITY` prints a line. The rest is in
+`phase_1/pipeline/README.md`, section 3.6.
 
 ## 5. Check 2: a short run of the baseline
 

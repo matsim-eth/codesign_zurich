@@ -72,6 +72,45 @@ def test_the_settings_of_the_shell_are_overwritten():
         assert threads == 1 and architecture in ("Katmai", "Prescott")
 
 
+FUNCTIONS = """
+import json, warnings
+import zrt
+import numpy as np, torch
+warnings.simplefilter("error")
+import zrt.search
+rp = zrt.reproducibility
+x = torch.linspace(0.01, 0.99, 600, dtype=torch.float64).reshape(20, 30)
+wrong = []
+for name, function in rp._vector_functions().items():
+    f, exact = getattr(torch, name), torch.from_numpy(function(x.numpy()))
+    y = x.clone()
+    getattr(y, name + "_")()
+    given = torch.empty(0, dtype=torch.float64)
+    f(x, out=given)
+    z = x[0, :5].clone().requires_grad_(True)
+    checks = [torch.equal(f(x), exact), torch.equal(y, exact), torch.equal(given, exact),
+              torch.equal(f(x.T), exact.T), f(x.T).stride() == x.T.stride(), f(x[0, 0]).shape == (),
+              f(x[:0]).shape == (0, 30), f(x.float()).dtype == torch.float32, f(torch.tensor([0, 1])).is_floating_point(),
+              torch.autograd.gradcheck(f, z), torch.equal(torch.func.vmap(f)(x), exact)]
+    if name != "erfinv":      # not defined for complex numbers, neither in PyTorch nor in SciPy
+        c = torch.complex(x[0], x[1])
+        checks.append(torch.equal(f(c), torch.from_numpy(function(c.numpy()))))
+    if not all(checks):
+        wrong.append([name, checks])
+odd = torch.tensor([-1.0, 0.0], dtype=torch.float64)
+print(json.dumps({"mkl": torch.backends.mkl.is_available(), "replaced": len(rp._replaced), "wrong": wrong,
+                  "log": [str(v) for v in torch.log(odd).tolist()]}))
+"""
+
+
+def test_the_vector_functions_of_pytorch_are_those_of_numpy_and_scipy():
+    pytest.importorskip("botorch")
+    got = _output(_start(FUNCTIONS))
+    assert got["log"] == ["nan", "-inf"]
+    if got["mkl"]:
+        assert got["replaced"] == 1 and got["wrong"] == []
+
+
 def test_a_library_loaded_before_zrt_is_recorded():
     script = "import json, numpy, zrt; print(json.dumps(zrt.reproducibility.platform_record()))"
     assert _output(_start(script))["numerical_settings"] == "not fixed: numpy loaded before zrt"
@@ -151,3 +190,17 @@ def test_the_test_process_has_fixed_settings():
     torch = pytest.importorskip("torch")
     assert os.environ["OMP_NUM_THREADS"] == "1" and torch.get_num_threads() == 1
     assert rp.platform_record()["numerical_settings"].startswith("one thread")
+
+
+def test_the_container_entry_and_the_commit_come_from_the_environment(monkeypatch):
+    monkeypatch.delenv("ZRT_IMAGE", raising=False)
+    monkeypatch.delenv("ZRT_COMMIT", raising=False)
+    outside = rp.platform_record()
+    assert "container" not in outside
+    monkeypatch.setenv("ZRT_IMAGE", "zrt:abc")
+    monkeypatch.setenv("ZRT_COMMIT", "123456789+changes")
+    inside = rp.platform_record()
+    assert list(inside)[-1] == "container" and inside["container"] == "zrt:abc"
+    assert rp.code_commit() == "123456789+changes" == rp.library_versions()["commit"]
+    assert rp.platform_changes(outside, inside) == ["container: nothing -> zrt:abc"]
+    assert rp.platform_changes(inside, {**inside, "processor": "another processor"}) == []

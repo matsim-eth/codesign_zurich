@@ -1,6 +1,6 @@
 @startuml classes_search
 !include uml_style.iuml
-title Phase 1, level 2 (view 5 of 9): classes of zrt.search
+title Phase 1, level 2 (view 6 of 10): classes of zrt.search
 
 class ExperimentFlow << (X,#DDDDDD) >>
 
@@ -141,7 +141,7 @@ endlegend
 @startuml classes_metrics
 !include uml_style.iuml
 skinparam nodesep 70
-title Phase 1, level 2 (view 6 of 9): classes of zrt.metrics and the owners' providers
+title Phase 1, level 2 (view 7 of 10): classes of zrt.metrics and the owners' providers
 
 class ExperimentFlow << (X,#DDDDDD) >>
 class "MetricDefinitions, MetricDefinition,\nMetricRecord, MoneyFlows, RunFile" as XM << (X,#DDDDDD) >>
@@ -221,7 +221,7 @@ endlegend
 @startuml classes_game_model
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 7 of 9): the model of the test game, zrt.game.model
+title Phase 1, level 2 (view 8 of 10): the model of the test game, zrt.game.model
 
 package "zrt.game.model" as P_gm {
   class GameFile {
@@ -338,7 +338,7 @@ endlegend
 @startuml classes_game_run
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 8 of 9): the host, appliers and providers of the test game
+title Phase 1, level 2 (view 9 of 10): the host, appliers and providers of the test game
 
 class LocalHost << (X,#DDDDDD) >>
 class Applier << (X,#DDDDDD) >>
@@ -405,7 +405,7 @@ endlegend
 @startuml classes_game_truth
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 9 of 9): the true front of the test game and the comparison with a search
+title Phase 1, level 2 (view 10 of 10): the true front of the test game and the comparison with a search
 
 package "zrt.game.truth" as P_gt {
   class Game << (D,#C7E3F0) >> {

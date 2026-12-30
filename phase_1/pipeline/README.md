@@ -19,6 +19,7 @@ the folder `phase_1/pipeline` of the repository, unless the text says another pl
 | metrics | `zrt.metrics` | calls the providers of the metric owners and applies the scheme of `scoping.tex` | Metric extraction |
 | search | `zrt.search` | the nested Bayesian search with BoTorch | Search driver |
 | flow | `zrt.flow`, `zrt.report` | drives one experiment: checks, reference run, runs, metrics, search; calls the report builder | Experiment register, Report builder (the hook only) |
+| container | `zrt.container` | runs an experiment in a container image, so that every computer gives the same result | Search driver, *Container* |
 | command line | `zrt.cli` | the command `zrt` | none (a tool of the pipeline) |
 | reproducibility | `zrt.reproducibility` | fixes the numerical settings of the libraries; records the platform and the versions | Search driver (*Same arithmetic*), Experiment register (*Platform of a search*) |
 
@@ -49,11 +50,14 @@ experiments need them.
 `python -m pip freeze` shows the versions of `constraints.txt` (torch may end in `+cpu`).
 
 **The same result again.** A search gives the same result, to the last digit, with the same inputs, the same code, the
-same library versions and the same operating system. The number of threads and the instruction set of the processor
-also change the last digits. So `zrt` fixes them itself when it is imported: one thread and, on x86-64 processors, the
-oldest instruction set of the libraries. It overrides the settings of your shell. In your own script, import `zrt`
+same library versions and the same operating system. The number of threads and the processor also change the last
+digits. So `zrt` fixes what depends on them: one thread, the oldest instruction set of the libraries on x86-64
+processors, and numpy and SciPy for 15 functions of PyTorch whose last digit differs between processors of Intel and of
+AMD. It overrides the settings of your shell. In your own script, import `zrt`
 before numpy, SciPy and PyTorch. The search result records everything that decides the arithmetic, in its fields
 `versions` and `platform`. Check: `platform` has `numerical_settings: one thread, baseline instruction set`.
+A computer with another operating system gives other last digits. The container of section 3.6 gives every computer the
+same system and the same libraries.
 
 ### 1.2 Your personal settings
 
@@ -167,6 +171,8 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 | `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
+| `zrt container build` | builds the container image on this computer (section 3.6); `--wheels FOLDER` takes the packages from a folder; `--sif FOLDER` also writes the image as one file for Euler | `zrt container build` |
+| `zrt container check` | repeats a small search in the container and compares it with the stored result; `--store` replaces the stored result | `zrt container check` |
 | `zrt report REPORT_FILE` | builds the report of experiments that are done; `--report-builder PACKAGE.MODULE:NAME` (needed); `--experiments-root FOLDER` (default: `<results_store_dir>/experiments`) | `zrt report report.yaml --report-builder my_report:MyReport` |
 
 - `zrt submit` needs a folder that `zrt build` made. Run `zrt build examples/run_file_robotaxi.yaml` first. The
@@ -182,7 +188,7 @@ name to see progress messages. A command that fails prints `error: ...` and exit
   evaluations already stored are kept, and they were computed with the old inputs. The inputs are checked once, at
   the start of the command. With `--host game`, the game file `game.yaml` is an input too. When a search goes on
   after a stop, on another platform or with other versions, it also stops; `--accept-platform` lets it go on
-  (section 3.2).
+  (section 3.2). `--container` runs the experiment in the container (section 3.6).
 - `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
   build them without `--domains`.
 - Rules of the knob domains. A knob without `fixed_value` is free.
@@ -417,6 +423,85 @@ zrt experiment examples/game/experiment.yaml --host game
     option: the experiment finishes the interrupted batch first (section 3.2) and ends with the search result of an
     experiment that was not stopped, apart from the experiment identifier in the run identifiers. Check:
     `evaluations.yaml` holds 24 evaluations and no run identifier appears twice.
+
+### 3.6 The container
+
+A container is a small Linux system with fixed programs. It runs in the same way on every computer. With the option
+`--container`, `zrt experiment` runs the whole program in such a container: the flow, the metrics and the search. A
+search then gives the same result, to the last digit, on every computer. **The experiments of the report run in the
+container from start to end** (`phase_1/spec.tex`, *Search driver*, *Container*). Pilots, tests and trials may run
+without it.
+
+**Once: Docker and the image.** Install Docker (`phase_1/requirements.md`, section 2) and start it. Place:
+`phase_1/pipeline`.
+
+```bash
+zrt container build
+zrt container check
+```
+
+- The first command downloads about 340 MB of fixed packages and needs 5 to 10 minutes. The image takes 1.9 GB on the
+  disk. Check: it prints `built zrt:<id>`. The identity `<id>` comes from the two files that define the image,
+  `container/Dockerfile` and `container/requirements.lock`. When one of them changes, build the image again.
+- The second command repeats a small search of the test game (section 3.5) and compares it with
+  `container/check_result.yaml`. It needs about 3 minutes. Check: it prints that the container gives the stored result.
+  If it names a difference instead, send its message to Lorenzo before you start an experiment. The message names your
+  processor, the first line that differs and the runs that differ.
+- A computer with an Apple processor runs the image too, by translation. It is slower there (not tested).
+
+**Run an experiment.** Add `--container` to the command:
+
+```bash
+zrt experiment examples/game/experiment.yaml --host game --container
+```
+
+- The options, the results folder and the resume stay the same. In `search_result.yaml`, the field `platform` has the
+  entry `container` with the identity of the image.
+- The program in the container gets no key and needs no network; Docker switches its network off. The program outside
+  makes the calls to Euler for it, with your SSH agent, as without a container.
+- The container sees these folders of your computer, and nothing else: the code of `zrt`, the folders of `PYTHONPATH`,
+  and the folders of the experiment file, of the knob domains and of the metric definitions, all read-only; with
+  `--host local`, the root folder of the runs, read-only; the cache folder and the results folder, to write. A provider
+  or an applier that reads a file of its own must find it in one of them.
+- The packages in the container are those of `container/requirements.lock`. Your providers and appliers can import
+  only these. The report builder runs outside the container, with the packages of your own environment.
+- The messages show the paths as the container sees them. On Windows, `/c/Users/...` is `C:\Users\...`.
+- To stop, press Ctrl-C once and wait: the program in the container ends first and removes its lock.
+- When the window was closed by force, the container can stay. `docker ps` lists it as `zrt-<experiment id>-<number>`;
+  `docker stop <name>` ends it. Then remove the lock (section 3.2).
+- A search that began outside the container does not go on inside it, and the other way round: this is another platform
+  (section 3.2).
+
+**On Euler.** Euler has no Docker. It has Apptainer, which runs the same image from one file.
+
+1. Once, in your SSH session on Euler: ask for access with `get-access`. Check: `id | grep ID-HPC-SINGULARITY` prints a
+   line.
+2. On your work computer, with Docker started, in `phase_1/pipeline`: `zrt container build --sif <folder>`. It needs 5
+   to 10 minutes and downloads the program Apptainer (158 MB) at the first use. Check: the folder has the file
+   `zrt-<id>.sif`, of about 400 MB.
+3. Copy the file into the folder `container` of your `local_cache_dir` on Euler (by default `~/.cache/zrt`):
+
+   ```bash
+   ssh <your euler_user>@euler.ethz.ch 'mkdir -p ~/.cache/zrt/container'
+   scp <folder>/zrt-<id>.sif <your euler_user>@euler.ethz.ch:.cache/zrt/container/
+   ```
+
+4. On Euler, add `--container` to the command of the job script (section 3.3). The flow job then needs
+   no other change. Check: `search_result.yaml` has the entry `container`.
+
+**When the download of the packages fails.** On some computers, a security program replaces the certificates of the web
+sites, and the build stops with `CERTIFICATE_VERIFY_FAILED`. Then download the packages with the pip of your computer, on one
+line, and give the folder to the build:
+
+```bash
+python -m pip download --dest <folder> --no-deps --require-hashes --only-binary=:all: --implementation cp --python-version 3.12 --abi cp312 --abi abi3 --abi none --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 --platform any --extra-index-url https://download.pytorch.org/whl/cpu -r container/requirements.lock
+zrt container build --wheels <folder>
+```
+
+For the file of Euler, give both options: `zrt container build --wheels <folder> --sif <folder of the file>`.
+
+**New versions of the packages.** The first lines of `container/lock.py` give the steps. New versions make a new image,
+and they can change the digits: `zrt container check --store` then replaces the stored result.
 
 ## 4. Add your part without editing the core
 

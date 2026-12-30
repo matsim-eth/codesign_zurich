@@ -37,9 +37,9 @@ from .builder import BuildError, RunBuilder, RunFolder
 from .data import (Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings, Profile, RunFile,
                    RunRecord, SearchResult, dump_yaml, from_yaml_text, load_yaml, write_text_atomic)
 from .executor import JobHandle, Orchestrator, RunExecutor
-from .hosts import Host, LocalHost
+from .hosts import Host, files_are_here
 from .metrics import MetricExtractor, RunOutputs
-from .report import ReportBuilder, ReportNotReady, build_report, report_experiments
+from .report import ReportBuilder, report_after_experiment, report_problems
 from .reproducibility import library_versions, platform_changes, platform_record
 
 log = logging.getLogger(__name__)
@@ -105,6 +105,24 @@ def inside_git_repository(path: Path) -> bool:
     return any((q / ".git").exists() for q in [p, *p.parents])
 
 
+def cache_in_repository(cache_dir: Path) -> str | None:
+    """The sentence that refuses an outputs cache folder inside a git repository; None when it is outside."""
+    if not inside_git_repository(cache_dir):
+        return None
+    return (f"the outputs cache folder {cache_dir} is inside a git repository; "
+            f"set local_cache_dir to a folder outside every repository")
+
+
+def results_folder(settings: PersonalSettings, experiment_id: str, results_dir: Path | None = None) -> Path:
+    """The results folder of an experiment: `results_dir`, otherwise the folder in the results store."""
+    if results_dir is not None:
+        return Path(results_dir)
+    if settings.results_store_dir is not None:
+        return Path(settings.results_store_dir).expanduser() / "experiments" / experiment_id
+    raise ValueError("no results folder: set results_store_dir in your personal settings "
+                     "(phase_1/settings.local.yaml) or pass --results-dir")
+
+
 def glob_matches(path: str, pattern: str) -> bool:
     """Whether the bash glob `pattern` (no shell options) matches the relative path, as in the job script.
 
@@ -145,13 +163,7 @@ class ExperimentFlow:
         self.report_file = Path(report_file) if report_file is not None else None
         self.report_path: Path | None = None      # the report that this call built
         self.report_waiting: str | None = None    # why the report is left for later
-        if results_dir is not None:
-            self.results_dir = Path(results_dir)
-        elif settings.results_store_dir is not None:
-            self.results_dir = Path(settings.results_store_dir).expanduser() / "experiments" / experiment.experiment_id
-        else:
-            raise ValueError("no results folder: set results_store_dir in your personal settings "
-                             "(phase_1/settings.local.yaml) or pass --results-dir")
+        self.results_dir = results_folder(settings, experiment.experiment_id, results_dir)
         self.cache_dir = (Path(cache_dir) if cache_dir is not None else Path(settings.local_cache_dir)).expanduser()
         self._domains: KnobDomains | None = None
         self._definitions: MetricDefinitions | None = None
@@ -392,31 +404,15 @@ class ExperimentFlow:
             if defs.money_flows is None:
                 problems.append("a search needs money_flows in the metric definitions "
                                 "(without them the profit is undefined)")
-        if not self._custom_outputs and not isinstance(self.host, LocalHost) and inside_git_repository(self.cache_dir):
-            problems.append(f"the outputs cache folder {self.cache_dir} is inside a git repository; "
-                            f"set local_cache_dir to a folder outside every repository")
+        if not self._custom_outputs and not files_are_here(self.host) and (cache := cache_in_repository(self.cache_dir)):
+            problems.append(cache)
         cpus = exp.run_settings.resources.cpus
         share = exp.run_settings.resources.share or self.settings.euler_share
-        if os.environ.get("SLURM_JOB_ID") and isinstance(self.host, LocalHost) and share == "public" and cpus > 47:
+        if os.environ.get("SLURM_JOB_ID") and files_are_here(self.host) and share == "public" and cpus > 47:
             problems.append(f"a run asks for {cpus} cores, but on the public share one user's running jobs share 48 "
                             f"cores and this flow job uses one: ask for at most 47")
-        return problems + self._report_problems()
-
-    def _report_problems(self) -> list[str]:
-        """What would stop the report at the end of the experiment."""
-        if self.report_builder is None:
-            return []
-        if self.report_file is None:
-            return ["a report builder needs a report file (report_file; --report-file)"]
-        try:
-            listed = report_experiments(self.report_file)
-        except (ValueError, OSError) as exc:
-            return [str(exc)]
-        name = self.experiment.experiment_id
-        if name in listed and self.results_dir.name != name:
-            return [f"the report lists the experiment {name}, but its results folder is {self.results_dir}: it must "
-                    f"have the name {name}, beside those of the other experiments (--results-dir)"]
-        return []
+        return problems + report_problems(self.report_builder, self.report_file, self.experiment.experiment_id,
+                                          self.results_dir)
 
     def check(self) -> None:
         """Raise ValueError with one message that lists every problem of the pre-flight."""
@@ -454,11 +450,10 @@ class ExperimentFlow:
 
     def _default_outputs(self, folder: RunFolder, record: RunRecord) -> RunOutputs:
         sample = self.experiment.run_settings.sample_size
-        if isinstance(self.host, LocalHost):
+        if files_are_here(self.host):
             return RunOutputs(Path(folder.outputs_dir), folder.run_id, sample)
-        if inside_git_repository(self.cache_dir):
-            raise ValueError(f"the outputs cache folder {self.cache_dir} is inside a git repository; "
-                             f"set local_cache_dir to a folder outside every repository")
+        if problem := cache_in_repository(self.cache_dir):
+            raise ValueError(problem)
         cache = self._cache_path(folder.run_id)
         source = self._source_path(folder.run_id)
         made_by = record.model_dump(mode="json", include={"run_id", "slurm_job_id", "end_time"})
@@ -833,19 +828,6 @@ class ExperimentFlow:
 
     def _report(self) -> None:
         """Build the report, or leave it for later when other experiments of the report are not done."""
-        if self.report_file is None:
-            raise ValueError("report_file is needed when a report builder is given")
         self.report_path = self.report_waiting = None
-        try:
-            self.report_path = build_report(self.report_builder, self.report_file, self.results_dir.parent)
-        except ReportNotReady as exc:
-            name = self.experiment.experiment_id
-            if name in exc.missing:     # this experiment is done, but not where the report looks for it
-                raise ValueError(f"{exc}. The experiment {name} is done, and its results are in "
-                                 f"{self.results_dir}: a report needs them in a folder with the name {name}, beside "
-                                 f"those of the other experiments (--results-dir)") from exc
-            self.report_waiting = f"{exc}. Build the report later with 'zrt report'."
-            log.info("%s", self.report_waiting)
-        except RuntimeError as exc:
-            raise RuntimeError(f"{exc}. The experiment {self.experiment.experiment_id} is done: build the report "
-                               f"later with 'zrt report'") from exc
+        self.report_path, self.report_waiting = report_after_experiment(
+            self.report_builder, self.report_file, self.experiment.experiment_id, self.results_dir)

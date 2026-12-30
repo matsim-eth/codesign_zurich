@@ -139,6 +139,10 @@ def cmd_run(args: argparse.Namespace, settings: PersonalSettings, factory: HostF
 
 
 def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    if args.container:
+        from .container.outside import run_in_container
+
+        return run_in_container(args, settings, factory)
     path = Path(args.experiment_file)
     registry = _registry(args.applier)
     options = {k: v for k, v in (("fail_fraction", args.fail_fraction), ("stop_after", args.stop_after))
@@ -178,6 +182,18 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     if flow.failed:
         _say(f"{len(flow.failed)} run(s) of the pilot failed: {', '.join(flow.failed)}")
         return 1
+    return 0
+
+
+def cmd_container(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    from .container import image, outside
+
+    if args.action == "check":
+        return outside.check(settings, store=args.store)
+    name = image.build(Path(args.wheels) if args.wheels else None)
+    _say(f"built {name}")
+    if args.sif:
+        _say(str(image.write_sif(Path(args.sif))))
     return 0
 
 
@@ -251,7 +267,20 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--stop-after", type=int, metavar="N",
                     help="with --host game: the host raises KeyboardInterrupt at the submission after N jobs "
                          "(the reference run counts as one), as a test of the stop and resume")
+    sp.add_argument("--container", action="store_true",
+                    help="run the experiment in the container image, for a result that every computer repeats "
+                         "(README, The container)")
     applier_arg(sp)
+
+    sp = sub.add_parser("container", help="the container image: build it, and check this computer with it")
+    actions = sp.add_subparsers(dest="action", required=True)
+    build = actions.add_parser("build", help="build the image with Docker")
+    build.add_argument("--wheels", metavar="FOLDER",
+                       help="a folder with the packages, downloaded before with pip")
+    build.add_argument("--sif", metavar="FOLDER",
+                       help="also write the image as one file for Apptainer into this folder (for Euler)")
+    check_parser = actions.add_parser("check", help="run the test game in the container and compare its result")
+    check_parser.add_argument("--store", action="store_true", help="store the result instead of comparing it")
 
     sp = sub.add_parser("report", help="build the report of experiments that are done")
     sp.add_argument("report_file", help="the report file; its key 'experiments' lists the experiment ids")
@@ -263,17 +292,30 @@ def build_parser() -> argparse.ArgumentParser:
 
 _HANDLERS = {"settings": cmd_settings, "validate": cmd_validate, "build": cmd_build, "submit": cmd_submit,
              "run": cmd_run, "experiment": cmd_experiment,
-             "report": cmd_report}
+             "report": cmd_report, "container": cmd_container}
+
+_ERRORS = (ValueError, OSError, RuntimeError, KeyError, ImportError, AttributeError, TypeError, yaml.YAMLError)
+
+
+def _failure(exc: Exception) -> int:
+    sys.stderr.write(f"error: {exc}\n")
+    return 1
+
+
+def run_command(args: argparse.Namespace, settings: PersonalSettings, host_factory: HostFactory) -> int:
+    """Run the command of the parsed arguments; return 0 on success and 1 on an error that is reported on stderr."""
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(message)s")
+    try:
+        return _HANDLERS[args.command](args, settings, host_factory)
+    except _ERRORS as exc:
+        return _failure(exc)
 
 
 def main(argv: Sequence[str] | None = None, *, host_factory: HostFactory = make_host) -> int:
     """Run one command; return 0 on success and 1 on an error that is reported on stderr."""
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(message)s")
     try:
         settings = PersonalSettings.load(Path(args.settings) if args.settings else None)
-        return _HANDLERS[args.command](args, settings, host_factory)
-    except (ValueError, OSError, RuntimeError, KeyError, ImportError, AttributeError, TypeError,
-            yaml.YAMLError) as exc:
-        sys.stderr.write(f"error: {exc}\n")
-        return 1
+    except _ERRORS as exc:
+        return _failure(exc)
+    return run_command(args, settings, host_factory)

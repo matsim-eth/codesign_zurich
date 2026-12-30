@@ -13,6 +13,7 @@ import random
 import re
 import shlex
 import shutil
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -204,7 +205,7 @@ def prepare_game(settings: PersonalSettings, experiment_file: Path) -> PersonalS
         raise FileNotFoundError(f"the game file {source} is missing: it must lie beside the experiment file")
     target = scenario / GAME_FILE
     if not target.is_file() or target.read_bytes() != source.read_bytes():
-        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")       # atomic: parallel experiments share it
+        tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.tmp")   # atomic: parallel experiments share it
         shutil.copyfile(source, tmp)
         os.replace(tmp, target)
     config = scenario / GAME_CONFIG

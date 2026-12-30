@@ -77,6 +77,54 @@ def _state(folder: Path) -> str | None:
     return None if status == "done" else f"status {status}"
 
 
+def report_problems(report_builder: ReportBuilder | None, report_file: Path | None, experiment_id: str,
+                    results_dir: Path) -> list[str]:
+    """What would stop the report at the end of the experiment `experiment_id`."""
+    if report_builder is None:
+        return []
+    if report_file is None:
+        return ["a report builder needs a report file (report_file; --report-file)"]
+    try:
+        listed = report_experiments(report_file)
+    except (ValueError, OSError) as exc:
+        return [str(exc)]
+    if experiment_id in listed and results_dir.name != experiment_id:
+        return [f"the report lists the experiment {experiment_id}, but its results folder is {results_dir}: it must "
+                f"have the name {experiment_id}, beside those of the other experiments (--results-dir)"]
+    return []
+
+
+def report_after_experiment(builder: ReportBuilder, report_file: Path | None, experiment_id: str,
+                            results_dir: Path) -> tuple[Path | None, str | None]:
+    """The report of an experiment that is done: its path, or why the report is left for later."""
+    if report_file is None:
+        raise ValueError("report_file is needed when a report builder is given")
+    try:
+        return build_report(builder, report_file, results_dir.parent), None
+    except ReportNotReady as exc:
+        if experiment_id in exc.missing:     # this experiment is done, but not where the report looks for it
+            raise ValueError(f"{exc}. The experiment {experiment_id} is done, and its results are in "
+                             f"{results_dir}: a report needs them in a folder with the name {experiment_id}, beside "
+                             f"those of the other experiments (--results-dir)") from exc
+        waiting = f"{exc}. Build the report later with 'zrt report'."
+        log.info("%s", waiting)
+        return None, waiting
+    except RuntimeError as exc:
+        raise RuntimeError(f"{exc}. The experiment {experiment_id} is done: build the report "
+                           f"later with 'zrt report'") from exc
+
+
+def _one_image(folder: Path) -> bool:
+    """Whether the search of the results folder `folder` ran in one container image from start to end."""
+    try:
+        data = yaml.safe_load((folder / "platforms.yaml").read_text(encoding="utf-8"))
+        images = {entry["platform"].get("container") for entry in data["platforms"]}
+        first = data["platforms"][0]["from_evaluation"]      # earlier evaluations have no known platform
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, IndexError, TypeError, AttributeError):
+        return False
+    return first == 0 and len(images) == 1 and None not in images
+
+
 def build_report(builder: ReportBuilder, report_file: Path, experiments_root: Path) -> Path:
     """Build the report once every experiment of the report file is done; return the path of the report.
 
@@ -88,6 +136,11 @@ def build_report(builder: ReportBuilder, report_file: Path, experiments_root: Pa
     missing = {name: state for name, state in states.items() if state is not None}
     if missing:
         raise ReportNotReady(report_file, experiments_root, missing)
+    for name in states:
+        folder = experiments_root / name
+        if (folder / "search_result.yaml").exists() and not _one_image(folder):
+            log.warning("the search of the experiment %s did not run in the container from start to end: another "
+                        "computer may not repeat its result (README, The container)", name)
     try:
         return builder.build(report_file, experiments_root)
     except Exception as exc:  # the builder is the report team's code: any of its errors is reported

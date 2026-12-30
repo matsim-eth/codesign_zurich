@@ -230,3 +230,35 @@ def test_experiment_with_a_wrong_report_file_stops_before_the_reference_run(tmp_
     flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]},
                      report_builder=Recorder(), report_file=path, results_dir=tmp_path / "toy")
     stopped_at_the_preflight(flow, submitted, "report.yaml")
+
+
+# -- searches outside the container --------------------------------------------------------------------
+
+def searched(root: Path, experiment: str, containers: list[str | None] | None, first: int = 0) -> None:
+    """A finished search whose platform file has one entry per item of `containers`; None: no platform file.
+
+    The first entry starts at the evaluation `first`.
+    """
+    entry(root, experiment, "done")
+    (root / experiment / "search_result.yaml").write_text("experiment: x\n", encoding="utf-8")
+    if containers is not None:
+        entries = [{"from_evaluation": first + i, "platform": {} if c is None else {"container": c}}
+                   for i, c in enumerate(containers)]
+        (root / experiment / "platforms.yaml").write_text(yaml.safe_dump({"platforms": entries}), encoding="utf-8")
+
+
+def test_build_report_warns_for_each_search_that_did_not_stay_in_one_container(tmp_path, caplog):
+    root = tmp_path / "experiments"
+    searched(root, "exp-in", ["zrt:a", "zrt:a"])
+    searched(root, "exp-out", [None])
+    searched(root, "exp-mixed", ["zrt:a", None])
+    searched(root, "exp-changed", ["zrt:a", "zrt:b"])
+    searched(root, "exp-no-file", None)
+    searched(root, "exp-late", ["zrt:a"], first=3)      # nothing is known of the evaluations before the third
+    entry(root, "exp-pilot", "done")
+    names = ["exp-in", "exp-out", "exp-mixed", "exp-changed", "exp-no-file", "exp-late", "exp-pilot"]
+    assert build_report(Recorder(), report_file(tmp_path, *names), root) == root / "report.txt"
+    messages = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert [m.split("experiment ")[1].split()[0] for m in messages] == ["exp-out", "exp-mixed", "exp-changed",
+                                                                       "exp-no-file", "exp-late"]
+    assert "did not run in the container from start to end" in messages[0]
