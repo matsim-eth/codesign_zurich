@@ -152,7 +152,7 @@ class "MetricDefinitions, MetricDefinition,\nMetricRecord, MoneyFlows, RunFile" 
 
 class "MetricExtractor\n<size:11>zrt.metrics.extractor</size>" as ME {
   +definitions: MetricDefinitions
-  +extract(run, outputs, reference) : MetricRecord
+  +extract(run, outputs, reference, tables_dir) : MetricRecord
 }
 
   class "RunOutputs\n<size:11>zrt.metrics.providers</size>" as RunOutputs {
@@ -178,6 +178,7 @@ class "MetricExtractor\n<size:11>zrt.metrics.extractor</size>" as ME {
 package "zrt.metrics.scheme and zrt.metrics.aggregators" as PA {
   class "scheme functions" as SF << (M,#FFF3B0) >> {
     +evaluate_metric(defn, elements, reference, sample_size) : float
+    +evaluate_parts(defn, elements, reference, sample_size) : DataFrame
   }
   class "aggregator functions" as AF << (M,#FFF3B0) >> {
     +aggregate(spec, values, weights) : float

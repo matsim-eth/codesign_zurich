@@ -419,6 +419,13 @@ test the interfaces only; how a component meets them is the choice of its owner.
     zero, if its inner aggregator divides by the total weight (every one but
     sum, max and min). A metric with every part left out is missing. The parts may weigh in the outer
     aggregator by their number of elements or by a column; an empty part has the weight 0.
+    \item \textbf{Tables of the parts} (30 Dec 2026; Jira task \emph{Tables per part in the metric record}): a
+    diagnostic with the key \texttt{keep\_parts} gives one value per part instead of one number (\texttt{scoping.tex},
+    \emph{Diagnostics}), for example the delay of each link. The core writes a table with one row per part: the key of
+    the part (for a time bin, its start and its end), the value, and the number of elements of the part in the run. A
+    difference or a ratio compares each part with the same part of the reference run. A part that only one of the two
+    runs has gets an empty value, with a warning; so does a part whose ratio has no positive reference value. The sense
+    applies to every value.
     \item \textbf{Missing values}: A reference
     run with another sample size gives no comparison. A metric whose
     provider or scheme raises, or whose value is not finite, is listed as missing with the reason, and the record
@@ -763,9 +770,10 @@ The targets of the best-response share and of the hypervolume share, at least 90
   runs again (zrt extract)}): after a change of the metric definitions, \texttt{zrt extract} computes the metrics and the
   money flows of every completed run of an experiment again, from the kept outputs. It submits no job.
   \begin{itemize}
-    \item The version of the definitions names the new files: \path{metric_record.<version>.yaml} for each run, and a
-    copy of the definitions in \path{inputs/}. The command replaces no record. So the definitions need a version that the
-    experiment has not used, also when only the code of a provider changed.
+    \item The version of the definitions names the new files: \path{metric_record.<version>.yaml} and the tables of the
+    parts in \path{diagnostics.<version>/} for each run, and a copy of the definitions in \path{inputs/}. The command
+    replaces no record. So the definitions need a version that the experiment has not used, also when only the code of a
+    provider changed.
     \item The other input files must equal their stored copies, because they describe the runs.
     \item The evaluations and the search result stay as they are: they hold the values that the search used.
     \item The command names each run that it leaves out, for example a run without outputs, and each missing metric, with
@@ -997,7 +1005,7 @@ One per experiment.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{metric}{the name of the metric. Its value comes from a quantity provider and the scheme, or from the money flow $\Pi$ or $B$ (\texttt{scoping.tex}, \emph{Money flows as metrics}; Lorenzo, 21 Dec 2026)}{unique}
-\typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense, and whether the metric is extensive (\texttt{scoping.tex}, \emph{Scheme})}{values allowed by \texttt{scoping.tex}}
+\typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense, whether the metric is extensive, and whether a diagnostic keeps its parts (\texttt{scoping.tex}, \emph{Scheme} and \emph{Diagnostics})}{values allowed by \texttt{scoping.tex}}
 \typerow{role}{objective, constraint with its bound, or diagnostic}{---}
 \typerow{money flows}{the rate $v$ of the value added tax (VAT); for each of $T$, $S$, $I$, $R$ and $C$, its money-flow provider with its form and parameter values (for example the operating costs). The provider of $R$ sums the fares charged, with VAT, and the provider of $I$ the incentives paid, from the records of each trip; the core divides $R$ by $1 + v$ (Lorenzo, 10, 11 and 21 Dec 2026). Each of the five flows has an entry; for a flow that is always 0, the entry is \texttt{null}. The pre-flight check stops a search that lacks one}{$C$ as in section \emph{Robotaxi behaviour and costs}}
 \typerow{needed outputs}{not a key of the file: each quantity provider and each money-flow provider lists the outputs that it reads (\texttt{needed\_outputs})}{the pre-flight check of the flow requires that they are included in the outputs to keep of the run settings}
@@ -1010,8 +1018,8 @@ key \texttt{experiment} is information only: no part of the program compares it.
   \texttt{filter} (with \texttt{values} and \texttt{time\_window}, the latter with \texttt{start\_s} and
   \texttt{end\_s}), \texttt{time\_bins} (with \texttt{width\_s} and \texttt{step\_s}), \texttt{partition\_key},
   \texttt{inner\_aggregator} and \texttt{outer\_aggregator} (each with \texttt{name} and \texttt{params}),
-  \texttt{weights}, \texttt{outer\_weights}, \texttt{comparison}, \texttt{sense}, \texttt{role},
-  \texttt{bound}, \texttt{extensive} and \texttt{unit}.
+  \texttt{weights}, \texttt{outer\_weights}, \texttt{keep\_parts} (default false), \texttt{comparison},
+  \texttt{sense}, \texttt{role}, \texttt{bound}, \texttt{extensive} and \texttt{unit}.
   \item \texttt{money\_flows}: \texttt{vat\_rate}, and \texttt{tax}, \texttt{subsidy}, \texttt{incentives},
   \texttt{revenue} and \texttt{operating\_cost}, each with \texttt{provider}, \texttt{form}, \texttt{params}
   and \texttt{extensive} (default true).
@@ -1020,8 +1028,13 @@ key \texttt{experiment} is information only: no part of the program compares it.
 filter, $[a, b)$: with the width $\Delta$ and the step $\Delta_{\mathrm{step}}$, $b - a - \Delta$ is a whole multiple of
 $\Delta_{\mathrm{step}}$ (\texttt{scoping.tex}, \emph{Scheme}; Lorenzo, 30 Dec 2026).
 
+\texttt{keep\_parts:\ true} is allowed only for a diagnostic with a partition key. Such a metric has no
+\texttt{outer\_aggregator} and no \texttt{outer\_weights}: its result is a table with one row per part (section
+\emph{Metric extraction}, \emph{Tables of the parts}).
+
 A metric has exactly one of the keys \texttt{provider} and \texttt{money\_flow}. With \texttt{provider}, it needs both
-aggregators. \texttt{money\_flow} is \texttt{Pi} or \texttt{B}, and the file needs \texttt{money\_flows}. The value is
+aggregators (with \texttt{keep\_parts}, only the inner one). \texttt{money\_flow} is \texttt{Pi} or \texttt{B}, and the
+file needs \texttt{money\_flows}. The value is
 then the money flow of the run, after the sense. The sense, the role, the bound and the unit work as for any metric.
 The program refuses the other keys for such a metric: the keys of the scheme do not apply to one number per run; every
 money flow of a reference run is 0, so there is no comparison; the money flows are already divided by $s$, so
@@ -1037,9 +1050,9 @@ One per run; one more for each version of the definitions with which the metrics
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{runs}{the run $r$ and its reference run $r_0$}{both completed}
 \typerow{definitions}{the version of the metric definitions used}{---}
-\typerow{values}{for each metric: the value $F_m$, after the comparison and the sense (\texttt{scoping.tex}, \emph{Scheme}); its unit; its role; for a constraint, its bound $\bar F_m$}{one entry per metric of the definitions}
+\typerow{values}{for each metric: the value $F_m$, after the comparison and the sense (\texttt{scoping.tex}, \emph{Scheme}); its unit; its role; for a constraint, its bound $\bar F_m$}{one entry per metric of the definitions, except those with \texttt{keep\_parts}}
 \typerow{money flows}{$T$, $S$, $I$, $R$, $C$, $\Pi$, $B$}{---}
-\typerow{diagnostics}{where the tables per part (per hour, per link, per group) are stored; empty until the core writes them (\texttt{scoping.tex}, \emph{Diagnostics}; Jira task \emph{Tables per part in the metric record})}{relative locations}
+\typerow{diagnostics}{for each metric with \texttt{keep\_parts}: where the table of its parts (per hour, per link, per group) is stored (\texttt{scoping.tex}, \emph{Diagnostics})}{relative to the folder of the record}
 \typerow{missing}{the metrics that could not be computed, and the money flows if they could not, with the missing outputs or the error}{---}
 \tabend
 
@@ -1099,9 +1112,10 @@ game host, also of the game file), \path{evaluations.yaml},
 \emph{Experiment flow}), \path{platforms.yaml} (of a search: the platform and the versions that chose its runs,
 same section), \path{reference_job.yaml} (the job of the reference run, same section), \path{flow.lock} (only while
 a flow runs, same section), \path{search_result.yaml}, and
-\path{runs/<run_id>/} with \path{run_record.yaml} and \path{metric_record.yaml}. The command \texttt{zrt extract} adds
-\path{inputs/metric_definitions.<version>.yaml} and, for each completed run, \path{metric_record.<version>.yaml} (same
-section, \emph{Metrics again}).
+\path{runs/<run_id>/} with \path{run_record.yaml}, \path{metric_record.yaml} and \path{diagnostics/<metric>.csv} (one
+table for each metric with \texttt{keep\_parts}). The command \texttt{zrt extract} adds
+\path{inputs/metric_definitions.<version>.yaml} and, for each completed run, \path{metric_record.<version>.yaml} and
+\path{diagnostics.<version>/} (same section, \emph{Metrics again}).
 
 \subsection{Experiment entry}
 
@@ -1824,6 +1838,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The command \texttt{zrt extract} (Jira task \emph{Command that computes the metrics of finished runs again (zrt extract)}; sections \emph{Experiment flow}, \emph{Results folder} and \emph{Metric record}): it computes the metrics and the money flows of the completed runs of an experiment again, with changed metric definitions, and writes the new records beside the old ones; 828 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{7f41ad88a}}
 \quadrow{30 Dec 2026}{Metrics from the money flows (Jira task \emph{Metrics from the money flows $\Pi$ and $B$}; sections \emph{Metric definitions}, \emph{Metric extraction} and \emph{Test game}): a metric with the key \texttt{money\_flow} takes the value of $\Pi$ or $B$, with its sense, role and bound; 857 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{a1fac1115}}
 \quadrow{30 Dec 2026}{The service type and the rebalancing (Jira task \emph{Service type and rebalancing as run settings}; sections \emph{Run builder}, \emph{Run file}, \emph{Service type} and \emph{Rebalancing}): two run settings, \texttt{service\_type} and \texttt{rebalancing}, each applied by the applier of its owner; the pre-flight check and the builder read the robotaxi settings in one place, so the check also finds a missing applier when the limit on the predicted wait is 0 s; 875 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{c20eaae9a}}
+\quadrow{30 Dec 2026}{Tables of the parts (Jira task \emph{Tables per part in the metric record}; sections \emph{Metric extraction}, \emph{Metric definitions}, \emph{Metric record}, \emph{Results folder} and \emph{Experiment flow}): a diagnostic with the key \texttt{keep\_parts} writes a table with one value per part, and the metric record names the table; 918 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}, \path{phase_1/classes_search_metrics.puml}}{\texttt{49c38b91c}}
 \tabend
 
 \needspace{0.4\textheight}

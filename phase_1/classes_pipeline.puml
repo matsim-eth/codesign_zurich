@@ -200,6 +200,7 @@ package "zrt.data" as P_in {
     +outer_aggregator: AggregatorSpec
     +weights: str
     +outer_weights: str
+    +keep_parts: bool
     +comparison: str
     +sense: str
     +role: Role

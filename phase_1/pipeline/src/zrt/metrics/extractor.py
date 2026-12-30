@@ -4,10 +4,12 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable
+from pathlib import Path
 
-from ..data import MetricDefinitions, MetricRecord, MetricValue, MoneyFlows, RunFile
+from ..data import (MetricDefinition, MetricDefinitions, MetricRecord, MetricValue, MoneyFlows, RunFile,
+                    write_text_atomic)
 from .providers import RunOutputs, load_object
-from .scheme import evaluate_metric
+from .scheme import evaluate_metric, evaluate_parts
 
 log = logging.getLogger(__name__)
 
@@ -33,9 +35,16 @@ class MetricExtractor:
             self._cache[import_path] = self._loader(import_path)
         return self._cache[import_path]
 
-    def extract(self, run: RunFile, outputs: RunOutputs, reference: RunOutputs | None) -> MetricRecord:
+    def extract(self, run: RunFile, outputs: RunOutputs, reference: RunOutputs | None,
+                tables_dir: Path | None = None) -> MetricRecord:
+        """The metric record of one run.
+
+        The table of the parts of a metric with `keep_parts` is written to `tables_dir`, a folder beside the metric
+        record; the record holds its path relative to the folder of the record.
+        """
         values: dict[str, MetricValue] = {}
         missing: dict[str, list[str]] = {}
+        diagnostics: dict[str, str] = {}
         s = outputs.sample_size
         flows_missing: dict[str, list[str]] = {}
         flows = self._money_flows(run, outputs, flows_missing)
@@ -63,14 +72,19 @@ class MetricExtractor:
             if absent:
                 log.warning("metric %s: missing outputs %s", defn.name, absent)
                 missing[defn.name] = absent
-                values[defn.name] = MetricValue(value=None, unit=defn.unit, role=defn.role, bound=defn.bound)
+                if not defn.keep_parts:
+                    values[defn.name] = MetricValue(value=None, unit=defn.unit, role=defn.role, bound=defn.bound)
+                continue
+            if defn.keep_parts:
+                try:
+                    diagnostics[defn.name] = self._write_parts(defn, provider, outputs, reference, tables_dir)
+                except Exception as exc:
+                    log.warning("metric %s: %s", defn.name, _describe(exc))
+                    missing[defn.name] = [_describe(exc)]
                 continue
             value = None
             try:  # one failing metric must not lose the rest of the record
-                elems = provider.elements(outputs, dict(defn.quantity_params))
-                ref_elems = None
-                if defn.comparison != "none":
-                    ref_elems = provider.elements(reference, dict(defn.quantity_params))
+                elems, ref_elems = self._elements(defn, provider, outputs, reference)
                 f = float(evaluate_metric(defn, elems, ref_elems, s))
             except Exception as exc:
                 log.warning("metric %s: %s", defn.name, _describe(exc))
@@ -89,8 +103,30 @@ class MetricExtractor:
             definitions_version=self.definitions.version,
             values=values,
             money_flows=flows,
+            diagnostics=diagnostics,
             missing=missing,
         )
+
+    def _elements(self, defn: MetricDefinition, provider: object, outputs: RunOutputs,
+                  reference: RunOutputs | None) -> tuple:
+        """The elements of the run and, for a comparison, of the reference run (otherwise None)."""
+        elems = provider.elements(outputs, dict(defn.quantity_params))
+        ref_elems = None
+        if defn.comparison != "none":
+            ref_elems = provider.elements(reference, dict(defn.quantity_params))
+        return elems, ref_elems
+
+    def _write_parts(self, defn: MetricDefinition, provider: object, outputs: RunOutputs,
+                     reference: RunOutputs | None, tables_dir: Path | None) -> str:
+        """Write the table of the parts of one metric; return its path relative to the folder of the record."""
+        if tables_dir is None:
+            raise ValueError("no folder for the table of the parts: pass tables_dir to extract")
+        elems, ref_elems = self._elements(defn, provider, outputs, reference)
+        table = evaluate_parts(defn, elems, ref_elems, outputs.sample_size)
+        if table["value"].isna().all():
+            log.warning("metric %s: every value of the table of its parts is empty", defn.name)
+        write_text_atomic(Path(tables_dir) / f"{defn.name}.csv", table.to_csv(index=False, lineterminator="\n"))
+        return f"{Path(tables_dir).name}/{defn.name}.csv"
 
     def _money_flows(self, run: RunFile, outputs: RunOutputs, missing: dict[str, list[str]]) -> MoneyFlows | None:
         mf = self.definitions.money_flows

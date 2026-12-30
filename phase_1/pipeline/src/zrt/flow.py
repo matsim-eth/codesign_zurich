@@ -17,10 +17,14 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
                                  which evaluation on
     runs/<run_id>/run_record.yaml
     runs/<run_id>/metric_record.yaml
+    runs/<run_id>/diagnostics/<metric>.csv
+                                 the parts of a metric with `keep_parts`
     inputs/metric_definitions.<version>.yaml
                                  the changed definitions of a call of `extract`, byte for byte
     runs/<run_id>/metric_record.<version>.yaml
                                  the metric record that `extract` computes with these definitions
+    runs/<run_id>/diagnostics.<version>/<metric>.csv
+                                 the tables of the parts that `extract` computes with these definitions
 
 The raw outputs that the providers need are copied to `<local_cache_dir>/outputs/<experiment_id>/<run_id>/`,
 outside every git repository. Beside each copy, `<run_id>.source.yaml` names the job that produced it.
@@ -888,7 +892,7 @@ class ExperimentFlow:
             log.warning("run %s has no outputs: %s", run.run_id, exc)
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")
         try:
-            metrics = self.extractor.extract(run, outputs, reference)
+            metrics = self.extractor.extract(run, outputs, reference, self._run_dir(run.run_id) / "diagnostics")
         except Exception as exc:  # one bad run must not stop the experiment
             log.warning("metrics of run %s cannot be extracted: %s", run.run_id, exc)
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")
@@ -1083,7 +1087,8 @@ class ExperimentFlow:
             raise RuntimeError(f"the outputs of run {run_id} cannot be copied or read ({type(exc).__name__}: {exc}): "
                                f"start the same command again") from exc
         try:
-            metrics = self.extractor.extract(run, outputs, reference)
+            tables = self._run_dir(run_id) / f"diagnostics.{done.version}"
+            metrics = self.extractor.extract(run, outputs, reference, tables)
         except Exception as exc:  # one bad run must not stop the others
             done.left_out[run_id] = " ".join(f"{type(exc).__name__}: {exc}".split())
             return
