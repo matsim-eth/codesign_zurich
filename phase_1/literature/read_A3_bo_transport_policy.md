@@ -315,7 +315,9 @@ images. Figures 2, 4, 5, 9-12 and E-1 to E-3: captions and the text that describ
   a random point if no start point is found (Eqs. 22-26, pp. 17-19; Algorithm 1, p. 51).
 - Allocation of replications (§3.4; Algorithm 2, p. 52):
   1. Replicate the new point until its feasibility is decided at level 1 − ε_r, P(r < σ_c²) > 1 − ε_r or
-     P(r > σ_c²) > 1 − ε_r, or until a maximum m_max (Eqs. 35-36, p. 23).
+     P(r > σ_c²) > 1 − ε_r, or until a maximum m_max (Eqs. 35-36, p. 23). Without a decision at m_max, the posterior
+     mean decides: the point is infeasible if r̂ > σ_c², and feasible otherwise (Algorithm 2, line 6, p. 52; added on
+     29 Dec 2026).
   2. If it is feasible, compare it only with the incumbent x* (Proposition 2, p. 24). Replicate both until
      P(y_new < y*) > 1 − ε_y or the reverse (Eqs. 37-38, p. 24).
   3. Split the replications of each step by Eq. (45): (m_1 + m_1^p)/(m_2 + m_2^p) = (r̂_1/r̂_2)^{1/2}, where

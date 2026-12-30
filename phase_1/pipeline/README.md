@@ -214,6 +214,12 @@ name to see progress messages. A command that fails prints `error: ...` and exit
    later. Before the runs, the pre-flight check reads the report file: it needs the key `experiments`, and if the
    file lists the experiment, the results folder must have the name of the experiment.
 
+**The verdict on the constraints.** The search setting `feasibility_level` (in the key `search` of the experiment
+file; between 0 and 1, default 0.95) is the probability with which a policy must respect each constraint at every
+eps-best response of the operator, under the search's models. A higher level gives safer and fewer feasible
+policies. In `search_result.yaml`, each policy also has `feasible_probability`: the estimated probability that it
+respects all the constraints together at every eps-best response (empty without constraints).
+
 The results folder holds:
 
 | File | Content |

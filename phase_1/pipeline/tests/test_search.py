@@ -15,6 +15,10 @@ import yaml
 torch = pytest.importorskip("torch")   # the search needs PyTorch and BoTorch: without them these tests are skipped
 pytest.importorskip("botorch")
 
+from botorch.posteriors.gpytorch import GPyTorchPosterior
+from gpytorch.distributions import MultivariateNormal
+from linear_operator.operators import DiagLinearOperator
+
 from zrt.data import (Evaluation, KnobDomain, KnobDomains, MetricDefinitions, Profile, SearchResult, SearchSettings,
                       Strategy, load_yaml)
 from zrt.game import truth as tr
@@ -431,7 +435,9 @@ def test_municipality_minimises_violation_before_a_feasible_policy():
     Xm = 0.5 + 0.5 * Xm                                         # every policy seen has t >= 0.5
     G = (Xm[:, 0] - 0.4).reshape(-1, 1)                         # feasible when t <= 0.4: no point is
     op = make_operator(sm, so, Xm, Xo, profit)
-    mun = Municipality(sm, so, op, 2, 1, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=7)
+    # the level 0.8: at t = 0.3, the constraint holds in 94 % of the draws
+    mun = Municipality(sm, so, op, 2, 1, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=7,
+                       feasibility_level=0.8)
     mun.update(Xm, Xo, F, G)
     seen = Xm[:8]
     assert not any(mun.analyse(x).feasible for x in seen)
@@ -440,7 +446,7 @@ def test_municipality_minimises_violation_before_a_feasible_policy():
     assert prop.shape == (2, 2) and torch.equal(sm.snap(prop), prop)
     assert float(prop[:, 0].min()) < float(seen[:, 0].min())      # below every t seen: nearer to the bound
     # once a policy is estimated feasible, the rule is the hypervolume
-    mun.propose(1, torch.cat([seen, torch.tensor([[0.1, 0.5]], dtype=DTYPE)]))
+    mun.propose(1, torch.cat([seen, torch.tensor([[0.3, 0.5]], dtype=DTYPE)]))
     assert mun.rule == "hypervolume"
 
 
@@ -851,14 +857,30 @@ GAME_EPS, GAME_BOUND, GAME_DELTA = 700.0, 1.0, [1000.0, 0.5]
 
 
 class _Exact:
-    """A model whose posterior is the exact value of the game, without noise."""
+    """A model with a given posterior, independent over the points: without `std`, the exact values, no noise."""
 
-    def __init__(self, values):
-        self.values = values                             # row of [x_M, x_O] -> list of floats
+    def __init__(self, values, std=None):
+        self.values, self.std = values, std              # row of [x_M, x_O] -> list of floats
 
     def posterior(self, X):
         mean = torch.tensor([self.values(x) for x in X], dtype=DTYPE)
-        return SimpleNamespace(mean=mean, variance=torch.zeros_like(mean))
+        std = torch.zeros_like(mean) if self.std is None else torch.tensor([self.std(x) for x in X], dtype=DTYPE)
+        if mean.shape[1] == 1:                           # one outcome: the posterior can also be drawn from
+            return GPyTorchPosterior(MultivariateNormal(mean[:, 0], DiagLinearOperator(std[:, 0] ** 2)))
+        return SimpleNamespace(mean=mean, variance=std ** 2)
+
+    @property
+    def models(self):
+        """One model per outcome, as in a ModelListGP."""
+        def column(i):
+            std = None if self.std is None else lambda x: [self.std(x)[i]]
+            return _Exact(lambda x: [self.values(x)[i]], std)
+
+        class Columns:
+            def __getitem__(self, i):
+                return column(i)
+
+        return Columns()
 
 
 def _game_domains() -> KnobDomains:
@@ -928,3 +950,136 @@ def test_the_estimate_of_exact_values_is_the_true_front_of_the_game():
         assert got == pytest.approx(np.unique(np.array(row["outcomes"]).round(6), axis=0), abs=1e-5)
     front = {key(result.policies[i].policy.knobs) for i in result.front}
     assert front == {k for k, r in true_rows.items() if r["in_P_delta"]}
+
+
+# ----- the margin on the constraints: every eps-best response of a joint posterior draw -----
+
+# Two responses with eps = 0.2: (mean, std) of the profit and of G. By the means, response 1 is not eps-best.
+NEAR_PROFIT = ((1.0, 0.0), (0.7, 0.5))
+NEAR_G = ((-1.0, 0.0), (1.0, 0.0))
+
+
+def two_point_players(profit=NEAR_PROFIT, g=NEAR_G, level=0.8):
+    """An operator and a municipality with a given independent Gaussian posterior at two responses."""
+    dom = two_response_domains()
+    sm, so = StrategySpace(dom.for_owner("municipality")), StrategySpace(dom.for_owner("operator"))
+    op = Operator(sm, so, TWO_EPS, seed=3)
+    grid = torch.stack([so.encode(Strategy(knobs={"fleet_size": n})) for n in (0, 1)])
+    op._candidates = lambda: grid
+
+    def row(x, table, column):
+        return table[int(so.decode(x[sm.dim:]).knobs["fleet_size"])][column]
+
+    op.model = _Exact(lambda x: [row(x, profit, 0)], lambda x: [row(x, profit, 1)])
+    mun = Municipality(sm, so, op, 1, 1)
+    mun.model = _Exact(lambda x: [0.0, row(x, g, 0)], lambda x: [0.0, row(x, g, 1)])
+    mun.feasibility_level = level
+    return mun, torch.tensor([0.5], dtype=DTYPE)
+
+
+def test_a_response_just_outside_epsilon_by_its_mean_makes_the_policy_infeasible():
+    mun, x = two_point_players()
+    a = mun.analyse(x)
+    assert len(a.best) == 1                  # by the means, only response 0, which respects the constraint
+    assert not a.feasible and float(a.g_worst[0]) == pytest.approx(1.0, abs=0.01)
+    # response 1 is eps-best when its profit is at least 0.8: probability P(N(0.7, 0.5) >= 0.8) = 0.42
+    assert a.p_feasible == pytest.approx(0.58, abs=0.02)
+    # without uncertainty on its profit, the response is never eps-best
+    sure, x = two_point_players(profit=((1.0, 0.0), (0.7, 0.0)))
+    assert sure.analyse(x).feasible and sure.analyse(x).p_feasible == 1.0
+
+
+def test_the_draws_of_the_profit_and_of_the_constraint_are_independent():
+    # response 1 is eps-best with probability 0.5 and breaks the constraint with probability 0.5
+    mun, x = two_point_players(profit=((1.0, 0.0), (0.8, 0.5)), g=((-1.0, 0.0), (0.0, 1.0)))
+    assert mun.analyse(x).p_feasible == pytest.approx(0.75, abs=0.03)
+
+
+def test_g_worst_is_at_most_zero_exactly_from_the_share_of_feasible_draws():
+    mun, x = two_point_players(g=((-0.5, 0.3), (0.2, 0.3)))
+    g_max = mun._g_max_draws(x)[:, 0]
+    n, count = len(g_max), int((g_max <= 0.0).sum())
+    assert n == 1024 and 0 < count < n
+    for level in (0.1, 0.5, count / n, (count + 0.5) / n, (count + 1) / n, 0.999):    # p n integer at 0.5 and count / n
+        mun.feasibility_level = level
+        a = mun.analyse(x)
+        assert a.p_feasible == count / n
+        assert float(a.g_worst[0]) == float(g_max.sort().values[math.ceil(level * n) - 1])
+        assert a.feasible == (float(a.g_worst[0]) <= 0.0) == (count / n >= level)
+
+
+def test_a_higher_level_never_makes_a_refused_policy_feasible(trained):
+    sm, so, op, mun = trained
+    points = [torch.tensor([t, 0.5], dtype=DTYPE) for t in (0.3, 0.9, 0.95, 1.0)]
+    old = mun.feasibility_level
+    try:
+        analyses = []
+        for level in (0.05, 0.5, 0.8, 0.95, 0.999):
+            mun.feasibility_level = level
+            analyses.append([mun.analyse(x) for x in points])
+    finally:
+        mun.feasibility_level = old
+    for low, high in zip(analyses, analyses[1:]):
+        for a, b in zip(low, high):
+            assert bool((a.g_worst <= b.g_worst).all()) and (a.feasible or not b.feasible)
+
+
+@pytest.mark.parametrize("level", [0.8, 0.99])
+def test_the_verdict_on_dense_data_is_the_true_one(level):
+    """eps = 0.02: the eps-best fleet sizes are 4, 5 and 6, so every one respects G = t + n / 10 - 1 iff t <= 0.4."""
+    dom = two_response_domains().model_copy(update={"knobs": [
+        KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=1.0),
+        KnobDomain(knob="fleet_size", type="integer", lower=0, upper=10)]})
+    sm, so = StrategySpace(dom.for_owner("municipality")), StrategySpace(dom.for_owner("operator"))
+    grid = torch.tensor([[t / 10, n / 10] for t in range(11) for n in range(11)], dtype=DTYPE)
+    Xm, Xo = grid[:, :1], grid[:, 1:]
+    op = make_operator(sm, so, Xm, Xo, -(Xo[:, 0] - 0.5) ** 2, epsilon=0.02)
+    mun = Municipality(sm, so, op, 1, 1, feasibility_level=level)
+    mun.update(Xm, Xo, Xm, Xm + Xo - 1.0)
+    for t in (0.05, 0.2, 0.3, 0.5, 0.6, 0.95):
+        assert mun.analyse(torch.tensor([t], dtype=DTYPE)).feasible is (t <= 0.4), t
+
+
+def test_the_verdict_depends_on_the_evaluations_and_the_seed_only():
+    sm, so, Xm, Xo, profit, F, G = training_data(40)
+    x = torch.tensor([0.9, 0.5], dtype=DTYPE)
+
+    def players():
+        op = Operator(sm, so, 0.02, n_candidates=256, seed=3, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW)
+        op.update(Xm, Xo, profit)
+        mun = Municipality(sm, so, op, 2, 1, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=5)
+        mun.update(Xm, Xo, F, G)
+        return mun
+
+    torch.manual_seed(1)
+    mun = players()
+    first = mun.analyse(x)
+    torch.manual_seed(2)
+    mun.begin_round(17)
+    mun.operator.begin_round(17)
+    mun.operator.propose(x, 1)
+    mun.analyse(x * 0.5, uncertainty=True)
+    for a in (mun.analyse(x), players().analyse(x, uncertainty=True)):
+        assert torch.equal(a.g_worst, first.g_worst) and a.p_feasible == first.p_feasible
+
+
+def test_the_search_result_holds_the_level_and_the_probability_of_each_policy():
+    settings = SearchSettings(epsilon=0.02, budget_runs=8, initial_policies=3, initial_responses=2, seed=1,
+                              feasibility_level=0.6)
+    driver = SearchDriver(toy_domains(), settings, toy_simulator()[1], ["F1", "F2"], ["G1"], "toy",
+                          num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128)
+    result = driver.run()
+    assert driver.municipality.feasibility_level == 0.6 and result.method["feasibility_level"] == 0.6
+    for pe in result.policies:
+        assert pe.feasible_probability is not None and 0.0 <= pe.feasible_probability <= 1.0
+        assert pe.feasible == (pe.feasible_probability >= 0.6)               # one constraint: the same draws
+    assert SearchResult.model_validate(result.model_dump(mode="json")) == result
+    old = result.model_dump(mode="json")
+    for pe in old["policies"]:
+        del pe["feasible_probability"]
+    assert all(pe.feasible_probability is None for pe in SearchResult.model_validate(old).policies)
+    free = SearchDriver(toy_domains(), settings, toy_simulator()[1], ["F1", "F2"], [], "toy",
+                        num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128)
+    free.evaluations = [e.model_copy(update={"constraints": []}) for e in result.evaluations]
+    free._refit()
+    assert all(pe.feasible and pe.feasible_probability is None for pe in free._result().policies)

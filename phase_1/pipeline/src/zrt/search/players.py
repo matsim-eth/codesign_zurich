@@ -28,10 +28,20 @@ from .space import DTYPE, StrategySpace
 log = logging.getLogger(__name__)
 
 _MC_SAMPLES = 64
+_FEASIBILITY_DRAWS = 1024     # joint posterior draws behind the verdict on the constraints
+_FEASIBILITY_SEED = 15485863  # its offset from the municipality's seed: the profit, then one seed per constraint
 
 
 def _sampler(seed: int, n: int = _MC_SAMPLES) -> SobolQMCNormalSampler:
     return SobolQMCNormalSampler(sample_shape=torch.Size([n]), seed=seed)
+
+
+def _joint_draws(model, inputs: torch.Tensor, n: int, seed: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """The posterior mean of a one-outcome model at `inputs` and n joint draws of it, shapes (m,) and (n, m)."""
+    with torch.no_grad():
+        post = model.posterior(inputs)
+        draws = _sampler(seed, n)(post).reshape(n, len(inputs))
+        return post.mean.reshape(-1), draws
 
 
 class Player(ABC):
@@ -116,22 +126,28 @@ class Operator(Player):
         keep = mu >= mu.max() - self.epsilon
         return cand[keep], mu[keep], std[keep]
 
-    def best_response_probabilities(self, x_m: torch.Tensor) -> torch.Tensor:
-        """For each point returned by `best_responses`, the probability that it is an eps-best response.
+    def best_response_draws(self, x_m: torch.Tensor, n_draws: int,
+                            seed: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Joint posterior draws of the profit over all the candidates at x_m.
 
-        The share of joint posterior draws of the profit over all the candidates in which its profit is within
-        epsilon of the best profit of the draw.
+        Returns the candidates (n_cand, dim_o), the posterior mean of the profit there (n_cand,) and the mask
+        (n_draws, n_cand) of the points that are eps-best responses in each draw: their profit is within epsilon
+        of the best profit of the draw.
         """
         model = self._need_model()
         cand = self._candidates()
         x_m = x_m.to(DTYPE).reshape(1, -1)
         inputs = torch.cat([x_m.expand(len(cand), -1), cand], dim=-1)
-        with torch.no_grad():
-            post = model.posterior(inputs)
-            mu = post.mean.reshape(-1)
-            draws = _sampler(self.seed + 7919, self.n_draws)(post).reshape(self.n_draws, len(cand))
-        within = (draws >= draws.max(dim=1, keepdim=True).values - self.epsilon).to(DTYPE).mean(dim=0)
-        return within[mu >= mu.max() - self.epsilon]
+        mu, draws = _joint_draws(model, inputs, n_draws, seed)
+        return cand, mu, draws >= draws.max(dim=1, keepdim=True).values - self.epsilon
+
+    def best_response_probabilities(self, x_m: torch.Tensor) -> torch.Tensor:
+        """For each point returned by `best_responses`, the probability that it is an eps-best response.
+
+        The share of the draws of `best_response_draws` in which it is one.
+        """
+        _, mu, within = self.best_response_draws(x_m, self.n_draws, self.seed + 7919)
+        return within.to(DTYPE).mean(dim=0)[mu >= mu.max() - self.epsilon]
 
     def propose(self, x_m: torch.Tensor, q: int) -> torch.Tensor:
         """q points x_O for the policy x_m, by qLogNEI on the profit GP with x_M fixed; shape (q, dim_o)."""
@@ -181,9 +197,12 @@ class Analysis:
     worst: list[int]             # indices into `best`: the points of W_eps
     outcomes: torch.Tensor       # (n_w, k): O_eps
     std: torch.Tensor            # (n_w, k)
-    feasible: bool
-    g_worst: torch.Tensor | None = None   # (h,): the largest G mean over the estimated BR_eps, per constraint
+    feasible: bool                        # every entry of g_worst is <= 0
+    # (h,), per constraint: the feasibility_level quantile, over joint posterior draws, of G_max_j, the largest
+    # G_j over BR_eps
+    g_worst: torch.Tensor | None = None
     br_prob: torch.Tensor | None = None   # (n_br,): P(the point is an eps-best response); with uncertainty only
+    p_feasible: float | None = None       # share of the draws with every constraint met at every eps-best response
 
 
 class Municipality(Player):
@@ -193,7 +212,9 @@ class Municipality(Player):
 
     def __init__(self, space_m: StrategySpace, space_o: StrategySpace, operator: Operator, n_objectives: int,
                  n_constraints: int, *, num_restarts: int = 4, raw_samples: int = 128, seed: int = 0,
-                 hv_approx_min_objectives: int = 4, hv_alpha: float | None = None) -> None:
+                 hv_approx_min_objectives: int = 4, hv_alpha: float | None = None,
+                 feasibility_level: float = 0.95) -> None:
+        self.feasibility_level = feasibility_level
         self.space_m, self.space_o, self.space = space_m, space_o, space_m
         self.hv_approx_min_objectives, self.hv_alpha = hv_approx_min_objectives, hv_alpha
         self.rule = ""     # the rule of the last call of `propose`: "violation" or `objective_rule`
@@ -216,8 +237,31 @@ class Municipality(Player):
             Y = torch.cat([Y, G.to(DTYPE).reshape(len(X), -1)], dim=-1)
         self.model = fit_model_list(X, Y)
 
+    def _g_max_draws(self, x_m: torch.Tensor) -> torch.Tensor:
+        """Joint posterior draws of G_max_j(x_m), the largest G_j over BR_eps(x_m), shape (n_draws, h).
+
+        In each draw, BR_eps(x_m) is the one of a draw of the profit over all the operator's candidates, and
+        G_max_j the largest value on it of a draw of G_j. The seeds are fixed, so the draws depend on the models
+        and on the seed only.
+        """
+        n, seed = _FEASIBILITY_DRAWS, self.seed + _FEASIBILITY_SEED
+        cand, _, within = self.operator.best_response_draws(x_m, n, seed)
+        inputs = torch.cat([x_m.to(DTYPE).reshape(1, -1).expand(len(cand), -1), cand], dim=-1)
+        g_max = []
+        for j in range(self.h):
+            _, g = _joint_draws(self.model.models[self.k + j], inputs, n, seed + 1 + j)
+            # Sobol samples of different seeds are dependent draw by draw: the shuffle pairs them at random
+            g = g[torch.randperm(n, generator=torch.Generator().manual_seed(seed + 1 + j))]
+            g_max.append(torch.where(within, g, -math.inf).amax(dim=1))
+        return torch.stack(g_max, dim=-1)
+
     def analyse(self, x_m: torch.Tensor, uncertainty: bool = False) -> Analysis:
         """The estimated BR_eps, W_eps, O_eps and feasibility at the policy x_m.
+
+        BR_eps, W_eps and O_eps come from the posterior means. The verdict on the constraints comes from joint
+        posterior draws of G_max_j(x_M) = max {G_j(x_M, x_O) : x_O in BR_eps(x_M)}: g_worst[j] is its p-quantile,
+        the ceil(p n)-th smallest of its n draws, with p = `feasibility_level`. So g_worst[j] <= 0 if and only if
+        G_max_j <= 0 in at least a share p of the draws; the policy is feasible if this holds for every j.
 
         With `uncertainty`, also the probability that each point of BR_eps is an eps-best response.
         """
@@ -232,14 +276,19 @@ class Municipality(Player):
             std = post.variance.clamp_min(0.0).sqrt()
         f_mean, f_std = mean[:, :self.k], std[:, :self.k]
         w = worst_indices(f_mean)
-        g_worst = mean[:, self.k:].max(dim=0).values if self.h > 0 else None
+        g_worst, p_feasible = None, None
+        if self.h > 0:
+            g_max = self._g_max_draws(x_m)
+            rank = math.ceil(self.feasibility_level * len(g_max) - 1e-9)     # 1e-9: rounding of p n, as 0.7 * 10
+            g_worst = g_max.kthvalue(rank, dim=0).values
+            p_feasible = float((g_max <= 0.0).all(dim=1).to(DTYPE).mean())
         feasible = True if g_worst is None else bool((g_worst <= 0.0).all())
         prob = self.operator.best_response_probabilities(x_m) if uncertainty else None
         return Analysis(best=br, worst=w, outcomes=f_mean[w], std=f_std[w], feasible=feasible, g_worst=g_worst,
-                        br_prob=prob)
+                        br_prob=prob, p_feasible=p_feasible)
 
     def worst_outcomes(self, x_m: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, bool]:
-        """(O_eps points, their std, feasible): every G mean <= 0 on the estimated BR_eps."""
+        """(O_eps points, their std, feasible), with the verdict of `analyse` on the constraints."""
         a = self.analyse(x_m)
         return a.outcomes, a.std, a.feasible
 
@@ -272,11 +321,11 @@ class Municipality(Player):
     def propose(self, q: int, X_m_seen: torch.Tensor) -> torch.Tensor:
         """q policies, valid designs of shape (q, dim_m), by a GP of the nadirs of the policies seen.
 
-        With constraints, a GP also models, per constraint, the largest G mean over the estimated BR_eps of each
-        policy seen. While no policy seen is estimated feasible, the policies minimise the expected total
-        violation sum_j E[max(G_j, 0)] (the rule of SCBO, Eriksson and Poloczek 2021). After that, qLogNEHVI
-        (with one objective, qLogNEI on its nadir) keeps only the policies where these values are <= 0 (outcome
-        constraints).
+        With constraints, a GP also models, per constraint, the g_worst of `analyse` at each policy seen: a
+        quantile of G_max_j, the largest G_j over BR_eps. While no policy seen is estimated feasible, the policies
+        minimise the expected total violation sum_j E[max(G_j, 0)] (the rule of SCBO, Eriksson and Poloczek 2021).
+        After that, qLogNEHVI (with one objective, qLogNEI on its nadir) keeps only the policies where these values
+        are <= 0 (outcome constraints).
         """
         dim_m = self.space_m.dim
         if dim_m == 0:
@@ -312,7 +361,7 @@ class Municipality(Player):
                         raw_samples=self.raw_samples)
 
     def _propose_violation(self, q: int, X: torch.Tensor, analyses: list[Analysis]) -> torch.Tensor:
-        """q policies that minimise sum_j E[max(G_j, 0)] under a GP of the worst G of each policy seen."""
+        """q policies that minimise sum_j E[max(G_j, 0)] under a GP of the g_worst of each policy seen."""
         self.rule = "violation"
         gw = torch.stack([a.g_worst for a in analyses])                # (n, h)
         model = fit_model_list(X, gw)

@@ -31,6 +31,7 @@ class PolicyEstimate(Model):
     outcome_std: list[list[float]] = []
     feasible: bool
     best_response_probability: list[float] = []   # per best response: P(it is an eps-best response)
+    feasible_probability: float | None = None     # P(every constraint holds at every eps-best response)
 
 
 class SearchResult(Model):
