@@ -464,7 +464,9 @@ the K strategies, when the noise is constant.
 
 ## Leads not read
 
-Nothing below is a finding. The first lead comes from the web search; the works W1 and W3 cite the others.
+Nothing below is a finding. The first lead comes from the web search; the works W1 and W3 cite the others. Read since
+then, on 30 Dec 2026, in record D5: Jalali, Van Nieuwenhuyse, Picheny 2017 (replicates in optimisation when the noise
+changes).
 
 | Lead | Cited in | Why it matters |
 |---|---|---|
@@ -475,5 +477,4 @@ Nothing below is a finding. The first lead comes from the web search; the works 
 | Ankenman, Nelson, Staum 2010, *Stochastic kriging for simulation metamodeling*, Operations Research 58(2), 371–382 | W1, p. 2 | (a), (d): the journal version of W2, perhaps with advice on the first number of replicates |
 | Binois, Gramacy, Ludkovski 2016, *Practical heteroskedastic Gaussian process modeling for large simulation experiments*, arXiv:1611.05902 | W1, p. 2 | (d): the noise GP that needs no minimum number of replicates |
 | Horn, Dagge, Sun, Bischl 2017, *First investigations on noisy model-based multi-objective optimization*, Evolutionary Multi-Criterion Optimization, 298–313, Springer | W1, p. 2 | (a): replicates in Bayesian optimisation with several objectives, as in the study |
-| Jalali, Van Nieuwenhuyse, Picheny 2017, *Comparison of Kriging-based algorithms for simulation optimization with heterogeneous noise*, European Journal of Operational Research 261(1), 279–301 | W1, p. 2 | (a): replicates in optimisation when the noise changes |
 | Chen, Zhou 2017, *Sequential design strategies for mean response surface metamodeling via stochastic kriging with adaptive exploration and exploitation*, European Journal of Operational Research 262(2), 575–585 | W1, p. 2 | (a): other criteria for a replicate or a new point, on a finite set of candidates |

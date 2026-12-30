@@ -309,7 +309,8 @@ decision exactly).
   (1 − α)U, g(x, y) ≥ 0}, with U an upper bound of the follower's objective and α ∈ [0, 1], and
   min_{x∈X} max_{y∈S_α(x)} F(x, y). α = 1 gives the standard pessimistic problem; α = 0 the min-max problem.
   Hypotheses: no coupling constraints; F, f and g affine; integer leader variables allowed. My reading: an ε-rule
-  with the x-dependent tolerance ε(x) = (1 − α)(U − φ(x)).
+  with the x-dependent tolerance ε(x) = (1 − α)(U − φ(x)). The source is read in full in record L5, W1: U is one
+  constant for all x, and the follower has no integer variable (added 30 Dec 2026).
 - Inexact follower (§3.3, pp. 23–24): Zare, Prokopyev, Sauré 2020 (record B, work 6): a known finite set H of
   follower methods; the worst case min_{x∈X} max_{h∈H} F(x, y_h), a Γ-robust variant, and the expected value
   Σ_{h∈H} p_h F(x, y_h). Shi et al. 2020: a k-optimal follower (local optima) gives lower and upper bounds.
@@ -553,7 +554,8 @@ lower-level solutions*, arXiv:1908.04040 (record C2, source S2, read in part: ab
 arXiv HTML of v11; checked there by the main session). Read on 30 Dec 2026, both in full, in record L3: Beck, Ljubić,
 Schmidt, *A brief introduction to robust bilevel optimization*, arXiv:2211.16072 (W1); Beck, Bienstock, Schmidt,
 Thürauf, *On a computationally ill-behaved bilevel problem with a continuous and nonconvex lower level*,
-arXiv:2202.01033 (W2).
+arXiv:2202.01033 (W2). Read in full on the same day in record L5 (W1): Zare, Özaltın, Prokopyev 2018, *On a class of
+bilevel linear mixed-integer programs in adversarial settings*.
 
 Only leads that bear on a decision. Metadata only; nothing below is a finding.
 
@@ -561,7 +563,6 @@ Only leads that bear on a decision. Metadata only; nothing below is a finding.
 |---|---|---|---|
 | (PDF round) Borrero, J. S., Prokopyev, O. A., Sauré, D. (2022), *Learning in sequential bilevel linear programming*, doi:10.1287/ijoo.2021.0063 | work 1, §3.2 (p. 20) and §4.2.3 (p. 38); its reference list names INFORMS Journal on Computing, but the DOI prefix "ijoo" points to INFORMS Journal on Optimization (my reading) | work 1 describes a leader who learns the follower's objective coefficients from responses in optimistic linear bilevel problems, not only max–min ones (p. 20). Work 2 leaves exactly this case open (§7, p. 28): learning BR_ε from runs, decisions (1) and (2) | INFORMS; not tried |
 | (PDF round) Molan, I., Schmidt, M. (2022), *Using neural networks to solve linear bilevel problems with unknown lower level*, technical report, Optimization Online (2022/07/8972) | work 1, §3.4 (p. 26) and reference list | a leader who does not know the follower's problem and learns the best-response function from past data of the game (p. 26): the study's situation with an exact, not noisy, follower; decision (2) | Optimization Online; format not checked |
-| (PDF round) Zare, M. H., Özaltın, O. Y., Prokopyev, O. A. (2018), *On a class of bilevel linear mixed-integer programs in adversarial settings*, J. Glob. Optim. 71, 91–113, doi:10.1007/s10898-017-0549-2 | work 1, §3.3 (pp. 22–23) | the α-pessimistic problem: a tolerance relative to the follower's range, f ≤ αφ + (1 − α)U; a variant of the study's ε, decision (1) | Springer; no open copy found on 30 Dec 2026 |
 
 ## Needs a download
 

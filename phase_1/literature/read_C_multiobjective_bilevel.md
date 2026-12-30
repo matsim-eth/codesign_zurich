@@ -254,7 +254,8 @@ basic model of source 2.
   true leader evaluations are N_initial + q × N_iter, for example 32 + 400 = 432 (my arithmetic).
 - Table 7 gives no follower evaluations. My arithmetic: NSGA-II with 100 × 200 uses about 20,000 follower
   evaluations per leader point. The table does not say whether the m-BLEAQ and H-BLEMO counts are
-  leader-only.
+  leader-only. They are: the table quotes both methods from Sinha et al. 2016, medians of runs without noise
+  (record C4, *Checks by the main session*; added 30 Dec 2026).
 - Table 2 (noise-free): leader FE 1,575–18,500 and follower FE 14,580–216,000 for q = 1 to 8, against
   DBMA (12,028–22,229 leader; 312,500 follower) and H-BLEMO (14,163–18,733; 319,499–700,634). My check: these
   counts are not monotone in q for problem 3 (2,675; 1,575; 6,575; 3,125), and I could not reproduce them
@@ -270,6 +271,9 @@ basic model of source 2.
   20 variables: 0.0924 / 0.0623 / 0.1321.
 - My check: the text calls the IGD of Examples 2 and 3 the best (§4.2.4). This holds at 10 variables only;
   at 20 variables m-BLEAQ is better. m-BLEAQ also has the better IGD in Example 1 (15 variables).
+- The m-BLEAQ and H-BLEMO values of Table 7 come from runs without noise. The 0.0134 of H-BLEMO in Example 2 with
+  10 variables is a slip of the table: its source has 0.0121 (record C4, *Checks by the main session*; added
+  30 Dec 2026).
 - Gold mining with noisy leader objectives (Table 6: noise mean (1, 1), covariance diag(0.25, 0.25)):
   IGD 0.0494 (q = 1), 0.0033 (q = 2), 0.0021 (q = 4) after 50 iterations (§4.2.4).
 - No batch size is best for all problems (§5).
@@ -348,7 +352,8 @@ v2. Figures 1–4 are images: captions only. The reference list was consulted fo
 - Most of these take the optimistic position, which "may not be an actual scenario" in practice. Works on
   optimistic and pessimistic Pareto frontiers (§5): source 1; Deb et al. 2022 (IEEE TEVC 27(3), expected
   deviation caused by the follower); Alves, Antunes, Costa 2021 (source 5); Sinha, Malo, Deb 2016 (book
-  chapter); Sinha, Malo, Deb, Korhonen, Wallenius (IEEE TEVC 20(2), follower decision uncertainty).
+  chapter); Sinha, Malo, Deb, Korhonen, Wallenius (IEEE TEVC 20(2), follower decision uncertainty). The last one is
+  read in full in record C4: it has no pessimistic front (added 30 Dec 2026).
 - Defect (my check, not load-bearing): §5 cites [99] for Yin's multiobjective transport model, but [99] is
   Yin's 2000 genetic-algorithm paper; the multiobjective paper is [184] (Yin 2002).
 - Latest survey: Mejía-de-Dios, Rodríguez-Molina, Mezura-Montes 2023 (§5, ref. [168]; not read).
@@ -737,7 +742,7 @@ and non-unique follower optima make it harder still (p. 13).
   batch Bayesian optimisation with one Gaussian process per leader objective on x ↦ F(x, y*(x)), the qNEHVI
   acquisition, q ≤ 8 points per batch and 50 iterations (source 3, §3.2, §4.2.2). Noise is on the leader
   only; the follower is solved by NSGA-II at about 20,000 follower evaluations per leader point (§4.2.2; my
-  arithmetic). At 20 variables m-BLEAQ reaches a better IGD (source 3, Table 7).
+  arithmetic). At 20 variables m-BLEAQ reaches a better IGD, in runs without noise (source 3, Table 7; record C4).
 - **Decision 2, evolutionary and exact methods.** m-BLEAQ, H-BLEMO and DE use from about 6,000 to about
   5 × 10^7 evaluations per run (source 1, §4.1; source 3, Tables 2 and 7; source 5, §6.1; partly my
   arithmetic). Source 6's exact method needs derivatives, global scalar solvers and the follower's whole optimal

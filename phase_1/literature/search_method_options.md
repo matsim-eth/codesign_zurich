@@ -8,9 +8,10 @@ sources on 11 Dec 2026. The decisions of the Jira epic *Search method* were take
 names, in its section *Checks by the main session (22 Dec 2026)*, the claims that the main session checked. On
 29 Dec 2026 (Jira ZRT-81, review of pull request #6), the section *Is the problem already solved?* was corrected:
 it states the assumption (A); the row of MO-BBO follows record B2; the line on one leader objective says that B3
-read its source in part. On 30 Dec 2026 (Jira ZRT-35), the third round added twelve works on the pessimistic rule, the
-margin of the constraints and the noise of a run (records L2, L3, D3 and D4). It updated *Is the problem already
-solved?*, *Decision 1*, *Works read from local PDFs* and *Leads not read*, and added *The noise of a run*.
+read its source in part. On 30 Dec 2026 (Jira ZRT-35), the third round added nineteen works on the pessimistic rule,
+the uncertainty about the follower, the margin of the constraints, the noise of a run and the pricing of congestion
+(records C4, L2, L3, L4, L5, D3, D4, D5 and A6). It updated *Is the problem already solved?*, *Decision 1*, *Works read
+from local PDFs* and *Leads not read*, and added *The noise of a run*.
 
 Notation as in `phase_1/scoping.tex`, *Target*: municipality x_M, operator x_O, profit Π, objectives F (k = 4),
 constraints G, ε-best responses BR_ε, worst answers W_ε, fronts of worst outcomes O_ε, feasible policies Q_ε, front
@@ -36,13 +37,15 @@ of policies P_ε.
   operator that answers within ε of its best profit, the pessimistic rule over those answers, expensive noisy runs
   and a Bayesian search together (A3, item 1; A4, A5, C2 and C3, first bullet; B2, items 1, 6 and 16; B3, item 1;
   D2, item 1). Nor does a work of the third round: none compares sets of worst outcomes of a follower's near-best
-  responses (L2, *Answer*, (f); L3, *Answer*, (d)), and the two Bayesian searches have one objective (D3, W6 and W7).
+  responses (L2, *Answer*, (f); L3, *Answer*, (d); L4, *Answer*, item 7; L5, *Answer*, (e); C4, *Answer*), and the three
+  Bayesian searches have one objective (D3, W6 and W7; A6).
 - For one leader objective, the rule is published: the worst objective over the ε-optimal answers, with the
   constraints at every such answer (Beck, Ljubić, Schmidt 2023, Problem (9), p. 9: B3, work 1; C-NRB of Besançon,
   Anjos, Brotcorne 2024, Eq. (4): C2, S2). Wiesemann et al. 2013 (p. 365: L2, W1) have the constraints at every
-  ε-best response, with the strict ε-set. No work read extends the rule to several leader objectives (B3, item 14; C2,
-  *Answer*). B3 read the survey of Beck et al. 2023 in part (pp. 1–29, 32, 36–43), so its item 14 holds for those
-  pages only.
+  ε-best response, with the strict ε-set. The non-strict ε-set is older: Loridan and Morgan 1996 (p. 264: L4, W1) name a
+  work of 1973 for it. Zare et al. 2018 (Eq. 6, p. 97: L5, W1) use a tolerance that grows with the follower's best value.
+  No work read extends the rule to several leader objectives (B3, item 14; C2, *Answer*). B3 read the survey of Beck et
+  al. 2023 in part (pp. 1–29, 32, 36–43), so its item 14 holds for those pages only.
 - The closest works:
 
 | Work | What it has | What it lacks | Record |
@@ -55,6 +58,7 @@ of policies P_ε.
 | Kim, Pan, Hauser 2021 (MO-BBO) | 2 to 5 leader objectives; one Gaussian process per design measure (N of them), over the design, and one per behaviour measure (M) and environment (set E), over the joint input (design, behaviour), shared by all designs: N + M\|E\| in all; each inner answer is chosen on its Gaussian process over the joint input | an inner level with its own objective: it maximises the leader's own measures; no noise model, no constraints, no batches | B2, work 1, PDF round (Eqs. 4–5 and 9, p. 3; Algorithm 1); not checked by the main session |
 | Dogan, Prestwich, O'Sullivan 2025 (FB-BLO) | a nested Bayesian optimisation with one Gaussian process of the follower's objective over the joint space, shared by all leader points | several leader objectives | B2, work 9 (§3); not checked by the main session |
 | Dogan, Prestwich, O'Sullivan 2024 | the only pessimistic bilevel Bayesian optimisation found: −f, the follower's objective with the opposite sign, as a second leader objective | the pessimistic answer: −f is equal on all follower optima, so it cannot select the worst one | B2, work 10 (§3.1, Eq. 3) |
+| Sinha, Malo, Deb, Korhonen and Wallenius 2016 | several leader objectives; a leader who does not know the follower's preferences; a set of likely outcomes for policies of the front | the worst case and ε: policies are ranked by the answer under the mean preferences; noise and expensive runs | C4, W1 |
 
 - Two MATSim works alternate one optimisation step with one simulation run. Ma and Chow 2022 converge in 10
   iterations for one planner with one objective. In Shanahan 2025, a Master's thesis, the optimiser did not find
@@ -66,8 +70,10 @@ of policies P_ε.
     continuous, X_O does not depend on x_M and one policy is feasible (Wiesemann et al. 2013, Proposition 3.1, p. 365:
     L2, W1). Without G, the same result is in Caruso et al. 2020, Proposition 3.1 (a), p. 22 (L3, W3). For k > 1, it is our
     own derivation (L2, *My checks*, item 10).
-  - *Non-strict set*, the study's: the theorem read also needs a strictly quasiconcave profit on a convex set of
-    responses (Caruso et al. 2020, Proposition 3.1 (b), p. 22: L3, W3). The study cannot assume it. So the target keeps
+  - *Non-strict set*, the study's: the theorems read also need a strictly quasiconcave profit on a convex set of
+    responses (Loridan and Morgan 1996, Proposition 7, p. 271: L4, W1; Caruso et al. 2020, Proposition 3.1 (b), p. 22:
+    L3, W3). The study cannot assume it. Without it, a published example with continuous data on [0, 1]², k = 1 and no G
+    has no best policy for any ε ∈ (0, ¼) (Lignola and Morgan 2017, Example 4.1, p. 199: L4, W2). So the target keeps
     the non-strict set, and the tolerance δ gives existence (next bullet).
 - Existence with tolerances. Let δ ∈ ℝ^k, δ > 0, e_i the i-th unit vector, 𝒜 <_δ ℬ ⟺ ∃i : 𝒜 + δ_i e_i ⊑ ℬ, and
   P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)} (L1, *The claim*). Then
@@ -98,9 +104,14 @@ of policies P_ε.
 | A pessimistic leader over a known set of follower rules, for one leader objective; a follower's profit gap can cost the leader an arbitrarily large amount | Zare et al. 2020 (B, work 6) |
 | An inexact follower answer flatters the leader's front | Alves et al. 2021, Tables 1–2, §6.1 (C) |
 | ε has two readings: the leader knows the follower's problem only in part, or the follower does not optimise exactly | Wiesemann et al. 2013, p. 365 (L2, W1) |
-| No published bound chooses ε. An error of at most η in the profit model is covered by ε ≥ 2η | the works of L2 and L3; own derivation (L2, *My checks*, items 5, 6 and 8) |
+| A leader who does not know the follower's preferences: each policy is judged by the answer under the mean preferences, and some policies get a set of likely outcomes. Not advised here: it needs a distribution of the operator's goals and gives no worst case | Sinha et al. 2016, Definitions 4–5, pp. 205–206 (C4, W1) |
+| A rule between the optimistic and the pessimistic one: an index β weighs the best and the worst of the follower's exact best answers. It has no tolerance, so it does not replace ε | Cao and Leung 2002, Eq. 4, p. 137 (L5, W2) |
+| No published bound chooses ε. An error of at most η in the profit model is covered by ε ≥ 2η | the works of L2 to L5; own derivation (L2, *My checks*, items 5, 6 and 8) |
+| A tolerance can also be a share of the follower's best value. For the study, one ε in CHF for all policies is better: a share of the best profit falls below 2η where the best profit is small | Zare et al. 2018, Eq. 6, p. 97 (L5, W1); own derivation (L5, *Answer*, (b)) |
+| With one ε in CHF, "no service" is an ε-best response exactly for the policies whose best profit is at most ε | own derivation, if the operator may choose N = 0 (L5, *Answer*, (b)) |
 | A very small error in the follower's problem can change the leader's result by an amount that does not depend on it | Beck, Bienstock, Schmidt, Thürauf 2023, Result 6, pp. 6–7 (L3, W2) |
-| As ε → 0, the values converge to the exact pessimistic value, but the solutions need not be good under the exact rule | Caruso et al. 2020, Proposition 3.2, p. 23, and Example 3.2, pp. 26–27 (L3, W3) |
+| As ε → 0, the values converge to the exact pessimistic value, for k = 1 and without G. But the limit of the best policies can be the worst policy of all under the exact rule | Loridan and Morgan 1996, Proposition 5, pp. 269–270 (L4, W1); Caruso et al. 2020, Proposition 3.2, p. 23, and Example 3.2, pp. 26–27 (L3, W3); own check (L4, W2, *My checks*, item 4) |
+| For k ≥ 2, the front for ε → 0 need not tend to the front for ε = 0. So each front is reported with its ε | own derivation (L4, W1, *My checks*, item 7) |
 | The componentwise maximum of the worst outcomes, which the search uses to choose policies, is often too conservative. A policy that is best by it lies in P_{ε,δ}; the search finds the others only by chance | Hamel, Löhne 2018, p. 20 (L3, W4); own derivation (L3, *Consequences for the study*, item 4) |
 | The margin of the constraints (probability 0.95 over joint draws of the models) is a case of a published general form, the joint probabilistic performance levels | Paulson, Shao, Mesbah 2021, Definition 1, Eq. 18, p. 3636 (D3, W6) |
 | Designs that passed a margin under the model broke a constraint in new runs: two of three | Kudva et al. 2022, §6.2, pp. 17–18 (D3, W7) |
@@ -114,10 +125,10 @@ Options considered:
 - **Best evaluated point** (the fallback). As Dandl et al.: no ε and no tie rule; no guarantee.
 
 What follows for the reports of the experiments (30 Dec 2026; L2, *Answer*, (b) and (c); L3, *Consequences for the
-study*):
-- take ε at least twice the error of the profit model near its maximum;
-- show the front for two values of ε;
-- show, for each policy, the range of F and G over its estimated ε-best responses.
+study*; L5, *Answer*, (b) and (c)):
+- give ε in CHF per day, one number for all policies, at least twice the error of the profit model near its maximum;
+- show the front for two values of ε, each with its ε;
+- show, for each policy, the range of F and G over its estimated ε-best responses, and ε as a share of its best profit.
 
 ## Decision 2: the method
 
@@ -170,7 +181,7 @@ Common to every option (records A, B and D):
 
 ## The noise of a run
 
-Record D4 (30 Dec 2026). It bears on the noise pilot and on the models of the search.
+Records D4, D5 and A6 (30 Dec 2026). They bear on the noise pilot and on the models of the search.
 
 - **Again the same point, or a new one?** Run the best old point again if this lowers the mean prediction variance over
   the whole domain at least as much as every new point (Binois et al. 2019, Proposition 3.1, Eq. 8, p. 9). With a
@@ -186,9 +197,24 @@ Record D4 (30 Dec 2026). It bears on the noise pilot and on the models of the se
   separate script). With 60 single runs and 6 inputs, the profit model of the search finds 9 to 75 % of the true standard
   deviation of the noise. A bound that claims 95 % then holds at 56 to 88 % of the strategies already run. With the
   noise given by a pilot, it holds at 91 to 95 %.
-- **Advice for the noise pilot** (own judgement, D4, *Answer*, (c)): 6 strategies with 5 seeds each, three with spare and
-  three with scarce capacity. Add 10 runs with other random numbers in the mode choice and 5 more reference runs: 45 runs
-  in all, at least 70 hours on 48 cores. Then give the measured noise to the models of the search.
+- **What heavy noise does to a search** (Jalali et al. 2017: six searches, one objective, at least 2 runs per point; D5,
+  W1). With heavy noise and 6 inputs, the median final point lies 39 to 87 % of the range above the optimum (Fig. 8,
+  p. 289). One random point lies at 88 % (own calculation). For one run in our searches, light noise is about 3 to 24 %
+  of the range of the output, and heavy noise about 33 to 240 % (rough own conversion; D5, *Use for the study*).
+- **Replicates during the search, or after it?** During the search, they do not help in general. To choose the final
+  point, the estimate of the model is almost always better than the sample mean. Then new runs compare the best
+  candidates; the paper leaves their number open (Jalali et al. 2017, §4.3, p. 292: D5, W1). The reserve of the search
+  follows this advice. One choice is open: whether the reserve also repeats the policies just behind the front.
+- **The noise term of the models also protects the arithmetic.** Without it, a Gaussian process gives wrong estimates
+  when points lie very near each other (Huo et al. 2023, §4, pp. 6–9: A6). The models of the search have a noise term of
+  at least 10⁻⁴, so they do not have this problem (own check). One weak place has the same cause: the joint draws behind
+  the verdict on a constraint. They are too wide if the values of the constraint vary by less than about 0.01 in its own
+  unit, which can happen for a share between 0 and 1. A feasible policy can then count as infeasible (own check; A6,
+  *Answer*, items 4 and 5, with two remedies).
+- **Advice for the noise pilot** (own judgement; D4, *Answer*, (c); D5, *Answer*, (d)): 6 strategies with 5 seeds each,
+  three with spare and three with scarce capacity. In each group, one strategy looks good or lies near a limit. Add 10
+  runs with other random numbers in the mode choice and 5 more reference runs: 45 runs in all, at least 70 hours on 48
+  cores. Report the noise of each output over its range. Then give the measured noise to the models of the search.
 
 ## Works read from local PDFs
 
@@ -230,6 +256,13 @@ of them in full, unless the row says otherwise.
 | Binois, Huang, Gramacy and Ludkovski 2019, Technometrics 61(1) (preprint) | D4, W1 |
 | Ankenman, Nelson and Staum 2008, Winter Simulation Conference (the journal version of 2010 not read) | D4, W2 |
 | Horni, Charypar and Axhausen 2011, Swiss Transport Research Conference | D4, W3 |
+| Sinha, Malo, Deb, Korhonen and Wallenius 2016, IEEE Transactions on Evolutionary Computation 20(2) | C4, W1 |
+| Loridan and Morgan 1996, Journal of Global Optimization 8 | L4, W1 |
+| Lignola and Morgan 2017, Journal of Optimization Theory and Applications 173 | L4, W2 |
+| Zare, Özaltın and Prokopyev 2018, Journal of Global Optimization 71 | L5, W1 |
+| Cao and Leung 2002, European Journal of Operational Research 140(1) | L5, W2 |
+| Jalali, Van Nieuwenhuyse and Picheny 2017, European Journal of Operational Research 261(1) | D5, W1 |
+| Huo, Liu, Chen, Cheng and Meng 2023, Transportation Research Part B 169 | A6 |
 
 ## Leads not read
 
@@ -244,17 +277,21 @@ full).
 
 | Work | DOI | Why it may matter |
 |---|---|---|
-| Loridan and Morgan 1996, J. Global Optim. 8, 263–287 | 10.1007/BF00121269 | the pessimistic problem as a limit of optimistic ones |
-| Lignola and Morgan 2017, J. Optim. Theory Appl. 173, 183–202 | 10.1007/s10957-017-1085-4 | what the limits of the ε-solutions mean |
-| Zare, Özaltın and Prokopyev 2018, J. Global Optim. 71, 91–113 | 10.1007/s10898-017-0549-2 | a tolerance relative to the range of the follower's objective |
-| Cao and Leung 2002, Eur. J. Oper. Res. 140(1), 134–141 | 10.1016/S0377-2217(01)00225-9 | a rule between the optimistic and the pessimistic one |
-| Dogan, Prestwich and O'Sullivan 2025, LNCS 16468, 235–249 | not known | a risk-averse leader with several objectives |
-| Jalali, Van Nieuwenhuyse and Picheny 2017, Eur. J. Oper. Res. 261(1), 279–301 | 10.1016/j.ejor.2017.01.035 | replicates in optimisation when the noise changes with the point |
+| Lou, Yin and Lawphongpanich 2010, Transp. Res. B 44(1), 15–28 | 10.1016/j.trb.2009.06.004 | by its abstract, the best toll for the worst traffic flow of travellers who choose near-best routes: with one objective, it may be the nearest forerunner of the study's rule in transport |
+| Di, Liu and Ban 2016, Transp. Res. B 83, 74–90 | 10.1016/j.trb.2015.11.002 | by its abstract, the same question, with the best and the worst flow |
+| Dogan, Prestwich and O'Sullivan 2025, LNCS 16468, 235–249 | 10.1007/978-3-032-21480-5_16 | a risk-averse leader with several objectives |
+| Boesel, Nelson and Kim 2003, Oper. Res. 51(5), 814–825 | 10.1287/opre.51.5.814.16751 | a last comparison of the best points of a search: it may give the size of the reserve |
 | Ankenman, Nelson and Staum 2010, Oper. Res. 58(2), 371–382 | 10.1287/opre.1090.0754 | the journal version of the conference paper of 2008 |
 | Gu, Li, Saberi and Liu 2024, Transp. Sci. 58(4), 860–875 | 10.1287/trsc.2023.0485 | noise that changes with the point, in transport simulation |
-| Huo, Liu, Chen, Cheng and Meng 2023, Transp. Res. B 169, 1–28 | 10.1016/j.trb.2023.01.003 | Bayesian optimisation of congestion pricing |
-| Sinha, Malo, Deb, Korhonen and Wallenius 2016, IEEE Trans. Evol. Comput. 20(2), 199–217 | 10.1109/TEVC.2015.2443057 | several leader objectives with uncertainty about the follower's decisions |
 
-- The records L2, L3 and D4 end with the new leads of the third round. The first two are Loridan and Morgan 1992 (L3:
-  the original existence result for the strict ε-set) and a MATSim working paper of August 2011 on the variability of its
-  results (D4; open access).
+- Open copies found on 30 Dec 2026, not read:
+
+| Work | Open copy | Why it may matter |
+|---|---|---|
+| Picheny, Wagner and Ginsbourger 2013, Struct. Multidiscip. Optim. 48(3), 607–626 | https://hal.science/hal-00658212v1/file/benchmarkArticle.pdf | searches under noise with one run per visit, as in the study (D5) |
+| Eikenbroek, Still, van Berkum and Kern 2018, Transp. Res. B 107, 1–17 | https://ris.utwente.nl/ws/files/19523723/boundedly.pdf | when a best toll exists if travellers choose near-best routes (A6) |
+| Aboussoror and Loridan 1995, Serdica Math. J. 21(2), 151–170 | https://core.ac.uk/download/62658477.pdf | weights of the best and the worst answer together with a tolerance ε (L5) |
+
+- The records C4, L2, L3, L4, L5, D4, D5 and A6 end with the other leads of the third round. Two of them are Loridan and
+  Morgan 1992 (L3: the original existence result for the strict ε-set) and a MATSim working paper of August 2011 on the
+  variability of its results (D4; open access).

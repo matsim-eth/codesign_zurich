@@ -125,8 +125,8 @@ The PDF is listed under *Needs a download*.
 **What is known without the full text.** Only from work 1, which uses it: m-BLEAQ handles several leader objectives
 and a follower whose several objectives are reduced to one by a known value function; it approximates the follower's
 decision by quadratic maps of the leader's decision (work 1, §III and §V). The budgets of work 1 (Table V) and of
-record B, work 4 (Table 7: 6,464 to 36,439 leader evaluations of m-BLEAQ in noisy tests) already place m-BLEAQ out of
-our reach (my reading).
+record B, work 4 (Table 7: 6,464 to 36,439 leader evaluations of m-BLEAQ, medians of runs without noise: record C4, W1;
+corrected 30 Dec 2026) already place m-BLEAQ out of our reach (my reading).
 
 **For us (my reading).** Low priority. Work 1 gives the method's principle and its cost on a transport problem.
 Reading this paper would not change a decision of 11 Dec 2026.
@@ -598,10 +598,12 @@ The paper has no figure and no table of results: its only images are logos on p.
 
 ## Leads not read
 
+Read since then, on 30 Dec 2026, in record C4: Sinha, Malo, Deb, Korhonen, Wallenius 2016, *Solving bilevel
+multicriterion optimization problems with lower level decision uncertainty*.
+
 | Lead | Where seen | Why it may matter | Access |
 |---|---|---|---|
 | Sinha, A., Bedi, S. and Deb, K. (2018), *Bilevel optimization based on kriging approximations of lower level optimal value function*, IEEE CEC 2018 | work 6a, §I and ref. [12] | a Kriging model of the follower's optimal value, max Π(x_M, ·) in our terms: the quantity that BR_ε needs. Decisions 1 and 2 | IEEE; HTML probably readable under the ETH licence, as for works 1, 6a, 6b (not checked) |
-| Sinha, A., Malo, P., Deb, K., Korhonen, P. and Wallenius, J. (2016), *Solving bilevel multicriterion optimization problems with lower level decision uncertainty*, IEEE Transactions on Evolutionary Computation 20(2), 199–217 | work 1, ref. [29] | the journal version of m-BLEAQ, with an uncertain follower decision. Decision 1 | IEEE; not checked |
 | Singh, H. K., Islam, M. M., Ray, T. and Ryan, M. (2019), *Nested evolutionary algorithms for computationally expensive bilevel optimization problems: variants and their systematic analysis*, Swarm and Evolutionary Computation 48, 329–344 | work 6a, ref. [13] | a systematic study of nested budgets for expensive bilevel problems. Decisions 2 and 4 | Elsevier; not checked |
 | Shulajkovska, M., Smerkol, M., Dovgan, E. and Gams, M. (2023), *A machine-learning approach to a mobility policy proposal* (Heliyon, judging by the ISSN in the link of work 3) | work 3, §2 and ref. [27] | machine-learning surrogates of MATSim for policy tests; work 3 says they cut one policy check from 3 hours to about 10 seconds. Decision 2 | Heliyon is an open-access journal; not checked |
 | Kieffer, E. (2019), *Co-evolutionary hybrid bi-level optimization*, doctoral thesis, University of Luxembourg, ORBilu `https://orbilu.uni.lu/handle/10993/38566` | web search, 22 Dec 2026 | may contain work 6c in full. Decision 2, low priority | ORBilu; not checked |

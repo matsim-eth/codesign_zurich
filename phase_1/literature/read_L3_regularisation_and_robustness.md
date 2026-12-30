@@ -303,7 +303,9 @@ Hypotheses on the follower's constraints (Lemma 3.2, p. 21, from Bank and others
 - Definition 3.3 (p. 26, from [57, Definition 2.2]): x̄ is a *viscosity solution* of (PB) if, for every ε_n ↓ 0, there
   are solutions x_n of the T^{ε_n}-problems with a subsequence x_n → x̄, and their values converge to w.
 - Theorem 3.1 (p. 26, from [57, Proposition 4.1]): a viscosity solution exists if {T^ε} is an inner regularization, X
-  and Y are compact, and L is continuous on X × Y.
+  and Y are compact, and L is continuous on X × Y. **False as printed**: two sequences ε_n can lead to two different
+  policies, so no x̄ serves every sequence. It is true with "for some ε_n ↓ 0" in Definition 3.3 (record L4, W2, *Do
+  not cite as printed*; added 30 Dec 2026).
 - Example 3.2 (pp. 26–27): the regularised solution is x = √ε, with value −1 + 2√ε → w = −1. The viscosity solution is
   x = 0, where the exact worst value is e(0) = 1.
 
@@ -376,6 +378,7 @@ bound for a given ε, no noise, no simulator, no surrogate model.
     for X_O(x_M) = X_O.
 - *The limit ε → 0 (my derivation).* For k = 1 and no G, w^ε → w holds under assumption (A) alone. By compactness, the
   worst value over BR_ε(x) decreases to the worst value over BR₀(x), and the two infima, over ε and over x, commute.
+  This part is published: Loridan and Morgan 1996, Proposition 5, pp. 269–270 (record L4, W1; added 30 Dec 2026).
   With G the limit can fail. If G = 0 at the best response and G > 0 at every near-best one, the policy is feasible for
   ε = 0 and for no ε > 0. So report ε with every front, and do not read P_{ε,δ} as an approximation of the exact rule.
 - *Choice of ε.* Let the profit model have an error of at most η. If ε ≥ 2η, the estimated set BR_ε(Π̂) contains every
@@ -567,7 +570,7 @@ W4 announces are other cones and other orders (pp. 25–26).
 | ε-best responses, non-strict and strict, and the approximate solutions W^ε and W̃^ε, after Loridan and Morgan | W3, §3.1.1, pp. 20–22; the credit, p. 15 |
 | Existence of approximate solutions: strict set without convexity of the payoffs, non-strict set with H1 | W3, Proposition 3.1, p. 22, with Lemmas 3.1, 3.3 and 3.4, pp. 20–22 |
 | The approximate pessimistic values converge to the exact one for ε → 0 | W3, Proposition 3.2, p. 23 (from Lignola, Morgan 2017, Corollary 2.2) |
-| Inner regularisation; viscosity solutions and their existence | W3, Definition 3.2, p. 24; Definition 3.3 and Theorem 3.1, p. 26 |
+| Inner regularisation; viscosity solutions and their existence, with the correction below | W3, Definition 3.2, p. 24; Definition 3.3 and Theorem 3.1, p. 26 |
 | A vanishing penalty that makes the follower's answer unique leads, in general, to neither pessimistic nor optimistic solutions | W3, Remark 4.3 and Example 4.3, p. 36 |
 | A tolerance ε in the follower's nonlinear constraints can cause errors of the leader that do not depend on ε | W2, Result 6, pp. 6–7; size of the example, p. 7 |
 | With a linear follower's problem, the error is at most proportional to ε | W2, Theorem 2, p. 11 |
@@ -580,12 +583,14 @@ W4 announces are other cones and other orders (pp. 25–26).
 | The componentwise maximum (POSS) differs from the set order and is often too conservative | W4, Definition 3.7, p. 18; Theorem 3.11, p. 19; p. 20 |
 | A weighted sum of the objectives can miss minimal strategies | W4, Example 3.5, pp. 15–16 |
 
-Do not cite as printed: W3, Proposition 3.3 (H1 is missing); W4, the relation on p. 6 (its sides are exchanged); W4, the
-matrix of Example 5.1 (one entry is probably a misprint).
+Do not cite as printed: W3, Proposition 3.3 (H1 is missing); W3, Theorem 3.1 with Definition 3.3 (read "for some
+ε_n ↓ 0", not "for every"; added 30 Dec 2026); W4, the relation on p. 6 (its sides are exchanged); W4, the matrix of
+Example 5.1 (one entry is probably a misprint).
 
 ## Leads not read
 
-In order of value for the study. Titles and DOIs come from the reference lists of W3 and W4.
+In order of value for the study. Titles and DOIs come from the reference lists of W3 and W4. Read since then, on
+30 Dec 2026, in record L4 (W2): Lignola, Morgan 2017, the original of Proposition 3.2 and of the viscosity solutions.
 
 | Lead | Where seen | Why it matters |
 |---|---|---|
@@ -593,7 +598,6 @@ In order of value for the study. Titles and DOIs come from the reference lists o
 | Loridan, Morgan 1989, *New results on approximate solution in two-level optimization*, Optimization 20, 819–836, doi:10.1080/02331938908843503 | W3, [75], p. 15 | the original ε-rule with the non-strict set, our BR_ε, as W3 credits it. Records C2 and L2 name another paper of the same authors and year (Lecture Notes in Math. 1405, W3's [73]) |
 | Heyde, Löhne 2011, *Solution concepts in vector optimization: a fresh look at an old story*, Optimization 60(10–12), 1421–1440 | W4, [22], p. 9 | Proposition 5.15: existence and domination for level-closed maps on a compact space; needed to cite the existence for every k with the strict set |
 | Lignola, Morgan 1995, *Topological existence and stability for Stackelberg problems*, J. Optim. Theory Appl. 84, 145–169, doi:10.1007/BF02191740 | W3, [61], pp. 21–24 | Theorems 4.3, 5.4 and 7.6; whether Theorem 7.6 has the hypothesis H1 |
-| Lignola, Morgan 2017, *Inner regularizations and viscosity solutions for pessimistic bilevel optimization problems*, J. Optim. Theory Appl. 173, 183–202, doi:10.1007/s10957-017-1085-4 | W3, [57], pp. 23–26 | the original of Proposition 3.2 and of the viscosity solutions |
 | Ghose, Prasad 1989, *Solution concepts in two-person multicriteria games*, J. Optim. Theory Appl. 63(2), 167–189 | W4, [18], pp. 4 and 19 | the original of POSS, the criterion of the search's acquisition |
 | Lampariello, Sagratella, Stein 2019, *The standard pessimistic bilevel problem*, SIAM J. Optim. 29, 1634–1656, doi:10.1137/18M119759X | W3, [45], p. 24 | W3 says that it uses the ε-approximate solutions |
 | Molodtsov, Fedorov 1973, *Approximation of two-person games with information exchange*, 123–142, doi:10.1016/0041-5553(73)90010-4 | W3, [89], p. 16 | the oldest use of approximate solutions for the stability of the pessimistic problem |

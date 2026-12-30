@@ -81,7 +81,8 @@ ones.
      solution is x = −2.
    - **Gap in the proof** (*My checks*, item 1): the theorem is false as printed, and true with the form of Remark 3.6.
    - The idea of an ε-approximation is older: W1 names Molodtsov 1976 and Loridan and Morgan 1989. It presents the
-     condition for convergence as its own contribution (pp. 356 and 369).
+     condition for convergence as its own contribution (pp. 356 and 369). Loridan and Morgan 1996 (p. 264) name a still
+     older work, Fedorov and Molodtsov 1973 (record L4, W1; added 30 Dec 2026).
    - W1 also describes the perturbed follower of W2 as known, from four older works. It says that none of the four gives
      numerical results (p. 356).
 7. **Two readings of ε** (p. 365): the leader does not know all the parameters of the follower's problem and wants a
@@ -239,7 +240,8 @@ numbers below are those of the preprint.
 
    Then min_X min{F(x, y) : y ∈ S^{θ,ε}(x)} tends to the value of (P_p) for θ → 0⁺, ε → 0⁺ and a condition on the ratio.
    - The preprint prints θ/ε → 0⁺. **The condition must be ε/θ → 0** (*My checks*, item 7).
-   - The paper cites Loridan and Morgan 1996 for the result under weaker hypotheses (p. 6).
+   - The paper cites Loridan and Morgan 1996 for the result under weaker hypotheses (p. 6). That paper confirms both
+     points: tolerance over weight → 0, Proposition 8, p. 272 (record L4, W1; added 30 Dec 2026).
 4. **Perturbed followers can mislead** (p. 3). For the follower's objective f + απ, with π = F or π = ‖y‖², the paper
    reports from Morgan and Patrone 2006 that the solutions are often far from the true one.
 5. **Theorem 2.1** (pp. 7–8). (a) φ_o(x), φ_p(x) ∈ 𝓕(x) ∀x ∈ X. (b) If F(x, y) = a(x)ᵀy + b(x), and S(x) is convex
@@ -382,6 +384,8 @@ My own derivations, not from a source.
      infimum over the policies with max G_j(x_M, BR_0(x_M)) < 0 ∀j. This is W1, Theorem 3.5 in the form of Remark 3.6,
      without compactness of X_M, continuity in x_M or independence.
    - Without a strict margin the limit can fail (W1, Example 3.8, p. 369). No rate follows (item 6).
+   - For k = 1 without G, the limit is published: Loridan and Morgan 1996, Proposition 5, pp. 269–270 (record L4, W1;
+     added 30 Dec 2026).
 
 10. **Existence for k objectives with the strict set.** Let X_M and X_O be compact metric spaces, X_O(x_M) = X_O ∀x_M,
     Π, F, G continuous on X_M × X_O, and ε > 0. Let
@@ -501,7 +505,9 @@ The pages of W3 are those of the preprint. Take the page of the published versio
 
 ## Leads not read
 
-In brackets: where the lead was found. "Item n" means *My checks*, item n.
+In brackets: where the lead was found. "Item n" means *My checks*, item n. Read since then, on 30 Dec 2026, in record
+L4: Loridan, Morgan 1996, *Weak via strong Stackelberg problem: new results*; Lignola, Morgan 2017, *Inner
+regularizations and viscosity solutions for pessimistic bilevel optimization problems*.
 
 - **Lignola, Morgan 1995**, *Topological existence and stability for Stackelberg problems*, J. Optim. Theory Appl. 84,
   145–169 (W2, ref. [54]). Question (c): the stability of the solutions. Record L3 (W3) reports results of it from a
@@ -517,15 +523,11 @@ In brackets: where the lead was found. "Item n" means *My checks*, item n.
 - **Loridan, Morgan 1989**, *ε-regularized two-level optimization problems: approximation and existence results*,
   Lecture Notes in Mathematics 1405, 99–113 (W1, ref. [48], p. 369). An early source of the ε-regularised pessimistic
   problem. Record L3 (W3) reports its hypotheses from a survey.
-- **Loridan, Morgan 1996**, *Weak via strong Stackelberg problem: new results*, J. Global Optim. 8, 263–287 (W1, ref.
-  [49]; W2, refs [67] and [69]; W3, ref. [29]). The ratio and the hypotheses of W3, Eq. (1.13) (item 7).
 - **Molodtsov 1976**, *The solution of a class of non-antagonistic games*, USSR Comput. Math. Math. Phys. 16(6), 67–72
   (W1, ref. [66]; W2, ref. [63]; W3, ref. [33], which gives pp. 1451–1456). The origin of W2's perturbed follower.
 - **Lucchetti, Mignanego, Pieri 1987**, *Existence theorems of equilibrium points in Stackelberg games with
   constraints*, Optimization 18, 857–866 (W1, ref. [50]; W2, ref. [68]; W3, ref. [30]). Examples without a solution, and
   existence if the best responses are lower semicontinuous.
-- **Lignola, Morgan 2017**, *Inner regularizations and viscosity solutions for pessimistic bilevel optimization
-  problems*, J. Optim. Theory Appl. 173, 183–202 (W2, ref. [61]). What the limits of the ε-solutions mean (item 6).
 - **Dempe 2002**, *Foundations of Bilevel Programming*, Kluwer (W1, ref. [24]; W3, ref. [7]). Section 3.3: an
   independent problem without a solution. Theorem 5.3: existence.
 - **Ye 2011**, *Necessary optimality conditions for multiobjective bilevel programs*, Math. Oper. Res. 36(1), 165–184

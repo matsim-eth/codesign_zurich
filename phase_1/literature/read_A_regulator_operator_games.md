@@ -763,7 +763,7 @@ Metadata or a citing source only; nothing below is a finding.
   *Needs a download*.
 - **Huo, Liu, Chen, Cheng, Meng 2023**, *Bayesian optimization for congestion pricing problems: A general framework
   and its instability*, TR-B 169, 1–28, doi:10.1016/j.trb.2023.01.003 (Crossref; cited by Natterer et al. [4]).
-  Record A3, work 3 (22 Dec 2026): not read, closed access and a CAPTCHA; listed under its *Needs a download*.
+  Read in full on 30 Dec 2026: record A6.
 - **Gu, Cai, Han, Wang 2019**, tri-level private road competition, EJOR 273(1), 190–197. An exact method with an
   explicit follower model (He et al. 2026b, §I-A, one of refs. [17], [18], [20]). Record B3, work 5 (22 Dec 2026):
   not read, closed access; listed under its *Needs a download*.

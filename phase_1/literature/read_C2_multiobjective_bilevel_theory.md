@@ -51,7 +51,7 @@ HTML works were read in their place, as substitutes, because they answer the sam
 | 3. Deb et al. 2023, IEEE TEVC 27(3) | IEEE Xplore 9766417; open preprint PDF on the second author's page | read in full from the downloaded preprint (PDF round) |
 | 4. Antoniou, Sinha, Papa 2024, Oper. Res. Perspect. 13 | ScienceDirect, OA; HTTP 403 to scripts; open copy in the repository EconStor | read in full on 30 Dec 2026: record L2, W2 |
 | 5. Mersha and Dempe 2006, Appl. Math. Comput. 180(1) | ScienceDirect (ETH licence); not tried beyond the DOI | not read; substitute S2 for the coupled constraint |
-| 6. Cao and Leung 2002, EJOR 140(1) | ScienceDirect (ETH licence) | not read |
+| 6. Cao and Leung 2002, EJOR 140(1) | ScienceDirect (ETH licence) | read in full on 30 Dec 2026: record L5, W2 |
 | 7. Eichfelder 2008, Springer, Chapter 7 | Springer chapter PDF, served under the ETH licence | not read |
 | 8. Gebhardt and Jahn 2009, Pac. J. Optim. 5(3) | publisher's site with an invalid security certificate; no open copy found | not read |
 | S1. Som, Thirumulanathan, Dutta 2025, Ann. Oper. Res. | arXiv HTML 2510.20631v1 | read in full |
@@ -216,7 +216,8 @@ with solution set Ψ(x) (§1, Eqs. (1)–(2)). Pessimistic problem: min_{x∈X} 
 - Existence (§3.1): "a difficult task". Lucchetti, Mignanego and Pieri 1987 gave examples without a solution. Most
   existence results concern the independent case, through regularisation or approximation schemes (Aboussoror and
   Loridan 2001; Aboussoror 2002; Loridan and Morgan 1989, 1996). The pessimistic problem may have no solution "even
-  under strong assumptions"; Lignola and Morgan 2017 propose viscosity solutions for that case.
+  under strong assumptions"; Lignola and Morgan 2017 propose viscosity solutions for that case. Loridan and Morgan 1996
+  and Lignola and Morgan 2017 are read in full in record L4 (30 Dec 2026).
 - Complexity (§3.3), from Wiesemann et al. 2013: the independent linear pessimistic problem is solvable in
   polynomial time; the dependent linear problem is strongly NP-hard unless the number of follower variables is fixed.
 - Loridan and Morgan's regularised problem (§4.3, Eq. (10)): min_{x∈X} sup_{y∈Ψ(x,ε)} F(x, y), with Ψ(x, ε) the
@@ -233,20 +234,23 @@ with solution set Ψ(x) (§1, Eqs. (1)–(2)). Pessimistic problem: min_{x∈X} 
 **For us (my reading).**
 - The study's rule with k = 1, no G and X_O(x_M) = X_O is Loridan and Morgan's ε-regularised pessimistic problem
   (Eq. (10)). The study's Q_ε is Wiesemann et al.'s ε-approximation with two differences: their ε-set is strict, and
-  their follower's set does not depend on x (p. 365; record L2; corrected 30 Dec 2026). The two rules are known since
-  1989 and 2013. Decision 1 is a multi-objective version of them.
+  their follower's set does not depend on x (p. 365; record L2; corrected 30 Dec 2026). The first rule is older than
+  1989: Loridan and Morgan 1996 (p. 264) name a work of 1973 for it (record L4, W1; corrected 30 Dec 2026). The second
+  one is of 2013. Decision 1 is a multi-objective version of them.
 - Existence of P_ε is not guaranteed by (A) alone (§3.1, for k = 1, ε = 0). Checked in the sources on 30 Dec 2026:
   - the strict ε-set {Π > max Π − ε} gives existence for k = 1 without convexity (Wiesemann et al. 2013, Proposition
     3.1, p. 365: record L2; Caruso et al. 2020, Proposition 3.1 (a), p. 22: record L3);
   - for the non-strict set, the study's, Caruso et al. also need a strictly quasiconcave profit on a convex set of
     responses (Proposition 3.1 (b), p. 22).
+  - A published example shows the non-strict set without a best policy, for every ε ∈ (0, ¼), with continuous data on
+    [0, 1]² and k = 1 (Lignola and Morgan 2017, Example 4.1, p. 199: record L4, W2).
   - The scoping keeps the non-strict set; there, the tolerance δ gives existence (record L1).
 - It does not solve the study's problem: one leader objective, no noise, no simulator.
 
-### Works 1–8 of the prompt: not read
+### Works 1–8 of the prompt: not read on 22 Dec 2026
 
 Each entry gives what is known without the full text, from metadata and from the records, and why the work is
-still needed. No claim below rests on an abstract.
+still needed. No claim below rests on an abstract. Works 3, 4 and 6 are read since then: the entry says where.
 
 **1. Pilecka, M. (2016).** *Set-valued optimization and its application to bilevel optimization*. Doctoral thesis,
 TU Bergakademie Freiberg, ix + 123 pp., in English (DNB catalogue record). Som et al. date it 2015 (S1, ref. [4]).
@@ -293,9 +297,9 @@ lower level solution*. Appl. Math. Comput. 180(1), 247–254, doi:10.1016/j.amc.
 
 **6. Cao, D., Leung, L. C. (2002).** *A partial cooperation model for non-unique linear two-level decision
 problems*. Eur. J. Oper. Res. 140(1), 134–141, doi:10.1016/S0377-2217(01)00225-9.
-- Evidence basis: not read (ScienceDirect, ETH licence).
-- Why still needed: a rule between the optimistic and the pessimistic one (record B, *Leads not read*: Zare et
-  al., pp. 4, 11). Linear and one leader objective, by its title.
+- Evidence basis: read in full on 30 Dec 2026, in record L5 (W2).
+- Content in short: a linear problem with one leader objective. An index β weighs the best and the worst of the
+  follower's exact best answers (Eq. (4), p. 137). It has no tolerance ε.
 
 **7. Eichfelder, G. (2008).** *Adaptive Scalarization Methods in Multiobjective Optimization*. Springer, Vector
 Optimization series, doi:10.1007/978-3-540-79159-1, Chapter 7.
@@ -398,7 +402,8 @@ search of the text).
   (0.02 against a mean 1.00 and a worst 1.23; my arithmetic).
 
 **For us (my reading).**
-- Decision 1: the only work read with a rule between optimistic and pessimistic for several leader objectives. But
+- Decision 1: a rule between optimistic and pessimistic for several leader objectives. Sinha et al. 2016 have another
+  one: each policy is ranked by the answer under the follower's mean preferences (record C4, W1; added 30 Dec 2026). But
   MED is a selection rule, not a solution concept. It keeps the leader on the optimistic front and picks the one
   policy whose follower-induced outcomes stay closest to its optimistic outcome (Eqs. (6), (7), (10)). It returns one
   policy, not a front (§VII, p. 14). It has no ε, no noise, no existence result, and G need not hold for every
@@ -527,25 +532,26 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
 ## Leads not read
 
 Read since then, on 30 Dec 2026: Wiesemann et al. 2013 and Zemkoho 2016 (its preprint) in record L2; Caruso, Lignola,
-Morgan 2020 (its working paper) and Hamel, Löhne 2018 (its preprint) in record L3.
+Morgan 2020 (its working paper) and Hamel, Löhne 2018 (its preprint) in record L3; Loridan, Morgan 1996 and Lignola,
+Morgan 2017 in record L4.
 
 | Lead | Where seen | Why it bears on a decision | Access |
 |---|---|---|---|
-| Dogan, V., Prestwich, S. D., O'Sullivan, B. (2025), *A risk-averse approach for the leader in multi-objective bilevel optimization*, LOD 2025, LNCS 16468, 235–249 | "Similar content" on the Springer page of S3, 22 Dec 2026; researchr record (bibliographic data) | a risk-averse leader with several objectives, by the authors of record B's work 4: decisions 1 and 2 | Springer (ETH licence?); a file of the University College Cork repository came up in a search for the title; its identity was not checked |
-| Loridan, Morgan (1996), *Weak via strong Stackelberg problem: new results*, J. Glob. Optim. 8, 263–287; and Loridan, Morgan (1989), *ε-regularized two-level optimization problems*, LNM 1405, 99–113 | S2, ref. [25] and [18]; S3, §2.1, §3.1, §4.3 | the ε-regularised pessimistic problem and its existence results: decision 1 | Springer; no open copy of the paper of 1996 found on 30 Dec 2026. Record L3, *Leads not read*, names the two papers that introduce the ε-sets |
-| Lignola, Morgan (1995), JOTA 84(1), 145–169; (2017), JOTA 173(1), 183–202 | S3, §3.1 | existence, stability and viscosity solutions of pessimistic problems: decision 1 | Springer; no open copy of the paper of 2017 found on 30 Dec 2026 |
+| Dogan, V., Prestwich, S. D., O'Sullivan, B. (2025), *A risk-averse approach for the leader in multi-objective bilevel optimization*, LOD 2025, LNCS 16468, 235–249 | "Similar content" on the Springer page of S3, 22 Dec 2026; researchr record (bibliographic data); doi:10.1007/978-3-032-21480-5_16 | a risk-averse leader with several objectives, by the authors of record B's work 4: decisions 1 and 2 | Springer (ETH licence?); a file of the University College Cork repository came up in a search for the title; its identity was not checked |
+| Loridan, Morgan (1989), *ε-regularized two-level optimization problems*, LNM 1405, 99–113 | S2, ref. [18]; S3, §2.1, §3.1, §4.3 | the ε-regularised pessimistic problem and its existence results: decision 1 | Springer; not tried. Record L3, *Leads not read*, names the two papers that introduce the ε-sets |
+| Lignola, Morgan (1995), JOTA 84(1), 145–169 | S3, §3.1 | existence and stability of pessimistic problems: decision 1 | Springer; not tried |
 | Kuroiwa, D. (2003), *Existence theorems of set optimization with set-valued maps*, J. Inf. Optim. Sci. 24(1), 73–84 | S1, ref. [14] | existence of u-minimal solutions, needed for P_ε with k > 1 | Taylor & Francis; not tried |
 
 ## Needs a download
 
-In order of value for decision 1. Sizes from HTTP HEAD requests, 22 Dec 2026. Read since then from open copies, on
-30 Dec 2026: Wiesemann et al. 2013 and Antoniou, Sinha, Papa 2024 (record L2).
+In order of value for decision 1. Sizes from HTTP HEAD requests, 22 Dec 2026. Read since then, on 30 Dec 2026:
+Wiesemann et al. 2013 and Antoniou, Sinha, Papa 2024 from open copies (record L2), and Cao, Leung 2002 from a licensed
+copy (record L5).
 
 | Work | URL | Size | Access | Why it is needed |
 |---|---|---|---|---|
 | Pilecka 2016 (work 1) | print thesis; table of contents at `https://d-nb.info/1108810349/04` | contents: 117,147 B; thesis: ix + 123 pp. in print | a loan through the ETH library (DNB and TU Freiberg hold it) | set approach with a vector leader: existence for k > 1 |
-| Dogan, Prestwich, O'Sullivan 2025 (lead) | LNCS 16468, pp. 235–249 (Springer) | unknown | ETH licence, probably | a risk-averse leader with several objectives |
-| Cao and Leung 2002 (work 6) | `https://doi.org/10.1016/S0377-2217(01)00225-9` | unknown (ScienceDirect answers 403 to scripts) | ETH licence; no open copy found on 30 Dec 2026 | partial cooperation between the two rules |
+| Dogan, Prestwich, O'Sullivan 2025 (lead) | `https://doi.org/10.1007/978-3-032-21480-5_16` (LNCS 16468, pp. 235–249, Springer) | unknown | ETH licence, probably | a risk-averse leader with several objectives |
 | Eichfelder 2008, Ch. 7 (work 7) | `https://link.springer.com/content/pdf/10.1007/978-3-540-79159-1_7.pdf` | 957,953 B | ETH licence | coupled constraints, optimistic approach |
 | Mejía-de-Dios et al. 2023 (work 2) | `https://ieeexplore.ieee.org/document/10121701` | unknown (HTTP 202 to scripts) | ETH licence | survey check |
 | Mersha and Dempe 2006 (work 5) | `https://doi.org/10.1016/j.amc.2005.11.134` | unknown | ETH licence | coupled constraints; mostly covered by S2 |

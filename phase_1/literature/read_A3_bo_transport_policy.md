@@ -2,9 +2,9 @@
 
 Status (22 Dec 2026): done. Read in full: work 1 (Liu et al. 2019); work 2 (Huo et al. 2025, from the accepted
 manuscript, a PDF; entry under *Entries from the downloaded PDFs (22 Dec 2026)*). Read in part: work 5 (Wang et al.
-2024; all text, not the tables). Not read: works 3, 4, 6, 7 (PDF only or a bot check; under *Needs a download*). The
-main session checked load-bearing claims of works 1, 2 and 5 in the sources: section *Checks by the main session
-(22 Dec 2026)*.
+2024; all text, not the tables). Work 3 is read in full in record A6 (30 Dec 2026). Not read: works 4, 6, 7 (PDF only
+or a bot check; under *Needs a download*). The main session checked load-bearing claims of works 1, 2 and 5 in the
+sources: section *Checks by the main session (22 Dec 2026)*.
 
 - Topic: Bayesian optimisation (BO) and other surrogate-based searches over the decisions of a transport policy,
   when each evaluation is an expensive, noisy simulation run.
@@ -23,7 +23,7 @@ main session checked load-bearing claims of works 1, 2 and 5 in the sources: sec
 |---|---|---|---|
 | 1 | Liu, Bansal, Daziano, Samaranayake 2019, TR-C 105, 648-665 | BO of an MoD operator's fleet size and fare, with mode choice; carried by Dandl et al. 2021, §2.2 (record A) | read in full |
 | 2 | Huo, Gu, Liu, Wang, Laporte 2025, Transportation Science 59(6), 1353-1374 | heteroscedastic noise in simulation-based transport problems (record A) | read in full (PDF round: accepted manuscript; entry under *Entries from the downloaded PDFs*) |
-| 3 | Huo, Liu, Chen, Cheng, Meng 2023, TR-B 169, 1-28 | BO for congestion pricing (record A) | not read: CAPTCHA |
+| 3 | Huo, Liu, Chen, Cheng, Meng 2023, TR-B 169, 1-28 | BO for congestion pricing (record A) | read in full on 30 Dec 2026: record A6 |
 | 4 | Zhong, Gong, Zhou, Cheng, Xiao 2021, TR-C 125, 103002 | multi-objective active learning for congestion pricing (record A) | not read: bot checks |
 | 5 | Wang, Xu, Zhang 2024 (online 2023), IEEE T-ITS 25(1), 884-895 | high-dimensional multi-objective BO on transport simulations (record A2) | read in part (all text, not the tables) |
 | 6 | Rodríguez-Román and Ritchie 2020 (online 2018), TR-A 137, 485-503 | surrogate-based multi-objective toll design (record B, *Starting facts*) | not read: closed |
@@ -142,15 +142,14 @@ moment...") in the browser pane, which I did not pass. The only open full text i
 the PolyU repository (record `http://hdl.handle.net/10397/119238`, "Final Accepted Manuscript", open access). It is
 listed under *Needs a download*. Nothing about its content is recorded here.
 
-### Work 3. Huo, Liu, Chen, Cheng, Meng 2023: BO for congestion pricing and its instability (not read)
+### Work 3. Huo, Liu, Chen, Cheng, Meng 2023: BO for congestion pricing and its instability (read in record A6)
 
 **Bibliographic data** (OpenAlex record, not content). Huo, J., Liu, Z., Chen, J., Cheng, Q. and Meng, Q. (2023).
 *Bayesian optimization for congestion pricing problems: A general framework and its instability*. Transportation
 Research Part B 169, 1-28. doi:10.1016/j.trb.2023.01.003 (ScienceDirect PII S0191261523000036).
 
-**Evidence basis.** Not read. Checked on 22 Dec 2026: OpenAlex marks it closed access; no arXiv version (arXiv API);
-ScienceDirect shows a CAPTCHA ("Are you a robot?") in the browser pane and answers HTTP 403 to a script; the
-Bristol research portal, the only other location in OpenAlex, answers HTTP 403. Listed under *Needs a download*.
+**Evidence basis.** Read in full on 30 Dec 2026, from a licensed copy: record A6 holds the entry. On 22 Dec 2026 no open
+copy was found: OpenAlex marks it closed access, and there is no arXiv version (arXiv API).
 
 ### Work 4. Zhong, Gong, Zhou, Cheng, Xiao 2021: active learning for multi-objective congestion pricing (not read)
 
@@ -502,20 +501,19 @@ Metadata or a citing source only; nothing below is a finding.
 | Tay and Osorio 2022, *Bayesian optimization techniques for high-dimensional simulation-based transportation problems*, TR-B 164, 210-243 | PDF round: Huo et al. 2025, pp. 4, 7 and 17; reference list p. 49 | BO for transport simulators with many decision variables (Huo et al., p. 4). Decision (2), if the knobs grow beyond about 10 | not tried |
 
 Jalali, Van Nieuwenhuyse, Picheny 2017 (EJOR 261(1)), the source of HRBO's noise settings (Huo et al., p. 28), is
-already a lead of record D2.
+read in full in record D5 (30 Dec 2026).
 
 ## Needs a download
 
-Rows in the order of value (my ranking, from the leads and the titles). One row is open access. The other four
-are Elsevier articles, expected under the ETH licence (not checked). Huo et al. 2025 was downloaded and read in the PDF
-round (22 Dec 2026), so its row is removed. ScienceDirect showed a CAPTCHA in the browser
-pane, and answered HTTP 403 to a HEAD request for each of the four PDF links (`.../pii/<PII>/pdfft`), so their
-sizes are not known.
+Rows in the order of value (my ranking, from the leads and the titles). One row is open access. The other three
+are Elsevier articles, expected under the ETH licence (not checked). Two works of this list are read, so their rows are
+removed: Huo et al. 2025 in the PDF round (22 Dec 2026), and Huo, Liu, Chen, Cheng, Meng 2023 on 30 Dec 2026 (record
+A6). ScienceDirect showed a CAPTCHA in the browser pane, and answered HTTP 403 to a HEAD request for each PDF link
+(`.../pii/<PII>/pdfft`), so the sizes are not known.
 
 | Work | URL | Size (HTTP HEAD, 22 Dec 2026) | Access | Why it is needed |
 |---|---|---|---|---|
 | Pinto, Hyland, Mahmassani, Verbas 2020, TR-C 113, 2-20 (version of record) | https://doi.org/10.1016/j.trc.2019.06.010 (PII S0968090X18317728) | not known (HTTP 403) | ETH licence expected (not checked) | record A (from Dandl et al. §2.2): a bilevel design with mode choice and fleet service at the lower level; it may give the budget and the treatment of a fleet's answer in a simulation-based bilevel design. Bears on decisions (1) and (2). |
 | Zhong, Gong, Zhou, Cheng, Xiao 2021, TR-C 125, 103002 (version of record; a submitted version is listed in DTU Orbit) | https://doi.org/10.1016/j.trc.2021.103002 (PII S0968090X21000346) | not known (HTTP 403; Orbit also 403) | ETH licence expected (not checked); the Orbit copy may be open | the title names multi-objective road pricing by active learning; record A lists it as the earlier multi-objective BO of the group of Liu et al. 2024 (Cities). Bears on decision (2) (several objectives of the municipality). |
 | Rodríguez-Román and Ritchie 2020, TR-A 137, 485-503 (version of record) | https://doi.org/10.1016/j.tra.2018.11.014 (PII S0965856417313654) | not known (HTTP 403) | ETH licence expected (not checked) | record B (from Gu and Saberi, p. 32): surrogate-based multi-objective toll design: a municipality with several objectives, searched with surrogates. Bears on decision (2). |
-| Huo, Liu, Chen, Cheng, Meng 2023, TR-B 169, 1-28 (version of record) | https://doi.org/10.1016/j.trb.2023.01.003 (PII S0191261523000036) | not known (HTTP 403) | ETH licence expected (not checked); no open copy found on 30 Dec 2026 | the title names an "instability" of BO for congestion pricing; it may say how a GP behaves on traffic simulations. Bears on decision (2). Lower priority than Huo et al. 2025, the same first author's later work on noise (my ranking, from the titles). |
 | Rodríguez-Román 2015, PhD thesis, UC Irvine (open alternative to the Rodríguez-Román and Ritchie row; relation not checked) | https://escholarship.org/content/qt7249s6jm/qt7249s6jm.pdf | 2,092,732 bytes, application/pdf | open access (eScholarship) | only if the article cannot be obtained; its chapters may hold an earlier version of the same method (title only). |
