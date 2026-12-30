@@ -37,7 +37,19 @@ class MetricExtractor:
         values: dict[str, MetricValue] = {}
         missing: dict[str, list[str]] = {}
         s = outputs.sample_size
+        flows_missing: dict[str, list[str]] = {}
+        flows = self._money_flows(run, outputs, flows_missing)
         for defn in self.definitions.metrics:
+            if defn.money_flow is not None:
+                value = None
+                if flows is None:
+                    reasons = ", ".join(flows_missing.get("money_flows", []))
+                    missing[defn.name] = [f"money flow {defn.money_flow}: {reasons}"]
+                else:
+                    flow = getattr(flows, defn.money_flow)
+                    value = flow + 0.0 if defn.sense == "minimise" else 0.0 - flow  # never -0.0
+                values[defn.name] = MetricValue(value=value, unit=defn.unit, role=defn.role, bound=defn.bound)
+                continue
             provider = self._provider(defn.provider)
             needed = list(provider.needed_outputs)
             absent = outputs.missing(needed)
@@ -70,7 +82,7 @@ class MetricExtractor:
                     log.warning("metric %s: not a finite value", defn.name)
                     missing[defn.name] = ["not a finite value"]
             values[defn.name] = MetricValue(value=value, unit=defn.unit, role=defn.role, bound=defn.bound)
-        flows = self._money_flows(run, outputs, missing)
+        missing.update(flows_missing)
         return MetricRecord(
             run_id=run.run_id,
             reference_run=run.reference_run,

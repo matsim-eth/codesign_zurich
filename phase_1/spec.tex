@@ -428,7 +428,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     numbers: a provider that raises or gives an amount that is
     not finite leaves the record without money flows, with the reason. A money flow has the key
     \texttt{extensive} (default true), and only an extensive flow is divided by $s$. In an extensive flow that also
-    has a lump sum, the provider multiplies the lump sum by $s$.
+    has a lump sum, the provider multiplies the lump sum by $s$. When the money flows cannot be computed, a metric with
+    the key \texttt{money\_flow} is missing too, with the same reason.
   \end{itemize}
 \end{itemize}
 \blockhead{Acceptance criteria}
@@ -662,7 +663,7 @@ $W_\varepsilon$, $O_\varepsilon$, $Q_\varepsilon$, $P_\varepsilon$ and $P_{\vare
 \emph{Target}) by enumeration. For a policy with $Z = \emptyset$, it takes the strategies with $N = 0$ only. Its option \texttt{-{}-sample-size} gives $s$, which is
 \texttt{run\_settings.sample\_size} of the experiment file. The output records $\varepsilon$, $\delta$ and $s$, and
 also the bound of the constraint, the game file and the metric definitions. The program knows each metric by its
-provider, and refuses a provider that it does not know.
+provider, and refuses a provider that it does not know and a metric with the key \texttt{money\_flow}.
 
 \blockhead{Measures of the search}
 The module \texttt{zrt.game.compare} compares a search result with the true answer. It refuses a result and a true
@@ -988,7 +989,7 @@ Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{status}, \texttt{start\_t
 One per experiment.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
-\typerow{metric}{the name of the metric; its quantity comes from a quantity provider. A metric may also take its value from the money flow $\Pi$ or $B$ (\texttt{scoping.tex}, \emph{Money flows as metrics}); the code follows (Lorenzo, 21 Dec 2026; Jira task \emph{Metrics from the money flows $\Pi$ and $B$})}{unique}
+\typerow{metric}{the name of the metric. Its value comes from a quantity provider and the scheme, or from the money flow $\Pi$ or $B$ (\texttt{scoping.tex}, \emph{Money flows as metrics}; Lorenzo, 21 Dec 2026)}{unique}
 \typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense, and whether the metric is extensive (\texttt{scoping.tex}, \emph{Scheme})}{values allowed by \texttt{scoping.tex}}
 \typerow{role}{objective, constraint with its bound, or diagnostic}{---}
 \typerow{money flows}{the rate $v$ of the value added tax (VAT); for each of $T$, $S$, $I$, $R$ and $C$, its money-flow provider with its form and parameter values (for example the operating costs). The provider of $R$ sums the fares charged, with VAT, and the provider of $I$ the incentives paid, from the records of each trip; the core divides $R$ by $1 + v$ (Lorenzo, 10, 11 and 21 Dec 2026). Each of the five flows has an entry; for a flow that is always 0, the entry is \texttt{null}. The pre-flight check stops a search that lacks one}{$C$ as in section \emph{Robotaxi behaviour and costs}}
@@ -998,7 +999,7 @@ One per experiment.
 Keys (Lorenzo, 21 Dec 2026): \texttt{experiment}, \texttt{version}, \texttt{metrics} and \texttt{money\_flows}. The
 key \texttt{experiment} is information only: no part of the program compares it.
 \begin{itemize}
-  \item Each entry of \texttt{metrics}: \texttt{name}, \texttt{provider}, \texttt{quantity\_params},
+  \item Each entry of \texttt{metrics}: \texttt{name}, \texttt{provider} or \texttt{money\_flow}, \texttt{quantity\_params},
   \texttt{filter} (with \texttt{values} and \texttt{time\_window}, the latter with \texttt{start\_s} and
   \texttt{end\_s}), \texttt{time\_bins} (with \texttt{width\_s} and \texttt{step\_s}), \texttt{partition\_key},
   \texttt{inner\_aggregator} and \texttt{outer\_aggregator} (each with \texttt{name} and \texttt{params}),
@@ -1011,6 +1012,15 @@ key \texttt{experiment} is information only: no part of the program compares it.
 \texttt{time\_bins} is allowed only with \texttt{partition\_key:\ time\_bin}. It needs the \texttt{time\_window} of the
 filter, $[a, b)$: with the width $\Delta$ and the step $\Delta_{\mathrm{step}}$, $b - a - \Delta$ is a whole multiple of
 $\Delta_{\mathrm{step}}$ (\texttt{scoping.tex}, \emph{Scheme}; Lorenzo, 30 Dec 2026).
+
+A metric has exactly one of the keys \texttt{provider} and \texttt{money\_flow}. With \texttt{provider}, it needs both
+aggregators. \texttt{money\_flow} is \texttt{Pi} or \texttt{B}, and the file needs \texttt{money\_flows}. The value is
+then the money flow of the run, after the sense. The sense, the role, the bound and the unit work as for any metric.
+The program refuses the other keys for such a metric: the keys of the scheme do not apply to one number per run; every
+money flow of a reference run is 0, so there is no comparison; the money flows are already divided by $s$, so
+\texttt{extensive} stays false. For example, the constraint $B \geq -5 \cdot 10^6$ CHF is \texttt{money\_flow:\ B},
+\texttt{sense:\ maximise}, \texttt{role:\ constraint} and \texttt{bound:\ 5000000}, because the bound applies after the
+sense: $-B \leq 5 \cdot 10^6$.
 
 \subsection{Metric record}
 
@@ -1807,6 +1817,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The decisions of 30 Dec 2026 (Jira task \emph{Open decisions of the checks of 30 Dec 2026 (scoping, specification, code)}; sections \emph{Vision and principles}, \emph{Components}, \emph{Data objects}, \emph{Using Euler}, \emph{Reference configuration} and \emph{Interfaces of the code changes}). \texttt{scoping.tex} defines when a policy beats another one with the tolerance $\delta$, by the largest value of an objective: a strict partial order, checked in Lean. In the code: each run has its own seed; a policy counts as feasible if all its constraints hold together with the probability $p$; an empty service area means $N = 0$ and one run; a run without a vehicle has $R = C = T = S = 0$; the time bins of a metric are the same in every run, and an empty bin counts as 0 in a sum; the order of the lines of an output file changes no digit of a metric; the experiment file names a file of zones, which the pre-flight check reads; a file that another process has open is replaced a moment later; the test game measures the worst cases found, and its hypervolume share uses the largest values. \path{phase_1/geodata/} holds the city districts and the region of the model; 801 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/lean-audit/}, \path{phase_1/geodata/}, \path{phase_1/classes_pipeline.puml}, \path{phase_1/classes_search_metrics.puml}}{\texttt{492cbe055}, \texttt{2fb013825}}
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#16 to \#19 (sections \emph{Run executor} and \emph{Search result}): a poll that fails for a reason other than the host ends the run after 10 failures in a row; the checksum of the code in a search result leaves out the command line, the report and the start of the container; the test of the vector functions also passes on a computer without Intel MKL; the workflow on GitHub names its two actions by commit; \texttt{scoping.tex} says which metrics are not extensive; 804 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/classes_pipeline.puml}, \path{.github/workflows/zrt-container.yml}}{\texttt{b28e59e4f}}
 \quadrow{30 Dec 2026}{The command \texttt{zrt extract} (Jira task \emph{Command that computes the metrics of finished runs again (zrt extract)}; sections \emph{Experiment flow}, \emph{Results folder} and \emph{Metric record}): it computes the metrics and the money flows of the completed runs of an experiment again, with changed metric definitions, and writes the new records beside the old ones; 828 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{7f41ad88a}}
+\quadrow{30 Dec 2026}{Metrics from the money flows (Jira task \emph{Metrics from the money flows $\Pi$ and $B$}; sections \emph{Metric definitions}, \emph{Metric extraction} and \emph{Test game}): a metric with the key \texttt{money\_flow} takes the value of $\Pi$ or $B$, with its sense, role and bound; 857 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{a1fac1115}}
 \tabend
 
 \needspace{0.4\textheight}

@@ -192,6 +192,20 @@ def test_providers_on_the_written_outputs(tmp_path):
     assert spend["value"].sum() == pytest.approx(st["I"] - st["T"])
 
 
+def test_the_budget_of_the_money_flows_equals_the_net_spending_of_the_game(tmp_path):
+    run = example_run_file("game-quick-r0000")          # its knobs: the money-flow providers read them
+    sim = simulate(GAME, GameRun.from_run_file(run))
+    sim.persons.to_csv(tmp_path / PERSONS_FILE, index=False)
+    sim.fleet.to_csv(tmp_path / FLEET_FILE, index=False)
+    defs = load_yaml(EXAMPLES / "metric_definitions.yaml", MetricDefinitions).model_dump(mode="json")
+    defs["metrics"] = [m for m in defs["metrics"] if m["name"] == "net_spending"]
+    defs["metrics"].append({"name": "budget", "money_flow": "B", "sense": "maximise", "role": "diagnostic"})
+    extractor = MetricExtractor(MetricDefinitions.model_validate(defs))
+    rec = extractor.extract(run, RunOutputs(tmp_path, "r", run.settings.sample_size), None)
+    assert rec.missing == {} and rec.values["net_spending"].value != 0.0
+    assert rec.values["budget"].value == pytest.approx(rec.values["net_spending"].value, rel=1e-12, abs=0.0)
+
+
 def test_metric_definitions_and_experiment_files_are_valid():
     defs = load_yaml(EXAMPLES / "metric_definitions.yaml", MetricDefinitions)
     assert [m.name for m in defs.objectives()] == ["car_vehicle_km", "low_income_money_utility"]

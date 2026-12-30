@@ -748,6 +748,14 @@ part: list the needed files themselves.
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_metrics:CarShare').needed_outputs)"`
 prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
 
+A metric can also be a money flow of the run, without a provider: `money_flow: Pi` (the operator's profit) or
+`money_flow: B` (the municipality's net budget), with `money_flows` in the same file and none of the keys of the
+scheme. The bound applies after the sense. "B is at least -5 million CHF per day" is -B <= 5000000:
+
+```yaml
+  - {name: budget, money_flow: B, sense: maximise, role: constraint, bound: 5000000, unit: CHF}
+```
+
 ### 4.3 A money-flow provider (metrics)
 
 It gives the amount of one money flow (`tax`, `subsidy`, `incentives`, `revenue`, `operating_cost`) in the

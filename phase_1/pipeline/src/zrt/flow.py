@@ -388,7 +388,7 @@ class ExperimentFlow:
     def _provider_paths(self) -> list[str]:
         """The import paths of every quantity provider and money-flow provider of the metric definitions."""
         defs = self.definitions
-        paths = [m.provider for m in defs.metrics]
+        paths = [m.provider for m in defs.metrics if m.provider is not None]
         if defs.money_flows is not None:
             paths += [fd.provider for fd in (defs.money_flows.tax, defs.money_flows.subsidy,
                                              defs.money_flows.incentives, defs.money_flows.revenue,

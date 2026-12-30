@@ -16,6 +16,10 @@ _PARAM = {
     "kolm_pollak": "alpha",
 }
 
+# the keys of the scheme: they do not apply to a money flow, which is one number per run
+_SCHEME_KEYS = ("quantity_params", "filter", "time_bins", "partition_key", "inner_aggregator", "outer_aggregator",
+                "weights", "outer_weights")
+
 
 class AggregatorSpec(Model):
     name: Literal["sum", "mean", "max", "min", "quantile", "share_above", "power_mean", "kolm_pollak"]
@@ -67,6 +71,10 @@ class MetricFilter(Model):
 class MetricDefinition(Model):
     """One metric.
 
+    Its value comes from a quantity provider (`provider`, with the two aggregators), or from one money flow of the run
+    (`money_flow`: the operator's profit Pi or the municipality's net budget B, divided by the sample size). A money
+    flow takes no key of the scheme, and no `extensive: true` or `comparison`.
+
     `outer_weights` sets the weight of each part in the outer aggregator:
     None: every part weighs 1; "count": a part weighs its number of elements (for example the size of a group);
     any other string: the name of an element column, and a part weighs the sum of that column over its elements.
@@ -77,13 +85,14 @@ class MetricDefinition(Model):
     """
 
     name: str = Field(pattern=ID)
-    provider: str
+    provider: str | None = None
+    money_flow: Literal["Pi", "B"] | None = None
     quantity_params: dict[str, KnobValue] = {}
     filter: MetricFilter = MetricFilter()
     time_bins: TimeBins | None = None
     partition_key: str | None = None
-    inner_aggregator: AggregatorSpec
-    outer_aggregator: AggregatorSpec
+    inner_aggregator: AggregatorSpec | None = None
+    outer_aggregator: AggregatorSpec | None = None
     weights: str | None = None
     outer_weights: str | None = None
     comparison: Literal["none", "difference", "ratio", "element_difference"] = "none"
@@ -99,6 +108,15 @@ class MetricDefinition(Model):
             raise ValueError(f"metric '{self.name}' is a constraint and needs a bound")
         if self.role != "constraint" and self.bound is not None:
             raise ValueError(f"metric '{self.name}' is not a constraint and has no bound")
+        if (self.provider is None) == (self.money_flow is None):
+            given = "neither" if self.provider is None else "both"
+            raise ValueError(f"metric '{self.name}' has {given} of the keys provider and money_flow: give exactly one")
+        if self.money_flow is not None:
+            self._check_money_flow()
+            return self
+        absent = [k for k in ("inner_aggregator", "outer_aggregator") if getattr(self, k) is None]
+        if absent:
+            raise ValueError(f"metric '{self.name}' has a provider and needs {' and '.join(absent)}")
         if self.partition_key == "time_bin" and self.time_bins is None:
             raise ValueError(f"metric '{self.name}': partition_key 'time_bin' needs time_bins")
         if self.time_bins is not None and self.partition_key != "time_bin":
@@ -112,6 +130,18 @@ class MetricDefinition(Model):
             if self.partition_key is None:
                 raise ValueError(f"metric '{self.name}': outer_weights needs a partition_key")
         return self
+
+    def _check_money_flow(self) -> None:
+        """No key of the scheme, no `extensive: true` and no comparison."""
+        fields = type(self).model_fields
+        wrong = [k for k in _SCHEME_KEYS if getattr(self, k) != fields[k].get_default(call_default_factory=True)]
+        if self.extensive:
+            wrong.append("extensive")          # the flows are divided by the sample size already
+        if self.comparison != "none":
+            wrong.append("comparison")         # every money flow of a reference run is 0
+        if wrong:
+            raise ValueError(f"metric '{self.name}' takes its value from the money flow {self.money_flow}, to which "
+                             f"these keys do not apply: {', '.join(wrong)}; leave them out")
 
     def _check_windows(self) -> None:
         """The time window holds a whole number of steps after its first time bin."""
@@ -161,6 +191,14 @@ class MetricDefinitions(Model):
             if m.name in seen:
                 raise ValueError(f"metric '{m.name}' appears more than once")
             seen.add(m.name)
+        return self
+
+    @model_validator(mode="after")
+    def _money_flows_defined(self) -> MetricDefinitions:
+        for m in self.metrics:
+            if m.money_flow is not None and self.money_flows is None:
+                raise ValueError(f"metric '{m.name}' has money_flow: {m.money_flow}, but the file has no money_flows: "
+                                 f"add the key money_flows")
         return self
 
     def objectives(self) -> list[MetricDefinition]:
