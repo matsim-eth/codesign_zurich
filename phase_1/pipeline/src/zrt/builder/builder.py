@@ -76,8 +76,16 @@ class RunBuilder:
         problems = []
         if domains is not None:
             if not run.is_reference:  # a reference run has no knob of the municipality or of the operator
-                problems += domains.check_strategy("municipality", run.municipality)
-                problems += domains.check_strategy("operator", run.operator)
+                for owner, strategy in (("municipality", run.municipality), ("operator", run.operator)):
+                    problems += domains.check_strategy(owner, strategy)
+                    # the run file is the only source of the parameters: nothing completes a fixed knob here
+                    problems += [
+                        f"knob '{d.knob}' is fixed to {d.fixed_value!r} in the knob domains, but the run file leaves "
+                        f"it out: add it to {owner}.knobs of the run file"
+                        + (f" and its form {d.form!r} to {owner}.forms" if d.form is not None else "")
+                        for d in domains.for_owner(owner)
+                        if d.fixed_value is not None and d.knob not in strategy.knobs
+                    ]
             problems += domains.check_people(run.scenario.people_knobs)
         problems += self.registry.run_checks(run)
         if problems:

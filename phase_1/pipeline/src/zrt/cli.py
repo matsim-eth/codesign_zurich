@@ -355,11 +355,21 @@ def run_command(args: argparse.Namespace, settings: PersonalSettings, host_facto
         return _failure(exc)
 
 
+def _uses_settings(args: argparse.Namespace) -> bool:
+    """False for the commands that read no personal setting: they work without the settings file."""
+    if args.command == "validate" or (args.command == "container" and args.action == "build"):
+        return False
+    return not (args.command == "report" and args.experiments_root)
+
+
 def main(argv: Sequence[str] | None = None, *, host_factory: HostFactory = make_host) -> int:
     """Run one command; return 0 on success and 1 on an error that is reported on stderr."""
     args = build_parser().parse_args(argv)
     try:
-        settings = PersonalSettings.load(Path(args.settings) if args.settings else None)
+        if _uses_settings(args):
+            settings = PersonalSettings.load(Path(args.settings) if args.settings else None)
+        else:
+            settings = PersonalSettings()
     except _ERRORS as exc:
         return _failure(exc)
     return run_command(args, settings, host_factory)

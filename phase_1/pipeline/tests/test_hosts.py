@@ -55,6 +55,27 @@ def test_local_expand():
         h.expand("/a b; rm")
 
 
+@pytest.mark.parametrize("value", [None, ""])
+def test_local_expand_stops_on_a_variable_that_is_not_set_or_empty(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("ZRT_TEST_FOLDER", raising=False)
+    else:
+        monkeypatch.setenv("ZRT_TEST_FOLDER", value)
+    with pytest.raises(HostError, match=r"variable ZRT_TEST_FOLDER of the path '\$ZRT_TEST_FOLDER/zrt_runs'"):
+        LocalHost().expand("$ZRT_TEST_FOLDER/zrt_runs")
+
+
+def test_expand_refuses_a_dollar_without_a_name():
+    with pytest.raises(HostError, match="starts no variable name"):
+        LocalHost().expand("/a/$/b")
+
+
+def test_ssh_expand_names_the_variable_that_is_not_set(monkeypatch):
+    monkeypatch.setattr(hosts.subprocess, "run", Recorder(returncode=1, stderr=b"bash: SCRATCH: zrt_unset\n"))
+    with pytest.raises(HostError, match=r"variable SCRATCH of the path '\$SCRATCH/zrt_runs'"):
+        SshHost("u").expand("$SCRATCH/zrt_runs")
+
+
 def test_hosts_follow_protocol():
     assert isinstance(LocalHost(), Host)
     assert isinstance(SshHost("u"), Host)
@@ -145,7 +166,7 @@ def test_ssh_expand(monkeypatch):
     monkeypatch.setattr(hosts.subprocess, "run", r)
     h = SshHost("u")
     assert h.expand("$HOME/x") == "/cluster/home/u/x"
-    assert r.calls[0][0][-1] == "echo $HOME/x"
+    assert r.calls[0][0][-1] == "echo ${HOME:?zrt_unset}/x"
     with pytest.raises(ValueError):
         h.expand("$HOME/x; rm -rf /")
     assert len(r.calls) == 1

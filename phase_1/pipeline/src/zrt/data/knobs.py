@@ -14,14 +14,15 @@ class KnobInfo:
     symbol: str
     kind: KnobKind
     has_form: bool = False
+    nonnegative: bool = False  # scoping.tex states the sign: the knob is >= 0
 
 
 KNOBS: dict[str, KnobInfo] = {
-    "tax_rates": KnobInfo("municipality", "gamma", "real"),
-    "subsidy_rates": KnobInfo("municipality", "psi", "real"),
-    "incentives": KnobInfo("municipality", "d", "real", has_form=True),
+    "tax_rates": KnobInfo("municipality", "gamma", "real", nonnegative=True),
+    "subsidy_rates": KnobInfo("municipality", "psi", "real", nonnegative=True),
+    "incentives": KnobInfo("municipality", "d", "real", has_form=True, nonnegative=True),
     "service_area": KnobInfo("municipality", "Z", "zones", has_form=True),
-    "fleet_size": KnobInfo("operator", "N", "integer"),
+    "fleet_size": KnobInfo("operator", "N", "integer", nonnegative=True),
     "start_points": KnobInfo("operator", "", "placement"),
     "vehicle_type": KnobInfo("operator", "", "categorical"),
     "fare": KnobInfo("operator", "f", "real", has_form=True),

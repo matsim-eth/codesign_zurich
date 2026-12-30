@@ -69,6 +69,7 @@ class KnobDomain(Model):
                 isinstance(value, dict)
                 and set(value) <= {"rule", "params"}
                 and isinstance(value.get("rule"), str)
+                and (self.choices is None or value["rule"] in self.choices)
                 and isinstance(value.get("params", {}), dict)
             )
         return False
@@ -88,6 +89,9 @@ class KnobDomain(Model):
                 if isinstance(b, list) and len(b) != self.dimension:
                     raise ValueError(f"knob '{name}': {label} has {len(b)} entries, dimension is {self.dimension}")
             for i in range(self.dimension):
+                if info.nonnegative and self._bound(self.lower, i) < 0:
+                    raise ValueError(f"knob '{name}': lower {self._bound(self.lower, i)} is negative, but the knob is "
+                                     f">= 0 (phase_1/scoping.tex, Knobs): give a lower bound of 0 or more")
                 if self._bound(self.lower, i) > self._bound(self.upper, i):
                     raise ValueError(f"knob '{name}' needs lower <= upper")
                 if self.type == "integer" and not all(float(self._bound(b, i)).is_integer()

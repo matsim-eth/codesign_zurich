@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 _EXPANDABLE = re.compile(r"^[A-Za-z0-9_./~$-]+$")
 _SAFE_PATH = re.compile(r"[A-Za-z0-9_./~+@:=,-]+")
 _USER = re.compile(r"[a-z0-9_][a-z0-9_.-]*")
+_VARIABLE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _GIT_BASH ="C:/Program Files/Git/bin/bash.exe"
 
 
@@ -87,6 +88,21 @@ def _check_expandable(path: str) -> None:
         raise ValueError(f"path '{path}' has characters outside [A-Za-z0-9_./~$-] and cannot be expanded")
 
 
+def _echo(host: Host, path: str) -> str:
+    """The path as the shell of the host expands it; a variable that is not set, or is empty, is a HostError."""
+    if re.search(r"\$(?![A-Za-z_])", path):
+        raise HostError(f"path '{path}' has a '$' that starts no variable name: write $NAME or the folder itself")
+    # ${NAME:?word} stops the shell with "NAME: word" when NAME is not set or is empty
+    result = host.run("echo " + _VARIABLE.sub(r"${\1:?zrt_unset}", path), check=False)
+    if result.returncode != 0:
+        unset = re.search(r"(\w+): zrt_unset", result.stderr)
+        if unset:
+            raise HostError(f"the variable {unset[1]} of the path '{path}' is not set, or is empty, on the host: set "
+                            f"it there, or write the folder itself in your personal settings")
+        raise HostError(f"command failed (exit {result.returncode}): echo {path}\n{result.stderr.strip()}")
+    return result.stdout.strip()
+
+
 class LocalHost:
     """Commands run with bash on this machine; files are read and written with pathlib."""
 
@@ -139,7 +155,7 @@ class LocalHost:
         _check_expandable(path)
         if "$" not in path and not path.startswith("~"):
             return path
-        return self.run(f"echo {path}").stdout.strip()
+        return _echo(self, path)
 
 
 def files_are_here(host: Host) -> bool:
@@ -232,4 +248,4 @@ class SshHost:
 
     def expand(self, path: str) -> str:
         _check_expandable(path)
-        return self.run(f"echo {path}").stdout.strip()
+        return _echo(self, path)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import posixpath
 import re
 import shlex
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -723,7 +724,81 @@ def test_unknown_slurm_state_counts_as_running():
 
 
 def test_no_personal_data_in_the_script():
-    run = make_run()
-    text = render_job_script(folder_of(run), run, OVERRIDES, make_settings(), SCENARIO_DIR)
-    assert "ssh" not in text.lower()
+    """The script holds no personal value of the settings.
+
+    It does hold the paths that the job needs: the run folder under runs_root, scenario_dir and the jar (as `$HOME/...`,
+    not expanded). They lie outside the personal folder here, so that every other value can be looked for.
+    """
+    home = "/cluster/home/zz-person"
+    personal = dict(euler_user="zz-person", ssh_auth_sock=f"{home}/.ssh/zz-agent.sock",
+                    results_store_dir=f"{home}/zz-store", local_cache_dir=f"{home}/zz-cache")
+    host = SlurmFakeHost()
+    host.expand = lambda path: path.replace("$HOME", home)
+    folder = prepare(host, make_run())
+    RunExecutor(make_settings(**personal), host).submit(folder)
+    text = host.files[folder.job_script]
+    assert "$HOME/codesign_zurich" in text and SCENARIO_DIR in text and folder.root in text
+    for value in (home, *personal.values()):
+        assert value not in text, value
     assert Strategy() is not None  # keeps the import used
+
+
+# ---------------------------------------------------------------- polling without an answer
+
+class TimedHost(SlurmFakeHost):
+    """Records the time-out of each Slurm command; sbatch can stay without an answer."""
+
+    def __init__(self, sbatch_error: Exception | None = None, **kwargs):
+        super().__init__(**kwargs)
+        self.sbatch_error = sbatch_error
+        self.timeouts: dict[str, list[float | None]] = {"sbatch": [], "sacct": []}
+
+    def run(self, command, *, login_shell=False, check=True, timeout=None):
+        for name in self.timeouts:
+            if f"{name} " in command:
+                self.timeouts[name].append(timeout)
+        if command.startswith("sbatch") and self.sbatch_error is not None:
+            self.commands.append((command, login_shell))
+            raise self.sbatch_error
+        return super().run(command, login_shell=login_shell, check=check, timeout=timeout)
+
+
+def test_sbatch_and_sacct_have_a_time_out():
+    host = TimedHost(states={"e1-r0001": ["COMPLETED"]})
+    ex, _ = make_executor(host)
+    assert ex.run(prepare(host, make_run())).status == "completed"
+    assert host.timeouts["sbatch"] == [300] and set(host.timeouts["sacct"]) == {120}
+
+
+@pytest.mark.parametrize("error", [
+    subprocess.TimeoutExpired("ssh", 300),
+    HostError("Command 'ssh' timed out after 300 seconds"),  # as the host of the container passes it on
+])
+def test_sbatch_without_an_answer_gives_a_failed_record_and_no_second_submission(error):
+    host = TimedHost(sbatch_error=error)
+    folder = prepare(host, make_run())
+    ex, _ = make_executor(host)
+    record = ex.run(folder)
+    assert record.status == "failed" and record.slurm_job_id is None
+    assert "did not come" in record.message and "job may run" in record.message
+    assert "squeue -u $USER -n zrt-e1-r0001" in record.message
+    assert len([c for c, _ in host.commands if c.startswith("sbatch")]) == 1
+
+
+def test_empty_answers_of_sacct_end_after_the_limit_of_the_host_errors(monkeypatch):
+    monkeypatch.setattr("zrt.executor.executor.MAX_POLL_ERRORS", 30)
+    host = SlurmFakeHost(states={"e1-r0001": [""]})
+    folder = prepare(host, make_run())
+    ex, sleeps = make_executor(host)
+    record = ex.run(folder)
+    assert record.status == "failed" and len(sleeps) == 29
+    assert "polling failed 30 times: sacct does not know job 1001" in record.message
+    assert ("scancel 1001", True) in host.commands
+
+
+def test_a_few_empty_answers_after_the_submission_are_not_logged(caplog):
+    host = SlurmFakeHost(states={"e1-r0001": ["", "", "", "COMPLETED"]})
+    ex, _ = make_executor(host)
+    assert ex.run(prepare(host, make_run())).status == "completed"
+    assert "polling" not in caplog.text
+

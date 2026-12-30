@@ -62,7 +62,7 @@ same system and the same libraries.
 
 ### 1.2 Your personal settings
 
-- Place: Git Bash, in the repository folder (`city_of_zurich`), once.
+- Place: Git Bash, in the repository folder (`codesign_zurich`), once.
 - Then open `phase_1/settings.local.yaml` and fill in the keys. The file is never committed.
   See `phase_1/requirements.md`, sections 2 to 4.
 
@@ -161,9 +161,11 @@ Without them, they are skipped.
 
 ## 3. The commands
 
-Every command reads your personal settings. Give another file with `--settings FILE` before the command name.
-The option `--host` is `euler` (default) or `local` (`zrt experiment` and `zrt extract` also take `game`, section 3.5). Write it after the command name. Add `-v` before the command
-name to see progress messages. A command that fails prints `error: ...` and exits with code 1.
+Give another settings file with `--settings FILE` before the command name. `zrt validate`, `zrt container build` and
+`zrt report --experiments-root` use no personal setting and work without the file.
+The option `--host` is `euler` (default) or `local` (`zrt experiment` and `zrt extract` also take `game`, section 3.5).
+Write it after the command name. Add `-v` before the command name to see progress messages. A command that fails prints
+`error: ...` and exits with code 1. An error in the command line itself, such as an unknown option, exits with code 2.
 
 | Command | What it does | Example |
 |---|---|---|
@@ -208,10 +210,12 @@ name to see progress messages. A command that fails prints `error: ...` and exit
   runs are unrelated. The run file of a run gives its seed (`settings.seed`). A profile of a pilot can set the seed of
   its run: write `seed: <number>` beside `municipality` and `operator`. `zrt build` and `zrt run` use the seed of the
   run file as it is.
-- `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
-  build them without `--domains`.
+- `--domains` needs a run file that sets every knob of the domains, the fixed knobs included. The example run files
+  set no knobs, so build them without `--domains`.
 - Rules of the knob domains. A knob without `fixed_value` is free.
   - The bounds of an integer knob are integers.
+  - `tax_rates`, `subsidy_rates`, `incentives` and `fleet_size` are 0 or more: no `lower` below 0.
+  - A placement knob with `choices` takes only a `rule` of its choices.
   - A free knob has at least two values. A knob with equal bounds, or a categorical knob with one choice, is a fixed
     knob: give it `fixed_value`.
   - Each component of a free integer knob has two values or more.
@@ -437,7 +441,8 @@ how they enter the store.
 
 `examples/experiment.yaml` passes `zrt validate experiment`. The pre-flight check of `zrt experiment` stops it with
 `no applier for knob ...` until the owners write the appliers of its knobs (section 4). Nothing else in it fails the
-check. This is expected.
+check. This is expected. Its runs ask for 48 cores: in a flow that runs as a job on the public share, the check also
+stops and asks for at most 47 (section 3.3).
 
 ### 3.5 Test game
 
@@ -717,6 +722,7 @@ Rules of the core for the elements:
 - A part whose weights are all 0 is left out, together with its outer weight. This holds for the inner
   aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
   `kolm_pollak`. If every part is left out, the metric has no value.
+- `sum`, `max` and `min` take no weights: a definition with `weights` or `outer_weights` for them is refused.
 - The comparison `ratio` needs a positive value in the reference run. If it is 0 or negative, the metric has
   no value.
 - If the provider or the scheme raises, or the value is not finite, the metric record lists the metric under
