@@ -56,6 +56,8 @@ from .reproducibility import library_versions, platform_changes, platform_record
 
 log = logging.getLogger(__name__)
 
+MAX_ERROR_LENGTH = 500  # characters of an unexpected build error in the run record
+
 
 class EvaluationFile(Model):
     """The content of evaluations.yaml."""
@@ -688,9 +690,11 @@ class ExperimentFlow:
         self._save_record(record)
         self._save_reference_job(job.job_id, done=True)
 
-    def _failed(self, run: RunFile, message: str, seed: int | None) -> tuple[RunRecord, Evaluation]:
-        record = RunRecord(run_id=run.run_id, status="failed", code_version=run.settings.code_version,
-                           message=clean_message(message, self.host, self.settings))
+    def _failed(self, run: RunFile, message: str, seed: int | None,
+                max_length: int | None = None) -> tuple[RunRecord, Evaluation]:
+        # cut after the cleaning: a personal path that is cut in its middle is not recognised
+        message = clean_message(message, self.host, self.settings)[:max_length]
+        record = RunRecord(run_id=run.run_id, status="failed", code_version=run.settings.code_version, message=message)
         self._save_record(record)
         profile = Profile(municipality=run.municipality, operator=run.operator, seed=seed)
         return record, Evaluation(run_id=run.run_id, profile=profile, status="failed")
@@ -719,8 +723,8 @@ class ExperimentFlow:
                 results[i] = self._failed(run, str(exc), profiles[i].seed)[1]
             except Exception as exc:  # a failure while building one run must not stop the experiment
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
-                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}",
-                                          profiles[i].seed)[1]
+                results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}", profiles[i].seed,
+                                          MAX_ERROR_LENGTH)[1]
             if i in results:
                 batch.runs[i].evaluation = results[i]
         self._save_pending(batch)
@@ -864,8 +868,8 @@ class ExperimentFlow:
                     folder = self.builder.build(run, self.domains, overwrite=True)
             except Exception as exc:
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
-                results[i] = self._failed(run, f"{type(exc).__name__} while building: {str(exc)[:500]}",
-                                          batch.runs[i].profile.seed)[1]
+                results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}",
+                                          batch.runs[i].profile.seed, MAX_ERROR_LENGTH)[1]
                 batch.runs[i].evaluation = results[i]
                 continue
             folders[i] = folder

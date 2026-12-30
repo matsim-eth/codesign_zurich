@@ -2826,3 +2826,9 @@ method:
   policy_rule: hypervolume
   hypervolume_alpha: 0.0
   feasibility_level: 0.95
+  initial_policies: 6
+  initial_responses: 3
+  batch_policies: 3
+  batch_responses: 2
+  seed: 0
+  hv_approx_min_objectives: 4

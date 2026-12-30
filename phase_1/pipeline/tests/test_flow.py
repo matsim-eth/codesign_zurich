@@ -415,6 +415,20 @@ def test_build_exception_gives_a_failed_evaluation(tmp_path):
     assert "ssh failed" in load_yaml(flow.results_dir / "runs" / "toy-r0001" / "run_record.yaml", RunRecord).message
 
 
+def test_a_long_build_error_is_cut_after_the_personal_paths_are_removed(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    flow.ensure_reference()
+
+    def build(*a, **kw):
+        raise HostError("x" * 494 + " /home/u/model/scenario/y")
+
+    flow.builder.build = build
+    [evaluation] = flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    message = load_yaml(flow._record_path(evaluation.run_id), RunRecord).message
+    assert message == ("HostError while building: " + "x" * 494)[:500]
+
+
 def test_search_resume_passes_the_prior_evaluations(tmp_path, monkeypatch):
     pytest.importorskip("torch")
     pytest.importorskip("botorch")
