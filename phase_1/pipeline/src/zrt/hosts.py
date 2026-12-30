@@ -88,12 +88,15 @@ def _check_expandable(path: str) -> None:
         raise ValueError(f"path '{path}' has characters outside [A-Za-z0-9_./~$-] and cannot be expanded")
 
 
-def _echo(host: Host, path: str) -> str:
+def _echo(host: Host, path: str, *, in_bash: bool = False) -> str:
     """The path as the shell of the host expands it; a variable that is not set, or is empty, is a HostError."""
     if re.search(r"\$(?![A-Za-z_])", path):
         raise HostError(f"path '{path}' has a '$' that starts no variable name: write $NAME or the folder itself")
     # ${NAME:?word} stops the shell with "NAME: word" when NAME is not set or is empty
-    result = host.run("echo " + _VARIABLE.sub(r"${\1:?zrt_unset}", path), check=False)
+    command = "echo " + _VARIABLE.sub(r"${\1:?zrt_unset}", path)
+    if in_bash:    # the login shell of an account may be one that does not know this syntax
+        command = f"bash -c {shlex.quote(command)}"
+    result = host.run(command, check=False)
     if result.returncode != 0:
         unset = re.search(r"(\w+): zrt_unset", result.stderr)
         if unset:
@@ -205,7 +208,12 @@ class SshHost:
     def run(self, command: str, *, login_shell: bool = False, check: bool = True,
             timeout: float | None = None, input: str | None = None) -> CommandResult:
         remote = f"bash -l -c {shlex.quote(command)}" if login_shell else command
-        return _checked(command, self._call(self._ssh_args(remote), input=input, timeout=timeout), check)
+        try:
+            result = self._call(self._ssh_args(remote), input=input, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            # the arguments of ssh hold the account name, and the text of the error can reach a run record
+            raise subprocess.TimeoutExpired(command, exc.timeout) from None
+        return _checked(command, result, check)
 
     def write_text(self, path: str, text: str) -> None:
         folder = path.rsplit("/", 1)[0] if "/" in path else "."
@@ -248,4 +256,4 @@ class SshHost:
 
     def expand(self, path: str) -> str:
         _check_expandable(path)
-        return _echo(self, path)
+        return _echo(self, path, in_bash=True)

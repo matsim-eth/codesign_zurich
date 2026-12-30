@@ -14,6 +14,7 @@ from zrt import flow as flow_module
 from zrt.builder import ApplierRegistry, BuildError, RunBuilder
 from zrt.data import (Experiment, KnobDomains, MetricDefinitions, MetricRecord, Profile, RunFile, RunRecord,
                       SearchResult, Strategy, dump_yaml, from_yaml_text, load_yaml)
+from zrt.data import common as data_common
 from zrt.executor import Orchestrator, RunExecutor
 from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch, PlatformFile
 from zrt.hosts import CommandResult, HostError, LocalHost
@@ -606,6 +607,105 @@ def test_preflight_counts_a_wait_limit_of_0_as_set(tmp_path):
     assert flow.preflight() == ["no applier for setting 'predicted_wait_limit_s'"]
 
 
+class Checker(Setter):
+    """A toy applier with a check of the run."""
+
+    def __init__(self, name: str, check):
+        super().__init__(name)
+        self.check = check
+
+
+def _refuse(run: RunFile) -> list[str]:
+    return ["service_type: this form is not offered"]
+
+
+def _checked_flow(tmp_path: Path, extra: dict, checker: Checker, **kwargs) -> tuple[ExperimentFlow, list[str]]:
+    """A flow with the applier `checker` in place of any toy applier of its name, and a service type."""
+    host, submitted = make_host(tmp_path)
+    registry = ApplierRegistry([*(Setter(k) for k in KNOBS), checker])
+    service = {"service_type": {"form": "door-to-door"}} if checker.name == "service_type" else {}
+    run_settings = {**SETTINGS, **service}
+    flow = make_flow(tmp_path, host, {"run_settings": run_settings, **extra}, registry=registry, **kwargs)
+    return flow, submitted
+
+
+def _three_fares(*fares: float) -> dict:
+    return {"profiles": [profile(0.2, 0.3, fare, 5).model_dump() for fare in fares]}
+
+
+def test_preflight_of_a_pilot_gives_one_line_for_a_refused_setting(tmp_path):
+    flow, submitted = _checked_flow(tmp_path, _three_fares(4.0, 5.0, 6.0), Checker("service_type", _refuse))
+    assert flow.preflight() == ["service_type: this form is not offered (profiles 1, 2, 3 of the experiment file)"]
+    with pytest.raises(ValueError, match="not offered"):
+        flow.run()
+    assert submitted == []
+
+
+def test_preflight_of_a_pilot_names_only_the_refused_profile(tmp_path):
+    def check(run):
+        return ["fare: too high"] if run.operator.knobs["fare"] > 5 else []
+
+    flow, _ = _checked_flow(tmp_path, _three_fares(4.0, 6.0, 4.0), Checker("fare", check))
+    assert flow.preflight() == ["fare: too high (profile 2 of the experiment file)"]
+
+
+def test_preflight_of_a_pilot_names_a_knob_outside_its_domain(tmp_path):
+    extra = _three_fares(4.0, 12.0, 4.0)
+    extra["profiles"][2]["operator"]["forms"] = {}
+    flow, submitted = _checked_flow(tmp_path, extra, Checker("fare", lambda run: []))
+    assert flow.preflight() == [
+        "knob 'fare': value 12.0 is outside the domain (profile 2 of the experiment file)",
+        "knob 'fare': form None differs from the domain's form 'per_km' (profile 3 of the experiment file)"]
+    with pytest.raises(ValueError, match="outside the domain"):
+        flow.run()
+    assert submitted == []
+
+
+def test_preflight_of_a_pilot_names_a_check_that_raises(tmp_path):
+    def check(run):
+        raise RuntimeError("boom")
+
+    flow, _ = _checked_flow(tmp_path, _three_fares(4.0), Checker("service_type", check))
+    assert flow.preflight() == ["the checks of the appliers fail: RuntimeError: boom "
+                                "(profile 1 of the experiment file)"]
+
+
+def test_preflight_of_a_search_stops_a_refused_setting(tmp_path):
+    pytest.importorskip("torch")
+    pytest.importorskip("botorch")
+    flow, submitted = _checked_flow(tmp_path, SEARCH, Checker("service_type", _refuse))
+    assert flow.preflight() == ["service_type: this form is not offered"]
+    with pytest.raises(ValueError, match="not offered"):
+        flow.run()
+    assert submitted == []
+
+
+def test_preflight_of_a_search_leaves_a_check_of_a_free_knob_to_the_builder(tmp_path, caplog):
+    pytest.importorskip("torch")
+    pytest.importorskip("botorch")
+
+    def check(run):
+        return [] if run.operator.knobs["fare"] else ["fare: 0"]
+
+    flow, _ = _checked_flow(tmp_path, SEARCH, Checker("service_type", check))
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        assert flow.preflight() == []
+    warnings = [r.getMessage() for r in caplog.records if r.name == "zrt.flow"]
+    assert len(warnings) == 1 and "KeyError" in warnings[0] and "'fare'" in warnings[0]
+
+
+def test_preflight_of_a_search_checks_a_run_with_the_fixed_knobs_only(tmp_path):
+    seen = []
+
+    def check(run):
+        seen.append((set(run.municipality.knobs), set(run.operator.knobs), run.is_reference))
+        return []
+
+    flow, _ = _checked_flow(tmp_path, SEARCH, Checker("service_type", check), domains=_fixed(fleet_size=5))
+    flow.preflight()
+    assert seen == [(set(), {"fleet_size"}, False)]
+
+
 @pytest.mark.parametrize("change, fields", [
     ({"config": "other_config.xml"}, "config"),
     ({"model_tag": "model-v3", "variant": "v1"}, "model_tag, variant"),
@@ -744,6 +844,39 @@ def test_inputs_are_copied_before_the_first_run(tmp_path):
     entry = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
     assert entry["files"] == {"experiment": "inputs/experiment.yaml", "knob_domains": "inputs/knob_domains.yaml",
                               "metric_definitions": "inputs/metric_definitions.yaml"}
+
+
+def _stop_at_the_write_of(monkeypatch, name: str) -> None:
+    """A stop (Ctrl-C) just before the written file `name` takes its place."""
+    real = data_common._replace
+
+    def replace(source, target):
+        if Path(target).name == name:
+            raise KeyboardInterrupt
+        real(source, target)
+
+    monkeypatch.setattr(data_common, "_replace", replace)
+
+
+def _with_crlf(path: Path) -> None:
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+
+
+def test_a_stop_while_an_input_is_copied_leaves_no_cut_copy(tmp_path, monkeypatch):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    source = tmp_path / "exp" / "domains.yaml"
+    _with_crlf(source)
+    _stop_at_the_write_of(monkeypatch, "knob_domains.yaml")
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    inputs = flow.results_dir / "inputs"
+    assert sorted(p.name for p in inputs.iterdir()) == ["experiment.yaml"]
+    assert submitted == []
+    monkeypatch.undo()
+    flow.run()
+    assert (inputs / "knob_domains.yaml").read_bytes() == source.read_bytes()
+    assert submitted == ["toy-ref", "toy-r0000"]
 
 
 def test_resume_with_unchanged_inputs_works(tmp_path):
@@ -1662,6 +1795,14 @@ def _area_problems(tmp_path: Path, domains: dict, extra: dict | None = None) -> 
     return [p for p in flow.preflight() if "service area" in p or "service_area" in p or "zones file" in p]
 
 
+def _area_profile(area: list[str], **forms) -> dict:
+    """A profile that sets the service area too, a free knob of `_area_domains`."""
+    p = profile(0.2, 0.3, 4.0, 5).model_dump()
+    p["municipality"]["knobs"]["service_area"] = area
+    p["municipality"]["forms"].update(forms)
+    return p
+
+
 @pytest.mark.parametrize("fleet", [{"lower": 1}, {"fixed_value": 5}])
 @pytest.mark.parametrize("area", [{}, {"fixed_value": []}])
 def test_preflight_needs_a_fleet_of_0_when_the_area_can_be_empty(tmp_path, fleet, area):
@@ -1694,7 +1835,7 @@ def test_preflight_names_a_profile_with_an_empty_area_and_a_fleet(tmp_path):
 def test_preflight_stops_a_service_area_of_streets(tmp_path):
     zones = {"zones": _write_zones(tmp_path, ["z1"])}
     problems = _area_problems(tmp_path, _area_domains({}, form="streets", choices=["101", "102"]),
-                              extra={**zones, "profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+                              extra={**zones, "profiles": [_area_profile(["101"], service_area="streets")]})
     assert problems == ["knob 'service_area' has the form 'streets': a service area given as a list of streets "
                         "is not implemented, use zones"]             # the link ids are not names of zones
 
@@ -1716,8 +1857,7 @@ def _write_zones(tmp_path: Path, names: list, data: object = None) -> dict:
 
 
 def _zone_check(tmp_path: Path, entry: dict) -> list[str]:
-    return _area_problems(tmp_path, _area_domains({}), extra={
-        "zones": entry, "profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
+    return _area_problems(tmp_path, _area_domains({}), extra={"zones": entry, "profiles": [_area_profile(["z1"])]})
 
 
 def test_preflight_accepts_the_names_of_the_zones_file(tmp_path):
@@ -1925,6 +2065,22 @@ def test_an_extract_that_stopped_is_finished_by_the_next_call(tmp_path):
     assert not flow.lock_path.exists()
     done = _extract(tmp_path, host)
     assert done.kept == ["toy-r0000"] and done.written == ["toy-r0001"]
+
+
+def test_a_stop_while_the_definitions_are_copied_leaves_no_cut_copy(tmp_path, monkeypatch):
+    host, _ = _pilot(tmp_path)
+    flow = make_flow(tmp_path, host, _two_profiles(), metrics=METRICS_V2)
+    source = tmp_path / "exp" / "metrics.yaml"
+    _with_crlf(source)
+    inputs = tmp_path / "results" / "inputs"
+    before = sorted(p.name for p in inputs.iterdir())
+    _stop_at_the_write_of(monkeypatch, "metric_definitions.toy-2.yaml")
+    with pytest.raises(KeyboardInterrupt):
+        flow.extract()
+    assert sorted(p.name for p in inputs.iterdir()) == before
+    monkeypatch.undo()
+    assert flow.extract().written == ["toy-r0000", "toy-r0001"]
+    assert (inputs / "metric_definitions.toy-2.yaml").read_bytes() == source.read_bytes()
 
 
 def test_extract_goes_on_after_an_extraction_that_raises(tmp_path):
