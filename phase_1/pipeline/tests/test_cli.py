@@ -11,6 +11,7 @@ from zrt.data import RunFile
 from zrt.hosts import CommandResult, LocalHost
 
 from fakes import FakeHost
+from test_container import pilot
 
 CONFIG = """<?xml version="1.0" ?>
 <config>
@@ -358,3 +359,40 @@ def test_accept_platform_reaches_the_flow(tmp_path, monkeypatch, options, accept
     code = main(["--settings", str(settings), "experiment", str(EXAMPLES / "game" / "experiment.yaml"), "--host",
                  "game", *options])
     assert code == 0 and seen["accept_platform"] is accepted
+
+
+# -- extract --------------------------------------------------------------------------------------------
+
+def test_extract_computes_the_metrics_of_a_game_pilot_again(tmp_path, capsys):
+    experiment, settings = pilot(tmp_path), tmp_path / "cli_settings.yaml"
+    settings.write_text(f"local_cache_dir: {(tmp_path / 'cache').as_posix()}\n", encoding="utf-8")
+    common = ["--settings", str(settings)]
+    options = [str(experiment), "--host", "game"]
+    assert main(common + ["experiment", *options]) == 0
+    results = tmp_path / "cache" / "game" / "results" / "experiments" / "game-quick"
+    definitions = experiment.parent / "metric_definitions.yaml"
+    text = definitions.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    assert main(common + ["extract", *options]) == 1              # the version of the records
+    assert "already have the version 'game-1'" in capsys.readouterr().err
+
+    definitions.write_text(text.replace("version: game-1", "version: game-2").replace("800.0", "900.0"),
+                           encoding="utf-8")
+    assert main(common + ["extract", *options]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"experiment game-quick: 2 metric records of version game-2 written in {results / 'runs'}"]
+    new = yaml.safe_load((results / "runs" / "game-quick-r0001" / "metric_record.game-2.yaml").read_text("utf-8"))
+    assert new["definitions_version"] == "game-2" and new["values"]["net_spending"]["bound"] == 900.0
+    assert main(common + ["extract", *options]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"experiment game-quick: 0 metric records of version game-2 written in {results / 'runs'}",
+        "2 runs had one already"]
+
+    definitions.write_text(text.replace("version: game-1", "version: game-3").replace("[low]", "[nobody]"),
+                           encoding="utf-8")
+    assert main(common + ["extract", *options]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("experiment game-quick: 2 metric records of version game-3 written in ")
+    assert len(lines) == 2
+    assert lines[1].startswith("metric low_income_money_utility is missing in 2 records: ")

@@ -17,6 +17,10 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
                                  which evaluation on
     runs/<run_id>/run_record.yaml
     runs/<run_id>/metric_record.yaml
+    inputs/metric_definitions.<version>.yaml
+                                 the changed definitions of a call of `extract`, byte for byte
+    runs/<run_id>/metric_record.<version>.yaml
+                                 the metric record that `extract` computes with these definitions
 
 The raw outputs that the providers need are copied to `<local_cache_dir>/outputs/<experiment_id>/<run_id>/`,
 outside every git repository. Beside each copy, `<run_id>.source.yaml` names the job that produced it.
@@ -37,7 +41,7 @@ import yaml
 from pydantic import ValidationError
 
 from .builder import BuildError, RunBuilder, RunFolder
-from .data import (MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings,
+from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings,
                    Profile, RunFile, RunRecord, RunSettings, SearchResult, dump_yaml, from_yaml_text, load_yaml,
                    write_text_atomic, zone_problems)
 from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
@@ -86,6 +90,21 @@ class PendingBatch(Model):
     experiment: str
     done: bool = True
     runs: list[PendingRun] = []
+
+
+def _reasons(exc: ValidationError) -> str:
+    """What is wrong with a run file, in one line and without the web links of pydantic."""
+    return "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
+
+
+class Extraction(Model):
+    """What one call of `ExperimentFlow.extract` did with the completed runs of an experiment."""
+
+    version: str                                   # of the metric definitions, part of the records' file names
+    written: list[str] = []                        # the run ids whose record this call wrote
+    kept: list[str] = []                           # the run ids that had a record of this version
+    left_out: dict[str, str] = {}                  # run id: why it has no record
+    missing: dict[str, tuple[int, str]] = {}       # metric or money_flows: number of written records, first reason
 
 
 class PlatformUse(Model):
@@ -209,8 +228,9 @@ class ExperimentFlow:
     def _record_path(self, run_id: str) -> Path:
         return self._run_dir(run_id) / "run_record.yaml"
 
-    def _metric_path(self, run_id: str) -> Path:
-        return self._run_dir(run_id) / "metric_record.yaml"
+    def _metric_path(self, run_id: str, version: str | None = None) -> Path:
+        name = "metric_record.yaml" if version is None else f"metric_record.{version}.yaml"
+        return self._run_dir(run_id) / name
 
     @property
     def evaluations_path(self) -> Path:
@@ -242,6 +262,11 @@ class ExperimentFlow:
         exp = self.experiment.experiment_id
         return RunFolder(root=f"{root}/{exp}/{run_id}", experiment=exp, run_id=run_id)
 
+    def _run_index(self, run_id: str) -> int | None:
+        """The number of a run in its run id; None for the reference run and for any other name."""
+        found = re.fullmatch(rf"{re.escape(self.experiment.experiment_id)}-r(\d+)", run_id)
+        return int(found.group(1)) if found else None
+
     # -- state: checkpoint and resume --------------------------------------------------------------
 
     def _load_state(self) -> None:
@@ -262,14 +287,13 @@ class ExperimentFlow:
                 else:
                     self._pending = batch
                     log.info("a batch of %d runs was interrupted: it is finished first", len(batch.runs))
-        pattern = re.compile(rf"^{re.escape(self.experiment.experiment_id)}-r(\d+)$")
         names = [e.run_id for e in self.evaluations]
         if self._pending is not None:
             names += [r.run_id for r in self._pending.runs]
         runs = self.results_dir / "runs"
         if runs.is_dir():
             names += [p.name for p in runs.iterdir() if p.is_dir()]
-        indices = [int(m.group(1)) for n in names if (m := pattern.match(n))]
+        indices = [i for n in names if (i := self._run_index(n)) is not None]
         self._counter = max(indices) + 1 if indices else 0
 
     def _check_platform(self) -> None:
@@ -309,6 +333,10 @@ class ExperimentFlow:
                 "metric_definitions": folder / self.experiment.metric_definitions,
                 **({"zones": folder / zones.file} if zones is not None else {}), **self.extra_inputs}
 
+    def _input_copy(self, key: str) -> Path:
+        """The stored copy of the input file with the key `key`."""
+        return self.results_dir / "inputs" / (f"{key}.geojson" if key == "zones" else f"{key}.yaml")
+
     def _store_inputs(self) -> dict[str, str]:
         """Copy the input files, byte for byte, to `<results_dir>/inputs/`; return their paths relative to it.
 
@@ -318,8 +346,7 @@ class ExperimentFlow:
         if self._stored_inputs is not None:  # checked and copied at the first call only
             return self._stored_inputs
         sources = self._input_sources()
-        copies = {key: self.results_dir / "inputs" / (f"{key}.geojson" if key == "zones" else f"{key}.yaml")
-                  for key in sources}
+        copies = {key: self._input_copy(key) for key in sources}
         data = {key: path.read_bytes() for key, path in sources.items()}
         if not self.overwrite_inputs:
             for key, copy in copies.items():
@@ -468,8 +495,7 @@ class ExperimentFlow:
             try:
                 self.run_file_for(profile, i)
             except ValidationError as exc:
-                reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
-                problems.append(f"profile {i + 1} of the experiment file makes no valid run: {reasons}")
+                problems.append(f"profile {i + 1} of the experiment file makes no valid run: {_reasons(exc)}")
         return problems
 
     def check(self) -> None:
@@ -941,6 +967,132 @@ class ExperimentFlow:
         if self.report_builder is not None:
             self._report()
         return result
+
+    # -- metrics of finished runs ------------------------------------------------------------------
+
+    def extract(self) -> Extraction:
+        """Compute the metric records of the completed runs with the present metric definitions, from kept outputs.
+
+        The records get the version of the definitions in their names. No record is replaced and no job is submitted.
+        The lock of the results folder is held during the whole call.
+        """
+        if not self.evaluations_path.is_file():
+            raise ValueError(f"the experiment {self.experiment.experiment_id} has no evaluation in "
+                             f"{self.results_dir}: run it first with 'zrt experiment'")
+        self._lock()
+        try:
+            return self._extract()
+        finally:
+            self.lock_path.unlink(missing_ok=True)
+
+    def _extract(self) -> Extraction:
+        version = self._check_new_definitions()
+        evaluations = load_yaml(self.evaluations_path, EvaluationFile).evaluations
+        self._warn_unfinished(evaluations)
+        self._needed_outputs()     # loads every provider: a broken definition stops here, before anything is written
+        reference = self._stored_reference()
+        self._keep_definitions(version)
+        done = Extraction(version=version)
+        for evaluation in evaluations:
+            self._extract_run(evaluation, reference, done)
+        return done
+
+    def _definitions_copy(self, version: str) -> Path:
+        return self.results_dir / "inputs" / f"metric_definitions.{version}.yaml"
+
+    def _check_new_definitions(self) -> str:
+        """The version of the present metric definitions; ValueError when they cannot name new records.
+
+        Every other input file must be the one of the runs, byte for byte its stored copy.
+        """
+        sources = self._input_sources()
+        source = sources.pop("metric_definitions")
+        version = self.definitions.version
+        if not re.fullmatch(ID, version):
+            raise ValueError(f"the version '{version}' of {source.name} cannot be part of a file name: use letters, "
+                             f"digits, '_', '.' and '-', with a letter or a digit first")
+        for key, path in sources.items():
+            copy = self._input_copy(key)
+            if not copy.is_file():
+                raise ValueError(f"the input {path.name} has no stored copy {copy}: use the input files of the runs")
+            if copy.read_bytes() != path.read_bytes():
+                raise ValueError(f"the input {path.name} differs from its stored copy {copy}: restore the file; only "
+                                 f"the metric definitions may change")
+        advice = "give the changed definitions a new version"
+        original = load_yaml(self._input_copy("metric_definitions"), MetricDefinitions)
+        if original.version == version:
+            raise ValueError(f"the records of this experiment already have the version '{version}': {advice}")
+        copy = self._definitions_copy(version)
+        if copy.is_file() and copy.read_bytes() != source.read_bytes():
+            raise ValueError(f"other definitions of the version '{version}' are stored in {copy}: {advice}")
+        return version
+
+    def _keep_definitions(self, version: str) -> None:
+        copy = self._definitions_copy(version)
+        if not copy.is_file():
+            copy.write_bytes(self._input_sources()["metric_definitions"].read_bytes())
+
+    def _warn_unfinished(self, evaluations: list[Evaluation]) -> None:
+        """Warn of the runs of an unfinished batch: they have no evaluation yet, so they get no record."""
+        if not self.pending_path.is_file():
+            return
+        batch = load_yaml(self.pending_path, PendingBatch)
+        known = {e.run_id for e in evaluations}
+        left = [r.run_id for r in batch.runs if r.run_id not in known]
+        if not batch.done and left:
+            log.warning("a batch is not finished, its runs are left out: %s", ", ".join(left))
+
+    def _existing(self, outputs: RunOutputs) -> RunOutputs:
+        if not Path(outputs.root).is_dir():
+            raise FileNotFoundError(f"{outputs.root} does not exist")
+        return outputs
+
+    def _stored_reference(self) -> RunOutputs:
+        """The outputs of the completed reference run; ValueError when there are none. The run is never started."""
+        path = self._record_path(self.reference_id)
+        record = load_yaml(path, RunRecord) if path.is_file() else None
+        if record is None or record.status != "completed":
+            raise ValueError(f"the reference run {self.reference_id} has no completed record in {path.parent}: run "
+                             f"the experiment first with 'zrt experiment'")
+        try:
+            return self._existing(self._reference_outputs(self._folder(self.reference_id), record))
+        except FileNotFoundError as exc:
+            raise ValueError(f"the outputs of the reference run {self.reference_id} are gone ({exc}): restore them, "
+                             f"or run the experiment again with a new experiment id") from exc
+
+    def _extract_run(self, evaluation: Evaluation, reference: RunOutputs, done: Extraction) -> None:
+        """Write the new metric record of one evaluated run, if the run is completed and has none yet."""
+        run_id = evaluation.run_id
+        path = self._record_path(run_id)
+        if not path.is_file() or (record := load_yaml(path, RunRecord)).status != "completed":
+            return
+        target = self._metric_path(run_id, done.version)
+        if target.is_file():
+            done.kept.append(run_id)
+            return
+        try:
+            run = self.run_file_for(evaluation.profile, self._run_index(run_id))  # type: ignore[arg-type]
+        except ValidationError as exc:     # the rules of the knobs can change after the run
+            done.left_out[run_id] = f"its profile makes no valid run: {_reasons(exc)}"
+            return
+        try:
+            outputs = self._existing(self.outputs_for(self._folder(run_id), record))
+        except FileNotFoundError as exc:
+            done.left_out[run_id] = f"no outputs ({exc})"
+            return
+        except Exception as exc:
+            raise RuntimeError(f"the outputs of run {run_id} cannot be copied or read ({type(exc).__name__}: {exc}): "
+                               f"start the same command again") from exc
+        try:
+            metrics = self.extractor.extract(run, outputs, reference)
+        except Exception as exc:  # one bad run must not stop the others
+            done.left_out[run_id] = " ".join(f"{type(exc).__name__}: {exc}".split())
+            return
+        dump_yaml(metrics, target)
+        done.written.append(run_id)
+        for name, reasons in metrics.missing.items():
+            count, first = done.missing.get(name, (0, "; ".join(reasons)))
+            done.missing[name] = (count + 1, first)
 
     def _report(self) -> None:
         """Build the report, or leave it for later when other experiments of the report are not done."""

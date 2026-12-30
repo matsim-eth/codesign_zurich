@@ -162,7 +162,7 @@ Without them, they are skipped.
 ## 3. The commands
 
 Every command reads your personal settings. Give another file with `--settings FILE` before the command name.
-The option `--host` is `euler` (default) or `local` (`zrt experiment` also takes `game`, section 3.5). Write it after the command name. Add `-v` before the command
+The option `--host` is `euler` (default) or `local` (`zrt experiment` and `zrt extract` also take `game`, section 3.5). Write it after the command name. Add `-v` before the command
 name to see progress messages. A command that fails prints `error: ...` and exits with code 1.
 
 | Command | What it does | Example |
@@ -173,6 +173,7 @@ name to see progress messages. A command that fails prints `error: ...` and exit
 | `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
+| `zrt extract EXPERIMENT_FILE` | computes the metrics of the completed runs of an experiment again, with changed metric definitions (section 3.7) | `zrt extract examples/experiment.yaml` |
 | `zrt container build` | builds the container image on this computer (section 3.6); `--wheels FOLDER` takes the packages from a folder; `--sif FOLDER` also writes the image as one file for Euler | `zrt container build` |
 | `zrt container check` | repeats a small search in the container and compares it with the stored result; `--store` replaces the stored result | `zrt container check` |
 | `zrt report REPORT_FILE` | builds the report of experiments that are done; `--report-builder PACKAGE.MODULE:NAME` (needed); `--experiments-root FOLDER` (default: `<results_store_dir>/experiments`) | `zrt report report.yaml --report-builder my_report:MyReport` |
@@ -188,8 +189,8 @@ name to see progress messages. A command that fails prints `error: ...` and exit
   stops with a message. When you run the same experiment again with an input file that changed, it stops with
   the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
   evaluations already stored are kept, and they were computed with the old inputs. The reference run runs again
-  when its scenario or its settings changed (of the resources, only `cpus` counts). No command computes the metrics
-  of finished runs again with new definitions; `zrt.metrics.MetricExtractor` does it from Python. The inputs are
+  when its scenario or its settings changed (of the resources, only `cpus` counts). To compute the
+  metrics of finished runs again with new definitions, use `zrt extract` (section 3.7). The inputs are
   checked once, at the start of the command. With `--host game`, the game file `game.yaml` is an input too. When a
   search goes on after a stop, on another platform or with other versions, it also stops; `--accept-platform` lets it
   go on (section 3.2). `--container` runs the experiment in the container (section 3.6).
@@ -313,6 +314,8 @@ The results folder holds:
 | `search_result.yaml` | the result of a search |
 | `runs/<run id>/run_record.yaml` | the record of a run |
 | `runs/<run id>/metric_record.yaml` | the metrics of a completed run |
+| `inputs/metric_definitions.<version>.yaml` | the changed definitions of a call of `zrt extract` (section 3.7) |
+| `runs/<run id>/metric_record.<version>.yaml` | the metrics of a completed run with these definitions |
 
 The flow copies from Euler only the outputs that the providers need: the `needed_outputs` of every metric and
 money-flow provider. They go into `<local_cache_dir>/outputs/<experiment_id>/<run id>/`. The other kept outputs
@@ -586,6 +589,34 @@ For the file of Euler, give both options: `zrt container build --wheels <folder>
 
 **New versions of the packages.** The first lines of `container/lock.py` give the steps. New versions make a new image,
 and they can change the digits: `zrt container check --store` then replaces the stored result.
+
+### 3.7 Compute the metrics again
+
+After an experiment you may change a metric, for example its groups or its aggregator, or add one. `zrt extract` computes
+the metrics and the money flows of every completed run again, from the outputs that the runs kept. It submits no job.
+
+1. In the file of the metric definitions, make the change and give the key `version` a new value, for example `v2`.
+2. Place: the computer that has the results folder of the experiment, in `phase_1/pipeline`. Give the same file and the same
+   options `--host`, `--results-dir` and `--container` as for `zrt experiment`:
+
+   ```bash
+   zrt extract examples/experiment.yaml
+   ```
+
+   Check: it prints `experiment <id>: <N> metric records of version v2 written in <results folder>/runs`.
+
+- The new records are `runs/<run id>/metric_record.<version>.yaml`, beside `metric_record.yaml`. The definitions are kept
+  as `inputs/metric_definitions.<version>.yaml`. Nothing else changes: `evaluations.yaml` and `search_result.yaml` keep the
+  values that the search used.
+- The command replaces no record. When you correct the code of a provider, give the definitions a new version too.
+- Only the metric definitions may change. The command stops if another input file of the experiment differs from its copy
+  in `inputs/`, or if the experiment already used the version with other definitions.
+- After a stop, run the same command again: it keeps the records that it has written and computes the others.
+- The command prints one line for each run that it leaves out, for example a run without outputs, and for each missing
+  metric, with the reason. It then exits with code 1. A metric is missing, for example, if its provider needs a file that
+  the runs did not keep (`outputs_to_keep`).
+- A record with a missing metric stays as it is. When the missing file is there again, give the definitions a new version.
+- With `--host euler`, the command copies the files that the new providers need from Euler, as `zrt experiment` does.
 
 ## 4. Add your part without editing the core
 

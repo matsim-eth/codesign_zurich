@@ -67,7 +67,7 @@ def serve(process: subprocess.Popen, host: Host | None, start: dict) -> int:
 
 def run_in_container(args: argparse.Namespace, settings: PersonalSettings,
                      factory: Callable[..., Host], *, engine: Docker | Apptainer | None = None) -> int:
-    """Run `zrt experiment` in the container and return its exit code.
+    """Run `zrt experiment` or `zrt extract` in the container and return its exit code.
 
     `engine` runs the image; the default is the one of this computer.
     """

@@ -1728,3 +1728,247 @@ def test_an_experiment_without_zones_keeps_none(tmp_path):
     entry = yaml.safe_load(flow.entry_path.read_text(encoding="utf-8"))
     assert "zones" not in entry and "zones" not in entry["files"]
     assert not (flow.results_dir / "inputs" / "zones.geojson").exists()
+
+
+# -- extract: the metrics of finished runs again --------------------------------------------------------
+
+# the shares are compared with the reference run, so every value differs from the first records
+METRICS_V2 = {**METRICS, "version": "toy-2",
+              "metrics": [{**m, "comparison": "difference"} for m in METRICS["metrics"]]}
+
+
+class TripsProvider(ShareProvider):
+    needed_outputs = ["trips.csv"]                  # no run of the experiment kept this file
+
+
+def _two_profiles() -> dict:
+    return {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump(), profile(0.5, 0.1, 6.0, 7).model_dump()]}
+
+
+def _pilot(tmp_path: Path, *, fail: set[str] = frozenset()) -> tuple[FakeHost, list[str]]:
+    """A finished pilot of two profiles."""
+    host, submitted = make_host(tmp_path, fail)
+    make_flow(tmp_path, host, _two_profiles()).run()
+    submitted.clear()
+    return host, submitted
+
+
+def _extract(tmp_path: Path, host: FakeHost, *, metrics: dict = METRICS_V2, **kw):
+    return make_flow(tmp_path, host, _two_profiles(), metrics=metrics, **kw).extract()
+
+
+def _metric_record(tmp_path: Path, run_id: str, name: str = "metric_record.toy-2.yaml") -> MetricRecord:
+    return load_yaml(tmp_path / "results" / "runs" / run_id / name, MetricRecord)
+
+
+def test_extract_writes_new_records_beside_the_old_ones(tmp_path):
+    host, submitted = _pilot(tmp_path)
+    before = _files(tmp_path / "results")
+    done = _extract(tmp_path, host)
+    assert done.version == "toy-2" and done.written == ["toy-r0000", "toy-r0001"]
+    assert done.kept == [] and done.left_out == {} and done.missing == {}
+    after = _files(tmp_path / "results")
+    assert {name: after[name] for name in before} == before
+    assert sorted(set(after) - set(before)) == ["inputs/metric_definitions.toy-2.yaml",
+                                                "runs/toy-r0000/metric_record.toy-2.yaml",
+                                                "runs/toy-r0001/metric_record.toy-2.yaml"]
+    assert after["inputs/metric_definitions.toy-2.yaml"] == (tmp_path / "exp" / "metrics.yaml").read_bytes()
+    assert submitted == []
+    for run_id in ("toy-r0000", "toy-r0001"):
+        new, old = _metric_record(tmp_path, run_id), _metric_record(tmp_path, run_id, "metric_record.yaml")
+        assert new.definitions_version == "toy-2" and new.money_flows == old.money_flows
+        assert new.values["car_share"].value != old.values["car_share"].value
+
+
+@pytest.mark.parametrize("version, message", [
+    ("toy-1", "already have the version 'toy-1'"), ("toy 2", "cannot be part of a file name"),
+    ("a/b", "cannot be part of a file name"), ("toy-2\n", "cannot be part of a file name"),
+])
+def test_extract_refuses_a_version_that_cannot_name_new_records(tmp_path, version, message):
+    host, _ = _pilot(tmp_path)
+    before = _files(tmp_path / "results")
+    with pytest.raises(ValueError, match=message):
+        _extract(tmp_path, host, metrics={**METRICS_V2, "version": version})
+    assert _files(tmp_path / "results") == before
+
+
+def test_extract_refuses_other_definitions_of_a_version_it_has_used(tmp_path):
+    host, _ = _pilot(tmp_path)
+    _extract(tmp_path, host)
+    before = _files(tmp_path / "results")
+    with pytest.raises(ValueError, match="other definitions of the version 'toy-2'.*give the changed definitions"):
+        _extract(tmp_path, host, metrics={**METRICS, "version": "toy-2"})
+    assert _files(tmp_path / "results") == before
+
+
+@pytest.mark.parametrize("change, name", [
+    ({"experiment": {"purpose": "another"}}, "experiment.yaml"),
+    ({"domains": {**DOMAINS, "knobs": DOMAINS["knobs"][:3] + [{**DOMAINS["knobs"][3], "upper": 20}]}},
+     "domains.yaml"),
+])
+def test_extract_refuses_a_changed_input(tmp_path, change, name):
+    host, _ = _pilot(tmp_path)
+    before = _files(tmp_path / "results")
+    flow = make_flow(tmp_path, host, {**_two_profiles(), **change.get("experiment", {})}, metrics=METRICS_V2,
+                     domains=change.get("domains", DOMAINS))
+    with pytest.raises(ValueError, match=f"{name} differs from its stored copy"):
+        flow.extract()
+    assert _files(tmp_path / "results") == before
+
+
+def test_extract_needs_evaluations(tmp_path):
+    host, _ = make_host(tmp_path)
+    with pytest.raises(ValueError, match="experiment toy has no evaluation in .*run it first with 'zrt experiment'"):
+        _extract(tmp_path, host)
+    assert not (tmp_path / "results").exists()
+
+
+def test_a_second_extract_keeps_the_records(tmp_path):
+    host, submitted = _pilot(tmp_path)
+    _extract(tmp_path, host)
+    before = _files(tmp_path / "results")
+    done = _extract(tmp_path, host)
+    assert done.written == [] and done.kept == ["toy-r0000", "toy-r0001"] and done.left_out == {}
+    assert _files(tmp_path / "results") == before and submitted == []
+
+
+def test_an_extract_that_stopped_is_finished_by_the_next_call(tmp_path):
+    host, _ = _pilot(tmp_path)
+    flow = make_flow(tmp_path, host, _two_profiles(), metrics=METRICS_V2)
+    real = flow.extractor.extract
+
+    def stop_at_the_second(run, outputs, reference):
+        if run.run_id == "toy-r0001":
+            raise KeyboardInterrupt
+        return real(run, outputs, reference)
+
+    flow.extractor.extract = stop_at_the_second
+    with pytest.raises(KeyboardInterrupt):
+        flow.extract()
+    assert not flow.lock_path.exists()
+    done = _extract(tmp_path, host)
+    assert done.kept == ["toy-r0000"] and done.written == ["toy-r0001"]
+
+
+def test_extract_goes_on_after_an_extraction_that_raises(tmp_path):
+    host, _ = _pilot(tmp_path)
+    flow = make_flow(tmp_path, host, _two_profiles(), metrics=METRICS_V2)
+    real = flow.extractor.extract
+
+    def break_the_first(run, outputs, reference):
+        if run.run_id == "toy-r0000":
+            raise KeyError("car")
+        return real(run, outputs, reference)
+
+    flow.extractor.extract = break_the_first
+    done = flow.extract()
+    assert done.left_out == {"toy-r0000": "KeyError: 'car'"} and done.written == ["toy-r0001"]
+
+
+def test_extract_leaves_out_a_run_whose_profile_is_no_longer_valid(tmp_path):
+    host, _ = _pilot(tmp_path)
+    path = tmp_path / "results" / "evaluations.yaml"
+    stored = load_yaml(path, EvaluationFile)
+    stored.evaluations[0].profile.municipality.knobs["service_area"] = []     # with a fleet of 5
+    dump_yaml(stored, path)
+    done = _extract(tmp_path, host)
+    assert done.written == ["toy-r0001"] and list(done.left_out) == ["toy-r0000"]
+    reason = done.left_out["toy-r0000"]
+    assert reason.startswith("its profile makes no valid run: the service area is empty")
+    assert "pydantic" not in reason and "\n" not in reason
+
+
+def test_extract_leaves_out_a_run_without_outputs(tmp_path):
+    host, _ = _pilot(tmp_path)
+    (tmp_path / "outputs" / "toy-r0000").rename(tmp_path / "moved")
+    done = _extract(tmp_path, host)
+    assert list(done.left_out) == ["toy-r0000"] and done.left_out["toy-r0000"].startswith("no outputs")
+    assert done.written == ["toy-r0001"]
+    assert not (tmp_path / "results" / "runs" / "toy-r0000" / "metric_record.toy-2.yaml").exists()
+
+
+def test_extract_says_nothing_of_a_failed_run(tmp_path):
+    host, _ = _pilot(tmp_path, fail={"toy-r0000"})
+    done = _extract(tmp_path, host)
+    assert done.written == ["toy-r0001"] and done.kept == [] and done.left_out == {}
+
+
+def test_extract_counts_a_metric_whose_output_was_not_kept(tmp_path, monkeypatch):
+    host, _ = _pilot(tmp_path)
+    monkeypatch.setitem(PROVIDERS, "toy:trips", TripsProvider())
+    trips = {**METRICS["metrics"][0], "name": "trips", "provider": "toy:trips", "role": "diagnostic"}
+    done = _extract(tmp_path, host, metrics={**METRICS_V2, "metrics": [*METRICS_V2["metrics"], trips]})
+    assert done.written == ["toy-r0000", "toy-r0001"]
+    assert done.missing == {"trips": (2, "trips.csv")}
+    assert _metric_record(tmp_path, "toy-r0001").missing == {"trips": ["trips.csv"]}
+
+
+def test_extract_stops_at_a_provider_that_cannot_be_loaded(tmp_path):
+    host, _ = _pilot(tmp_path)
+    before = _files(tmp_path / "results")
+    bad = {**METRICS_V2, "metrics": [{**METRICS_V2["metrics"][0], "provider": "toy:absent"}]}
+    with pytest.raises(KeyError, match="toy:absent"):
+        _extract(tmp_path, host, metrics=bad)
+    assert _files(tmp_path / "results") == before
+
+
+@pytest.mark.parametrize("damage, message", [
+    ("outputs", "outputs of the reference run toy-ref are gone"),
+    ("record", "reference run toy-ref has no completed record"),
+])
+def test_extract_needs_the_reference_run(tmp_path, damage, message):
+    host, submitted = _pilot(tmp_path)
+    if damage == "outputs":
+        (tmp_path / "outputs" / "toy-ref").rename(tmp_path / "moved")
+    else:
+        (tmp_path / "results" / "runs" / "toy-ref" / "run_record.yaml").rename(tmp_path / "moved.yaml")
+    before = _files(tmp_path / "results")
+    with pytest.raises(ValueError, match=message):
+        _extract(tmp_path, host)
+    assert _files(tmp_path / "results") == before and submitted == []
+
+
+def test_extract_warns_of_an_unfinished_batch(tmp_path, caplog):
+    host, _ = _pilot(tmp_path)
+    batch = PendingBatch(experiment="toy", done=False,
+                         runs=[{"run_id": "toy-r0002", "index": 2, "profile": profile(0.1, 0.1, 1.0, 1)}])
+    dump_yaml(batch, tmp_path / "results" / "pending.yaml")
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        done = _extract(tmp_path, host)
+    assert done.written == ["toy-r0000", "toy-r0001"]
+    assert any("toy-r0002" in r.getMessage() for r in caplog.records)
+
+
+def test_extract_holds_the_lock(tmp_path):
+    host, _ = _pilot(tmp_path)
+    flow = make_flow(tmp_path, host, _two_profiles(), metrics=METRICS_V2)
+    real = flow.extractor.extract
+    seen = []
+
+    def extract(run, outputs, reference):
+        with pytest.raises(ValueError, match=r"flow\.lock"):
+            _extract(tmp_path, host)
+        seen.append(flow.lock_path.is_file())
+        return real(run, outputs, reference)
+
+    flow.extractor.extract = extract
+    flow.extract()
+    assert seen == [True, True] and not flow.lock_path.exists()
+
+
+def test_extract_completes_the_cache_from_the_cluster(tmp_path, monkeypatch):
+    host, submitted = _remote_host(tmp_path)
+    make_flow(tmp_path, host, _two_profiles(), outputs_for=None).run()
+    for run_id in ("toy-ref", "toy-r0000", "toy-r0001"):     # a file of the runs that no provider read before
+        host.files[f"/home/u/zrt_runs/toy/{run_id}/outputs/trips.csv"] = "iteration;car;pt\n1;0.1;0.2\n"
+    monkeypatch.setitem(PROVIDERS, "toy:share", TripsProvider())
+    working = host.get
+    _break_get(host, "toy-r0000", 1)
+    with pytest.raises(RuntimeError, match="toy-r0000.*start the same command again"):
+        _extract(tmp_path, host, outputs_for=None)
+    host.get = working
+    done = _extract(tmp_path, host, outputs_for=None)
+    assert done.written == ["toy-r0000", "toy-r0001"] and done.missing == {}
+    assert len(submitted) == 3
+    for run_id in ("toy-ref", "toy-r0000", "toy-r0001"):
+        assert "trips.csv" in _cached(tmp_path / "cache" / "outputs" / "toy" / run_id)

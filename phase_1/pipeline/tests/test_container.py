@@ -492,3 +492,23 @@ def test_the_command_line(monkeypatch, tmp_path, capsys):
     assert seen == ["x.yaml", True, Path("w")]
     out = capsys.readouterr().out
     assert "built zrt:id" in out and "zrt-id.sif" in out
+
+
+def test_extract_in_the_second_process_gives_the_same_records(tmp_path, second_process, capsys):
+    experiment, settings = pilot(tmp_path), settings_file(tmp_path)
+    common = ["--settings", str(settings)]
+    assert main(common + ["experiment", str(experiment), "--host", "game"]) == 0
+    definitions = experiment.parent / "metric_definitions.yaml"
+    definitions.write_text(definitions.read_text(encoding="utf-8").replace("version: game-1", "version: game-2"),
+                           encoding="utf-8")
+    shutil.copytree(tmp_path / "cache", tmp_path / "kept")
+    args = common + ["extract", str(experiment), "--host", "game"]
+    assert main(args) == 0
+    (tmp_path / "cache").rename(tmp_path / "plain")
+    (tmp_path / "kept").rename(tmp_path / "cache")
+    capsys.readouterr()
+    assert main(args + ["--container"]) == 0
+    plain, inside = contents(tmp_path / "plain" / RESULTS), contents(tmp_path / "cache" / RESULTS)
+    assert "runs/game-quick-r0001/metric_record.game-2.yaml" in plain
+    assert inside == plain
+    assert tmp_path / "cache" in [m.source for m in second_process.mounts if m.writable]
