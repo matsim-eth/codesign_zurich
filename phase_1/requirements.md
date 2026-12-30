@@ -47,8 +47,7 @@ cd codesign_zurich
 mvn -pl switzerland -am test -Dtest=TestSwissDrtSetup -Dsurefire.failIfNoSpecifiedTests=false -Dmatsim.preferLocalDtds=true
 ```
 
-Check: Maven ends with `BUILD SUCCESS`, and `TestSwissDrtSetup` passes. Some upstream tests fail on their own
-(`CLAUDE.md`, *Build, test, run*); this test is not one of them.
+Check: Maven ends with `BUILD SUCCESS`, and `TestSwissDrtSetup` passes.
 
 The study's own code is the Python package `phase_1/pipeline`: the run builder, the run executor, the metric
 extraction and the search (with BoTorch). Its README gives the commands that set up its environment, and a check.

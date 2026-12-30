@@ -100,8 +100,7 @@ public class VDFEngine implements DepartureHandler, MobsimEngine {
 			traversal.arrivalTime = now + getTraversalTime(now, linkId, driverAgent);
 			traversal.modeIndex = modes.indexOf(legMode);
 			traversals.add(traversal);
-			Person person = this.scenario.getPopulation().getPersons().get(agent.getId());
-			Id<Vehicle> idVehicle = ((PersonVehicles)person.getAttributes().getAttribute("vehicles")).getVehicle(legMode);
+			Id<Vehicle> idVehicle = getVehicleId(driverAgent, legMode);
 			eventsManager.processEvent(new VehicleEntersTrafficEvent(now, traversal.agent.getId(), traversal.linkId,
 					idVehicle, modes.get(traversal.modeIndex), 1.0));
 		} else { // We have a handler and register traversals directly
@@ -145,20 +144,17 @@ public class VDFEngine implements DepartureHandler, MobsimEngine {
 
 			if (generateNetworkEvents) {
 				if (traversal.agent.isWantingToArriveOnCurrentLink()) {
-					Person person = this.scenario.getPopulation().getPersons().get(traversal.agent.getId());
-					Id<Vehicle> idVehicle = ((PersonVehicles)person.getAttributes().getAttribute("vehicles")).getVehicle(modes.get(traversal.modeIndex));
+					Id<Vehicle> idVehicle = getVehicleId(traversal.agent, modes.get(traversal.modeIndex));
 					eventsManager
 							.processEvent(new VehicleLeavesTrafficEvent(now, traversal.agent.getId(), traversal.linkId,
 									idVehicle, modes.get(traversal.modeIndex), 1.0));
 
-					eventsManager.processEvent(new PersonLeavesVehicleEvent(now, traversal.agent.getId(),
-							Id.createVehicleId(traversal.agent.getId().toString() + ":" + traversal.agent.getMode())));
+					eventsManager.processEvent(new PersonLeavesVehicleEvent(now, traversal.agent.getId(), idVehicle));
 
 					traversal.agent.endLegAndComputeNextState(now);
 					internalInterface.arrangeNextAgentState(traversal.agent);
 				} else {
-					Person person = this.scenario.getPopulation().getPersons().get(traversal.agent.getId());
-					Id<Vehicle> idVehicle = ((PersonVehicles)person.getAttributes().getAttribute("vehicles")).getVehicle(modes.get(traversal.modeIndex));
+					Id<Vehicle> idVehicle = getVehicleId(traversal.agent, modes.get(traversal.modeIndex));
 
 					eventsManager.processEvent(
 							new LinkLeaveEvent(now, idVehicle, traversal.linkId));
@@ -204,12 +200,19 @@ public class VDFEngine implements DepartureHandler, MobsimEngine {
 		if(agent instanceof HasPerson hasPerson) {
 			person = hasPerson.getPerson();
 		}
-		Id<Vehicle> idVehicle = ((PersonVehicles)person.getAttributes().getAttribute("vehicles")).getVehicle(agent.getMode());
-
-		Vehicle vehicle = this.scenario.getVehicles().getVehicles().get(idVehicle);
+		Vehicle vehicle = this.scenario.getVehicles().getVehicles().get(getVehicleId(agent, agent.getMode()));
 		Link link = network.getLinks().get(linkId);
 
 		return travelTime.getLinkTravelTime(link, now, person, vehicle);
+	}
+
+	private Id<Vehicle> getVehicleId(MobsimDriverAgent agent, String mode) {
+		Person person = this.scenario.getPopulation().getPersons().get(agent.getId());
+		if (person == null) {
+			// A driver who is not in the population, such as a DRT driver, has no vehicles of its own
+			return agent.getPlannedVehicleId();
+		}
+		return ((PersonVehicles)person.getAttributes().getAttribute("vehicles")).getVehicle(mode);
 	}
 
 	@Override

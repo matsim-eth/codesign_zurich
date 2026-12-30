@@ -82,8 +82,8 @@ merged.
   `cmdp_codesign` instead.
 - Run the tests on your machine before asking for a review: GitHub runs the Java tests only on `develop`.
   The command below runs the tests of `core` and `switzerland`, and does not stop at a failed test. Maven lists the
-  failed tests at the end, under *Results*. Compare them with the known failures in upstream code (Jira task
-  *Upstream test failures at 6e20d2348*).
+  failed tests at the end, under *Results*. On `cmdp_codesign`, every test passes or is skipped (30 Dec 2026), so a
+  failing test points to your change.
 
   ```text
   mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true

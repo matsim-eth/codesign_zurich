@@ -40,6 +40,8 @@ import org.eqasim.core.scenario.validation.VehiclesValidator;
 import org.eqasim.core.simulation.EqasimConfigurator;
 import org.eqasim.core.simulation.vdf.VDFConfigGroup;
 import org.eqasim.core.simulation.vdf.VDFUpdateListener;
+import org.matsim.analysis.ScoreStatsControlerListener;
+import org.matsim.analysis.TravelDistanceStats;
 import org.matsim.api.core.v01.Scenario;
 import org.matsim.api.core.v01.network.Link;
 import org.matsim.api.core.v01.population.Person;
@@ -49,6 +51,8 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
+import org.matsim.core.controler.OutputDirectoryLogging;
+import org.matsim.core.controler.events.ShutdownEvent;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.scenario.ScenarioUtils;
 import org.matsim.core.trafficmonitoring.FreeSpeedTravelTime;
@@ -261,6 +265,11 @@ public class RunStandaloneModeChoice {
 
         modeChoicePerformer.run();
 
+        // MATSim opens these two files with the injector, and no controller runs here that would close them. Windows
+        // does not delete the output directory while they are open
+        injector.getInstance(TravelDistanceStats.class).close();
+        injector.getInstance(ScoreStatsControlerListener.class).notifyShutdown(new ShutdownEvent(null, false, 0, null));
+
         cmd.getOption(CMD_WRITE_OUTPUT_CSV).ifPresent(s -> {
             if(Boolean.parseBoolean(s)) {
                 writeTripsCsv(population, outputDirectoryHierarchy.getOutputFilename("output_trips.csv"), tripReader);
@@ -268,6 +277,11 @@ public class RunStandaloneModeChoice {
                 writeLegsCsv(population, outputDirectoryHierarchy.getOutputFilename("output_legs.csv"), legReader);
             }
         });
+
+        // The log files of the mode choice end here. A simulation that runs next opens its own log files under the same
+        // two names, and log4j uses them only if no log file is registered under these names
+        OutputDirectoryLogging.closeOutputDirLogging();
+
         if(cmd.hasOption(CMD_SIMULATE_AFTER)) {
             try {
                 Class<?> runClass = Class.forName(cmd.getOptionStrict(CMD_SIMULATE_AFTER));

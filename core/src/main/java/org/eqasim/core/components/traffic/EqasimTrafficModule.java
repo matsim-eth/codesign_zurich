@@ -27,8 +27,10 @@ public class EqasimTrafficModule extends AbstractModule {
         bind(FastQSimPartitionCache.class).in(Singleton.class);
         // here we check whether the traffic light crossing penalty is based on delays or attributes, and bind the appropriate implementation accordingly
         Config config = getConfig();
-        DelaysConfigGroup tlConfig = DelaysConfigGroup.getOrCreate(config);
-        if (tlConfig.isActivated()) {
+        // the group is read, not created: a created group stays in the config, and a second injector on the same
+        // scenario then installs the delays module, which needs the flow module
+        DelaysConfigGroup tlConfig = (DelaysConfigGroup) config.getModules().get(DelaysConfigGroup.GROUP_NAME);
+        if (tlConfig != null && tlConfig.isActivated()) {
             logger.info("Traffic light crossing penalty is enabled.");
             bind(CrossingPenalty.class).to(IntersectionDelay.class);
         } else {

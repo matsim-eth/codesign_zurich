@@ -1359,13 +1359,24 @@ jars match it (Lorenzo, 11 Dec 2026). Later upstream commits enter only in a tas
 baseline run.
 
 \begin{itemize}
-  \item \textbf{Content}: \texttt{core} is identical to \texttt{6e20d2348}. In \texttt{switzerland}, the branch
-  differs from it in five files:
+  \item \textbf{Content of \texttt{switzerland}}: the branch differs from \texttt{6e20d2348} in six files:
   \begin{itemize}
     \item \texttt{SwissDrtSetup}, the opt-in robotaxi setup, and its test \texttt{TestSwissDrtSetup}, from commit
     \texttt{3817caa85} (29 Nov 2026);
     \item \texttt{SwissDetailedModeAvailability} and \texttt{SimulationRunner}, which use the robotaxi setup;
-    \item \texttt{TestScenarioAttributeCleaner}, changed by two lines.
+    \item \texttt{TestScenarioAttributeCleaner}, changed by two lines;
+    \item \texttt{TestMobisWalkTravelTime}, changed by one line.
+  \end{itemize}
+  \item \textbf{Content of \texttt{core}}: the branch differs from \texttt{6e20d2348} in three classes, five tests and
+  the page \path{docs/vdf.md} (30 Dec 2026, Jira task \emph{Upstream test failures at 6e20d2348}). The supplied jars do
+  not have these changes:
+  \begin{itemize}
+    \item \texttt{VDFEngine}: this engine also moves drivers who are not in the population, such as the drivers of
+    robotaxis. The runs of the study do not use it;
+    \item \texttt{EqasimTrafficModule}: a config without the group \path{eqasim:intersectionDelays} stays without it.
+    The runs of the study have the group, so nothing changes for them;
+    \item \texttt{RunStandaloneModeChoice}: the tool closes its two statistics files and its two log files when the mode
+    choice ends. A simulation that it starts next writes its own log files.
   \end{itemize}
   \item \textbf{The runner}: \path{ch_cmdp/RunSimulation} only calls \path{ch_cmdp/runtime/SimulationRunner}, which
   holds the setup of a run: the command line, the config with the robotaxi option, the scenario and its
@@ -1377,8 +1388,10 @@ baseline run.
   (checked 12 Dec 2026). Every class of eqasim (the MATSim framework of the Swiss model) in the supplied jars has its source in the branch.
   \item \textbf{Build and tests} (12 Dec 2026, with JDK 25 and Maven): the runnable
   jar builds (profile \texttt{standalone}, without the native Rust router), and \texttt{TestSwissDrtSetup}
-  passes. In \texttt{core}, 9 of 301 tests fail; in \texttt{switzerland}, 1 of 235. All ten check upstream code
-  that the merge does not change (Jira task \emph{Upstream test failures at 6e20d2348}).
+  passes. In \texttt{core}, 9 of 301 tests failed; in \texttt{switzerland}, 1 of 235. All ten check upstream code
+  that the merge does not change. They are repaired since 30 Dec 2026: on Windows and on Linux, 1 test of \texttt{core}
+  and 7 of \texttt{switzerland} are skipped, and all others pass (Jira task \emph{Upstream test failures at
+  6e20d2348}).
   \item \textbf{The jars match \texttt{6e20d2348}} (28 Nov 2026, 14:51). The eqasim classes of
   \texttt{switzerland\_run.jar} carry the time 28 Nov 2026, 20:46. They are the classes of the sources at
   \texttt{6e20d2348}. The class \texttt{RegionTable}, which the next commit adds, is not in the jar. Nor is the
@@ -1532,8 +1545,8 @@ implementation.
 \tabstart{L{3.3cm}L{4.5cm}L{6.9cm}}{Data & File or component & Content}
 \typerow{Link volumes and travel times per hour}{MATSim link statistics (\texttt{linkstats})}{fields \texttt{LINK}, \texttt{ORIG\_ID}, \texttt{FROM}, \texttt{TO}, \texttt{LENGTH}, \texttt{FREESPEED}, \texttt{CAPACITY}, volumes \texttt{HRS} and travel times \texttt{TRAVELTIME} per hour (strings of \texttt{CalcLinkStats} in the supplied jar); written every \path{linkStats.writeLinkStatsInterval} iterations (100 in the config), averaged over \path{linkStats.averageLinkStatsOverIterations} (8); the baseline, 40 iterations, wrote none}
 \typerow{Link passages per hour}{\path{output_detailed_link_statistics.csv.gz}}{\texttt{link\_id}, \texttt{hour}, \texttt{start\_time\_s}, \texttt{end\_time\_s}, \texttt{cars}, \texttt{trucks}, \texttt{bikes}, \texttt{buses}, \texttt{cars\_french}, \texttt{cars\_crossborder}, \texttt{cars\_swiss}, \texttt{cars\_unknown}; final iteration; no travel times (\path{docs/detailed_link_statistics.md})}
-\typerow{Link flows per hour}{\path{output_traffic_flow.csv}, \path{output_traffic_flow_daily_counts.csv}}{\texttt{linkId} with \texttt{bin0} to \texttt{bin23}; \texttt{linkId} with \texttt{dailyCount}}
-\typerow{Intersection delays per link and hour}{\path{ITERS/it.N/N.traffic_light_delay.csv}, \path{N.traffic_light_unsignalizedIntersection.csv}}{\texttt{linkId} with hourly bins (5--23 h for signals, 0--24 h for unsignalised intersections); unit not stated in the files}
+\typerow{Link flows per hour}{\path{output_traffic_flow.csv}, \path{output_traffic_flow_daily_counts.csv}}{\texttt{linkId} with \texttt{bin0} to \texttt{bin23}; \texttt{linkId} with \texttt{dailyCount}. The files do not count robotaxis: a vehicle that is not among the vehicles of the scenario has the weight 0 (class \texttt{VehiclePcuLookup}), and the robotaxis are only in the fleet file (checked on 30 Dec 2026 in the outputs of the test scenario of \texttt{core})}
+\typerow{Intersection delays per link and hour}{\path{ITERS/it.N/N.traffic_light_delay.csv}, \path{N.traffic_light_unsignalizedIntersection.csv}}{\texttt{linkId} with hourly bins (5--23 h for signals, 0--24 h for unsignalised intersections); unit not stated in the files. The model computes these delays from the link flows per hour, so they do not react to robotaxis}
 \typerow{Vehicle movements with times}{events: \path{output_events.xml.zst}, \path{ITERS/it.N/N.events.xml.zst}}{any time bin; 0.69 GB in the baseline output}
 \typerow{Utility of each person's selected plan}{\path{dmc_utilities.csv}}{\texttt{person\_id;utility}: the utility of the person's last mode choice, with the travel times known at that choice. A person who has not chosen in the run keeps the value of the input population. Written at shutdown (\texttt{UtilitiesWriterHandler})}
 \typerow{Utilities of all alternatives}{\path{ITERS/it.N/N.detailed_utilities.csv}}{written when the logit selector's \texttt{writeDetailedUtilities} is true (\texttt{UtilityWriter}); false in the supplied config; the file holds only the tours chosen again in that iteration}
@@ -1855,6 +1868,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The service type and the rebalancing (Jira task \emph{Service type and rebalancing as run settings}; sections \emph{Run builder}, \emph{Run file}, \emph{Service type} and \emph{Rebalancing}): two run settings, \texttt{service\_type} and \texttt{rebalancing}, each applied by the applier of its owner; the pre-flight check and the builder read the robotaxi settings in one place, so the check also finds a missing applier when the limit on the predicted wait is 0 s; 875 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{c20eaae9a}}
 \quadrow{30 Dec 2026}{Tables of the parts (Jira task \emph{Tables per part in the metric record}; sections \emph{Metric extraction}, \emph{Metric definitions}, \emph{Metric record}, \emph{Results folder} and \emph{Experiment flow}): a diagnostic with the key \texttt{keep\_parts} writes a table with one value per part, and the metric record names the table; 918 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}, \path{phase_1/classes_search_metrics.puml}}{\texttt{49c38b91c}}
 \quadrow{30 Dec 2026}{The smaller points of the review of the package (Jira task \emph{Smaller points of Ilia's review of pull request \#1}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Knob domains} and \emph{Search result}): the run file names every fixed knob of the domains; the calls to Slurm have time-outs, and a run is not submitted again after one; a variable that is not set stops the program with its name; an element difference without a common element is missing, not 0; sum, max and min take no weights; the power mean and the Kolm--Pollak index keep their digits near 0; the domains respect the signs of the knobs; the search result names more settings; 988 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{02ce20b66}, \texttt{012abc05c}, \texttt{bebbeb988}}
+\quadrow{30 Dec 2026}{The failing tests of the original code (Jira task \emph{Upstream test failures at 6e20d2348}; sections \emph{Code base} and \emph{Data available for the metrics}): ten tests repaired, and three small repairs in \texttt{core}: the VDF engine moves drivers who are not in the population; the traffic module does not add the group of the intersection delays to a config; the standalone mode choice closes its statistics files and its log files, and a simulation that it starts next writes its own log. The table of the available data says that the link flows and the delays at intersections leave out the robotaxis. No test fails: 301 in \texttt{core} and 235 in \texttt{switzerland}, of which 8 are skipped}{\path{core/}, \path{switzerland/}, \path{docs/vdf.md}}{\texttt{b5e255e09}, \texttt{8c3227740}, \texttt{760d5f5da}, \texttt{cf03dd599}, \texttt{79fcb2754}, \texttt{79904317d}}
 \tabend
 
 \needspace{0.4\textheight}

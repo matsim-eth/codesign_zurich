@@ -159,11 +159,13 @@ public class TestEmissions {
 
 	private void runMelunEmissions() throws CommandLine.ConfigurationException, IOException {
 		Map<String, Long> counts = countLegs("melun_test/output/output_events.xml.gz");
-		Assert.assertEquals(3297, (long) counts.get("car"));
+		// Values of 30 Dec 2026. Three commits changed the simulation: dfd4c13cd (no travel disutility of eqasim for the
+		// car routes), 418cfce74 (MATSim 2026.0) and a6c4fb6b2 (a failed PT search tries again with wider stop radii).
+		Assert.assertEquals(3293, (long) counts.get("car"));
 		Assert.assertEquals(1560, (long) counts.get("car_passenger"));
-		Assert.assertEquals(9348, (long) counts.get("walk"));
-		Assert.assertEquals(3412, (long) counts.getOrDefault("bike", 0L));
-		Assert.assertEquals(2108, (long) counts.get("pt"));
+		Assert.assertEquals(9421, (long) counts.get("walk"));
+		Assert.assertEquals(3402, (long) counts.getOrDefault("bike", 0L));
+		Assert.assertEquals(2132, (long) counts.get("pt"));
 
 		SafeOsmHbefaMapping.defaultType = "URB/Loca/50";
 
@@ -174,7 +176,7 @@ public class TestEmissions {
 				"sample_41_EFA_HOT_SubSegm_2020detailed.csv",
 				"--eqasim-configurator", TestConfigurator.class.getName() });
 
-		assertEquals(353707, countLines(new File("melun_test/output/output_emissions_events.xml.gz")));
+		assertEquals(352634, countLines(new File("melun_test/output/output_emissions_events.xml.gz")));
 
 		RunExportEmissionsNetwork.main(new String[] { "--config-path", "melun_test/input/config.xml",
 				"--pollutants", "PM,CO,NOx,Unknown", "--time-bin-size", "3600",

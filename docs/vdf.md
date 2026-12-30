@@ -34,6 +34,8 @@ There are two options to work with the generated flows:
 
 By default, the `VDFEngineConfigGroup` is configured to generate events and replace the `car` mode.
 
+**On-demand vehicles (DRT)**: their drivers are not persons of the population. The engine moves these vehicles only when it generates the events (`generateNetworkEvents = true`). Otherwise, it stops with an error at the first departure of such a vehicle. In the flows, a vehicle counts with the passenger car equivalents (PCU) of its type in the vehicles of the scenario. A vehicle that is not among them, such as one that comes only from a separate fleet file, counts zero: it does not add to the congestion.
+
 ## Example
 
 An example for the configuration of both cases can be found in the `examples` package for `corsica_vdf`.
