@@ -85,8 +85,11 @@ exchange, so that collaborators can build different components at the same time.
   \item \textbf{Metrics after the run.} The metrics are computed from the stored outputs of a run and from the
   file of metric definitions (\texttt{scoping.tex}, \emph{Metrics}). A new definition needs no new run when
   the outputs it needs were kept.
-  \item \textbf{Reproducible runs.} The run file, the code version and the model version determine a run. The
-  run folder keeps the run file; the run record keeps the two versions.
+  \item \textbf{Reproducible studies} (Lorenzo, 29 Dec 2026). A study is fully reproducible: the same inputs give
+  the same result to the last digit. The run file, the code version and the model version determine a run; the run
+  folder keeps the run file, and the run record keeps the two versions. The experiment file, the versions of the
+  code and of its libraries, and the platform determine a search; the results folder keeps them (section
+  \emph{Search driver}, \emph{Same arithmetic}).
   \item \textbf{Interfaces only.} The components exchange only the data objects of section \emph{Data
   objects}. Each component can be built and tested alone, on stored or mock data.
   \item \textbf{Black-box search.} The search driver sees a run as a black box. It gives the experiment flow a
@@ -440,9 +443,19 @@ test the interfaces only; how a component meets them is the choice of its owner.
     $O_\varepsilon(x_M)$, under the constraints $q_j(x_M) \le 0$, and the operator's responses with qLogNEI (the
     logarithm of the noisy expected improvement) on $\Pi$ at fixed $x_M$.
     \item A search resumes from the evaluations already recorded. Each step that draws random numbers (a fit of the
-    models, a round of proposals, the estimates of the search result) seeds them from the settings' seed, the
-    number of evaluations recorded and the step. A resumed search therefore makes the choices of an uninterrupted
-    one.
+    models, a round of proposals, the estimates of the search result) seeds the generators of PyTorch, numpy and
+    Python from the settings' seed, the number of evaluations recorded and the step. A resumed search therefore
+    makes the choices of an uninterrupted one.
+    \item \textbf{Same arithmetic} (Lorenzo, 29 Dec 2026; Jira task \emph{Search: the same result on every computer}):
+    seeds alone do not repeat a search. The number of threads and the instruction set of the processor change the
+    last digits of a computation, and the optimiser then chooses other runs. The package fixes both when it is
+    imported, before numpy, SciPy and PyTorch load, whatever the shell sets (\texttt{zrt.reproducibility}): one
+    thread and, on x86-64 processors, the oldest instruction set that PyTorch, oneMKL (the linear algebra of
+    PyTorch), OpenBLAS (the linear algebra of numpy and SciPy) and numpy support. A batch of the test game takes
+    about 16\,\% longer. The sources and the measurements are in
+    \path{phase_1/literature/read_G_reproducible_arithmetic.md}.
+    \item The same search on two computers also needs the same operating system and the same library versions. The
+    mathematical functions of an operating system, such as the exponential, have their own rounding.
     \item It assumes $X_O(x_M) = X_O$. This holds when the knob domains fix the start points by a placement rule
     relative to the service area, for example uniform in $Z$. A free knob of start points is not supported.
     \item Each free knob becomes coordinates of the unit cube: a real knob one per component, scaled to its bounds;
@@ -617,6 +630,12 @@ which fixes the budget (Lorenzo, 22 Dec 2026).
   run. Any other folder is moved aside and built again; its job, if it has one, is cancelled, and the run is
   submitted again. A run record counts only if it belongs to the job of the pending batch. With the game host, the
   game file is copied with the other inputs, and a change of it stops a resume.
+  \item \textbf{Platform of a search} (Lorenzo, 29 Dec 2026; Jira task \emph{Search: the same result on every
+  computer}): at its first start, a search writes \path{platforms.yaml} in the results folder, with the platform and
+  the versions of the section \emph{Search result}. On a resume, the flow compares them with the present ones. If
+  one that decides the arithmetic differs, the flow stops before it submits a run, and names the differences: the
+  later runs may differ from those of an uninterrupted search. With \texttt{-{}-accept-platform}, the search goes
+  on, and the file records from which evaluation on the new platform chose the runs.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -866,7 +885,8 @@ One per experiment.
 \typerow{feasible policies}{for each policy, the probability that every constraint holds at all its $\varepsilon$-best responses, and whether the policy counts as feasible (section \emph{Search driver}, \emph{Safety margin of the constraints}): the estimated set $Q_\varepsilon$}{---}
 \typerow{front}{the indices of the policies of the estimated front $P_{\varepsilon,\delta}$}{---}
 \typerow{method}{the search method and its settings}{chosen in the Jira epic \emph{Search method}}
-\typerow{versions}{the versions of Python, torch and BoTorch that made the result (Lorenzo, 29 Dec 2026)}{a seeded search repeats only with the same versions; \path{phase_1/pipeline/constraints.txt} lists the tested versions}
+\typerow{versions}{the versions that made the result (Lorenzo, 29 Dec 2026): Python; the package \texttt{zrt}, as a checksum of its source files; PyTorch, BoTorch, GPyTorch, linear\_operator, numpy, SciPy and pandas; the git commit, for information}{a seeded search repeats only with the same versions; \path{phase_1/pipeline/constraints.txt} lists the tested versions}
+\typerow{platform}{the operating system with its version, the processor type (such as x86-64), whether the numerical settings are fixed, and the model name of the processor, for information (Lorenzo, 29 Dec 2026)}{never the name of the computer}
 \tabend
 
 \subsection{Results folder}
@@ -874,7 +894,8 @@ One per experiment.
 One per experiment, in the results store (section \emph{Using Euler}, rule \emph{Results store}). Layout
 (Lorenzo, 21 Dec 2026): \path{experiment_entry.yaml}, \path{inputs/} (copies of the experiment file, the knob
 domains and the metric definitions), \path{evaluations.yaml}, \path{pending.yaml} (the batch being run, section
-\emph{Experiment register}), \path{search_result.yaml}, and
+\emph{Experiment register}), \path{platforms.yaml} (of a search: the platform and the versions that chose its runs,
+same section), \path{search_result.yaml}, and
 \path{runs/<run_id>/} with \path{run_record.yaml} and \path{metric_record.yaml}.
 
 \subsection{Experiment entry}
@@ -1543,6 +1564,7 @@ chooses the implementation and records it here.
 \quadrow{29 Dec 2026}{The outputs cache (Jira task \emph{Copy only the outputs that the metric providers need}; section \emph{Experiment register}, rule \emph{Results store}): a flow on a work computer copies only the outputs that the quantity and money-flow providers read, not the whole output folder of a run; a file needed later is added to the cache of the same job; 564 tests}{\path{phase_1/pipeline/}}{\texttt{abc4a1081}}
 \quadrow{29 Dec 2026}{The UML follows the code (Jira task \emph{Fixes from Ilia's review of pull request \#2}; sections \emph{Architecture} and \emph{Search driver}): the flow calls \texttt{Orchestrator.run\_all}; the calls of the search driver to the players; nine class views with every public class, function and method; the test \path{tests/test_uml.py} fails when a public name is in no view; ``uses'' arrows where a class only returns or reads another; 607 tests}{\path{phase_1/*.puml}, \path{phase_1/pipeline/tests/}}{\texttt{3945dd249}}
 \quadrow{29 Dec 2026}{The safety margin of the constraints (Jira task \emph{Search: a safety margin for the constraints}; sections \emph{Search driver}, \emph{Experiment file} and \emph{Search result}): a policy counts as feasible if each constraint holds at every $\varepsilon$-best response with a probability of at least \texttt{feasibility\_level}, from joint draws of the models of $\Pi$ and of the constraint; the search result gives the probability of each policy; 616 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_search_metrics.puml}}{\texttt{b1d7fba04}}
+\quadrow{30 Dec 2026}{The same result again (Jira task \emph{Search: the same result on every computer}; sections \emph{Vision and principles}, \emph{Search driver}, \emph{Experiment register}, \emph{Search result} and \emph{Results folder}): the package fixes the number of threads and the instruction set of the numerical libraries when it is imported; the search seeds the generator of Python too; the search result gives the platform and more versions; a search resumed on another platform or with other versions stops and names the changes; 632 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{f4737ae0a}}
 \tabend
 
 \section{Experiments}
@@ -1562,6 +1584,7 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 {\raggedright Test game: probabilities of the safety margin\par} & {\raggedright Check the probability that the search gives to a policy, against the truth\par} & {\raggedright All the policies that the ten searches of the row above judged\par} & {\raggedright No new run; 29 Dec 2026\par} & {\raggedright 142 of the 143 policies with a probability of at least 0.95 truly lie in $Q_\varepsilon$, 76 of the 77 with a probability from 0.8 to 0.95, and 2 of the 108 with a probability below 0.2. The exception of the first group is not in a front. It breaks the bound by 219 CHF: the model put the true best response 706 CHF below the best one, with a standard deviation of 256 CHF. A margin computed from the model cannot see such an error\par} & {\raggedright done\par} \\
 {\raggedright Test game: safety margin on earlier searches\par} & {\raggedright Check the safety margin on searches made without it, among them four on another platform\par} & {\raggedright The stored evaluations of eleven searches: the full searches at $s = 1$ and $s = 0.1$, the five seeds without the margin, and Ilia's four full searches at $s = 1$ on macOS (commits \texttt{f592b0d98} and \texttt{228202394}, two sets of library versions). The models are fitted again, and the policies judged again\par} & {\raggedright No new run; 29 Dec 2026\par} & {\raggedright Without the margin, 28 of the 160 accepted policies lie outside the true $Q_\varepsilon$, and 6 of the 11 fronts fail. With $p = 0.8$, 1 of 87 does, and with $p = 0.95$ none of 49; every front holds at both levels. The margin refuses the 8 policies of Ilia's four fronts: their probabilities are 0.22 to 0.73. Ilia's searches have our first design, with values equal within $5 \cdot 10^{-13}$; they leave ours at evaluation 40, the first batch that the optimiser chooses. So the rounding of a platform is enough to change a search\par} & {\raggedright done\par} \\
 {\raggedright Test game: a stop and a resume\par} & {\raggedright Check that a stopped and resumed search gives the result of one uninterrupted search (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$, under two identifiers: \path{examples/game/experiment_robust_whole.yaml}, without a stop, and \path{examples/game/experiment_robust_resume.yaml}, stopped by \texttt{-{}-stop-after 47} at the 48th job, inside the first batch after the first design, then resumed. Code \texttt{d87e2c1f6}, except its rule of the first design, which differs only when a run fails\par} & {\raggedright $2 \times 150$ game runs on the work computer, 22 Dec 2026, beside other work: 1~h~44~min without a stop; 6~min before the stop and 1~h~39~min after it\par} & {\raggedright Passes. The resumed search equals the uninterrupted one in every evaluation (profile, status, objectives, constraints, profit, run number), in the 44 policy estimates, the front and the method. Each used 151 jobs, the reference run and 150 runs: no run ran twice\par} & {\raggedright done\par} \\
+{\raggedright Test game: the same search under other settings\par} & {\raggedright Check that a search gives the same result to the last digit, whatever the settings of the shell (section \emph{Search driver}, \emph{Same arithmetic})\par} & {\raggedright The settings of the full search at $s = 1$, with a budget of 70 runs: 40 of the first design, two batches of 12 and a reserve of 6. Three searches: the shell of the first asks for four threads and for AVX2, the shell of the second for two threads and for SSE4.2; the third has a shell without such settings, stops by \texttt{-{}-stop-after 47} and resumes. Code \texttt{f4737ae0a}, except the wording of two messages\par} & {\raggedright $3 \times 70$ game runs on the work computer, 30 Dec 2026, three searches at once: 12~min\par} & {\raggedright Passes. The three searches are equal to the last digit in every evaluation, in the policy estimates, the front and the method. In a small search with the fixed settings switched off, two runs under different shells part at the first batch that the optimiser chooses\par} & {\raggedright done\par} \\
 {\raggedright Test game: runs that fail\par} & {\raggedright Check that the search completes when runs fail (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$: \path{examples/game/experiment_robust_fail10.yaml}, with \texttt{-{}-fail-fraction 0.1}; code \texttt{d87e2c1f6}\par} & {\raggedright 150 game runs on the work computer, 22 Dec 2026: 21 min. 8 runs failed, as the rule of the game host draws them: runs 3, 33, 41, 45, 67, 78, 91 and 101\par} & {\raggedright Passes: the search completes with 142 completed runs, 44 policies and a front of 2 policies. A first run, before the rule of the first design changed, found a defect: after the 2 failed runs of the first design, the search ran 40 space-filling runs as a second design. Commit \texttt{d87e2c1f6} fixes it: the first design runs once. On macOS, with torch 2.16.0 and BoTorch 0.19.0, the same eight runs fail and the front has 5 policies (Ilia, 29 Dec 2026)\par} & {\raggedright done\par} \\
 {\raggedright Pilot: reference run without the robotaxi\par} & {\raggedright Check that the mode shares become stable with network calibration off, close to the supplier's calibrated run (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, network calibration off, the supplied population ($s = 1$); 41 iterations (0 to 40), seed 1, 48 cores on the public share, wall-time limit 8~h; outputs kept: \path{modestats.csv}, \path{scorestats.csv}; jar at code \texttt{96250dfae}, package \texttt{zrt} at \texttt{efabdadb7}\par} & {\raggedright One run on the public share, 29 Dec 2026: 1~h~34~min on 48 cores, peak memory 28 GiB\par} & {\raggedright Passes. Over iterations 31 to 40, each mode share moves by at most 0.035 points (bike). At iteration 40, each mode share differs from the stored run by at most 0.151 points (car)\par} & {\raggedright done\par} \\
 \tabend

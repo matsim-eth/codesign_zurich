@@ -20,6 +20,7 @@ the folder `phase_1/pipeline` of the repository, unless the text says another pl
 | search | `zrt.search` | the nested Bayesian search with BoTorch | Search driver |
 | flow | `zrt.flow`, `zrt.report` | drives one experiment: checks, reference run, runs, metrics, search; calls the report builder | Experiment register, Report builder (the hook only) |
 | command line | `zrt.cli` | the command `zrt` | none (a tool of the pipeline) |
+| reproducibility | `zrt.reproducibility` | fixes the numerical settings of the libraries; records the platform and the versions | Search driver (*Same arithmetic*), Experiment register (*Platform of a search*) |
 
 ## 1. Set up
 
@@ -44,9 +45,15 @@ The search needs PyTorch and BoTorch (the extra `search`). Without them, everyth
 experiments need them.
 
 **Versions.** The file `constraints.txt` lists the versions of the main libraries that we test with. The option
-`-c constraints.txt` makes pip install these versions. `pyproject.toml` pins no version. A seeded search gives the
-same result only with the same versions. The search result records the versions of Python, torch and BoTorch in its
-field `versions`. Check: `python -m pip freeze` shows the versions of `constraints.txt` (torch may end in `+cpu`).
+`-c constraints.txt` makes pip install these versions. `pyproject.toml` pins no version. Check:
+`python -m pip freeze` shows the versions of `constraints.txt` (torch may end in `+cpu`).
+
+**The same result again.** A search gives the same result, to the last digit, with the same inputs, the same code, the
+same library versions and the same operating system. The number of threads and the instruction set of the processor
+also change the last digits. So `zrt` fixes them itself when it is imported: one thread and, on x86-64 processors, the
+oldest instruction set of the libraries. It overrides the settings of your shell. In your own script, import `zrt`
+before numpy, SciPy and PyTorch. The search result records everything that decides the arithmetic, in its fields
+`versions` and `platform`. Check: `platform` has `numerical_settings: one thread, baseline instruction set`.
 
 ### 1.2 Your personal settings
 
@@ -173,7 +180,9 @@ name to see progress messages. A command that fails prints `error: ...` and exit
   stops with a message. When you run the same experiment again with an input file that changed, it stops with
   the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
   evaluations already stored are kept, and they were computed with the old inputs. The inputs are checked once, at
-  the start of the command. With `--host game`, the game file `game.yaml` is an input too.
+  the start of the command. With `--host game`, the game file `game.yaml` is an input too. When a search goes on
+  after a stop, on another platform or with other versions, it also stops; `--accept-platform` lets it go on
+  (section 3.2).
 - `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
   build them without `--domains`.
 - Rules of the knob domains. A knob without `fixed_value` is free.
@@ -230,6 +239,7 @@ The results folder holds:
 | `inputs/game.yaml` | with `--host game` only: the copy of the game file |
 | `flow.lock` | exists only while the command runs: its process id and start time (UTC) |
 | `reference_job.yaml` | the last job submitted for the reference run, and whether its record is in the results folder |
+| `platforms.yaml` | of a search: the platform and the versions that chose its runs, and from which evaluation on |
 | `search_result.yaml` | the result of a search |
 | `runs/<run id>/run_record.yaml` | the record of a run |
 | `runs/<run id>/metric_record.yaml` | the metrics of a completed run |
@@ -259,6 +269,16 @@ rm <results folder>/flow.lock
 ```
 
 Then run the command again.
+
+**Another platform.** A search goes on only on the platform that started it: the same operating system, processor type,
+library versions and code of `zrt`. If one of them has changed, the command stops before it submits a run and names
+the changes, because the later runs may differ from those of an uninterrupted search. The results stay as they are.
+You have three ways to go on:
+
+- Go back to the platform and the versions of `platforms.yaml` (its `commit` names the code).
+- Start a new search: give the experiment file a new experiment id.
+- Accept the change: add `--accept-platform` to the command. `platforms.yaml` then records from which evaluation on the
+  new platform chose the runs.
 
 The flow writes `pending.yaml` before it runs a batch: the run identifiers and profiles of the batch, the job
 identifier of each run once it is submitted, and the evaluation of each run once it has ended. A run that ended

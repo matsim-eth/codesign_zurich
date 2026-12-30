@@ -72,6 +72,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   Totals and results computed from the model, such as counts of persons or gaps of mode shares from their
   targets, are not values of it (Lorenzo, 13 Dec 2026).
 - **Metric definitions are inputs** (Lorenzo, 10 Dec 2026): never hard-code a definition.
+- **Studies are fully reproducible** (Lorenzo, 29 Dec 2026): the same inputs give the same result to the last digit.
+  Seed every random choice. Fix what else decides the arithmetic (the number of threads, the instruction set of the
+  processor), and record what cannot be fixed (the library versions, the platform, the versions of the code and of
+  the model). Details: `phase_1/spec.tex`, *Search driver*, *Same arithmetic*.
 - **`phase_1/spec.tex` is updated while working** (Lorenzo, 10 Dec 2026): it records the changes and the experiments.
 - **LaTeX with its PDF** (Lorenzo, 10 Dec 2026). After editing `scoping.tex` or `spec.tex`, rebuild in
   `phase_1/` with `latexmk -pdf <name>.tex`. Accept the build only with zero errors, zero undefined

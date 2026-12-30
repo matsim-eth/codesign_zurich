@@ -76,9 +76,22 @@ package "zrt.data" as P_data {
     ScenarioRef
     Resources
     MetricValue
-    SearchResult, PolicyEstimate
+    PolicyEstimate
     Evaluation, Profile
     Experiment, SearchSettings
+  }
+  class SearchResult {
+    +experiment: str
+    +epsilon: float
+    +delta: list[float]
+    +objective_names: list[str]
+    +constraint_names: list[str]
+    +evaluations: list[Evaluation]
+    +policies: list[PolicyEstimate]
+    +front: list[int]
+    +method: dict[str, KnobValue]
+    +versions: dict[str, str]
+    +platform: dict[str, str]
   }
   class "data functions" as F_data << (M,#FFF3B0) >> {
     +load_yaml(path, cls) : Model
@@ -99,6 +112,7 @@ Strategy -[hidden]right- D_other
 MetricRecord -down-> MoneyFlows
 RunRecord -[hidden]right- MetricRecord
 MetricRecord -[hidden]right- F_data
+D_other -[hidden]down- SearchResult
 
 legend bottom left
 <back:#ADD1B2> C </back> a pydantic model (it extends Model)
@@ -403,7 +417,7 @@ endlegend
 @startuml classes_executor_flow
 !include uml_style.iuml
 top to bottom direction
-title Phase 1, level 2 (view 4 of 9): classes of zrt.executor, zrt.flow, zrt.report and zrt.cli
+title Phase 1, level 2 (view 4 of 9): classes of zrt.executor, zrt.flow, zrt.report, zrt.cli and zrt.reproducibility
 
 package "zrt.cli" as P_cli {
   class "cli functions" as F_cli << (M,#FFF3B0) >> {
@@ -436,6 +450,7 @@ package "zrt.flow" as P_flow {
     +results_dir: Path
     +cache_dir: Path
     +overwrite_inputs: bool
+    +accept_platform: bool
     +extra_inputs: dict[str, Path]
     +evaluations: list[Evaluation]
     +failed: list[str]
@@ -448,6 +463,7 @@ package "zrt.flow" as P_flow {
     +reference_job_path: Path
     +entry_path: Path
     +lock_path: Path
+    +platforms_path: Path
     +preflight() : list[str]
     +check() : None
     +reference_run_file() : RunFile
@@ -477,9 +493,27 @@ package "zrt.flow" as P_flow {
     +job_id: str
     +evaluation: Evaluation
   }
+  class PlatformFile {
+    +experiment: str
+    +platforms: list[PlatformUse]
+  }
+  class PlatformUse {
+    +from_evaluation: int
+    +versions: dict[str, str]
+    +platform: dict[str, str]
+  }
   class "flow functions" as F_flow << (M,#FFF3B0) >> {
     +inside_git_repository(path) : bool
     +glob_matches(path, pattern) : bool
+  }
+}
+
+package "zrt.reproducibility" as P_repro {
+  class "reproducibility functions" as F_repro << (M,#FFF3B0) >> {
+    +fix_settings() : None
+    +platform_record() : dict[str, str]
+    +library_versions() : dict[str, str]
+    +platform_changes(old, new) : list[str]
   }
 }
 
@@ -554,6 +588,9 @@ ExperimentFlow -down-> RunBuilder
 ExperimentFlow -down-> MetricExtractor
 ExperimentFlow .down.> SearchDriver
 ExperimentFlow .down.> F_flow
+ExperimentFlow .down.> PlatformFile
+PlatformFile -down-> PlatformUse
+ExperimentFlow .left.> F_repro
 ExperimentFlow -down-> Orchestrator
 Orchestrator -down-> RunExecutor
 RunExecutor -down-> Host

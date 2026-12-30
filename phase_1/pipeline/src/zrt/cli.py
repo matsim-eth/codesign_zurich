@@ -167,7 +167,8 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     flow = ExperimentFlow(experiment, path, settings, host, builder=builder, orchestrator=orchestrator,
                           report_builder=report, report_file=Path(args.report_file) if args.report_file else None,
                           results_dir=Path(args.results_dir) if args.results_dir else None,
-                          overwrite_inputs=args.overwrite, extra_inputs=extra_inputs)
+                          overwrite_inputs=args.overwrite, extra_inputs=extra_inputs,
+                          accept_platform=args.accept_platform)
     result = flow.run()
     _say(f"experiment {experiment.experiment_id} done; results in {flow.results_dir}")
     if result is not None:
@@ -240,6 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--results-dir", help="the results folder (default: <results_store_dir>/experiments/<id>)")
     sp.add_argument("--overwrite", action="store_true",
                     help="replace the stored copies of the input files when they differ from the current files")
+    sp.add_argument("--accept-platform", action="store_true",
+                    help="go on with a search that started on another platform or with other library versions; the "
+                         "later batches may differ from those of an uninterrupted search")
     sp.add_argument("--host", choices=["local", "euler", "game"], default="euler",
                     help="where the runs live; game plays the cluster for the test game (README, Test game)")
     sp.add_argument("--fail-fraction", type=float, metavar="F",

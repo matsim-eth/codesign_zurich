@@ -4,15 +4,14 @@ from __future__ import annotations
 import json
 import logging
 import math
-import platform
 import random
 from typing import Callable
 
-import botorch
 import numpy as np
 import torch
 
 from zrt.data import (Evaluation, KnobDomains, PolicyEstimate, Profile, SearchResult, SearchSettings, Strategy)
+from zrt.reproducibility import library_versions, platform_record
 
 from .players import Municipality, Operator
 from .setorder import front_indices, front_indices_delta
@@ -37,6 +36,10 @@ class SearchDriver:
                  objective_names: list[str], constraint_names: list[str], experiment: str, *,
                  num_restarts: int = 4, raw_samples: int = 128, n_candidates: int = 512,
                  n_draws: int = 256) -> None:
+        torch.set_num_threads(1)      # holds also when torch was loaded before zrt
+        if platform_record()["numerical_settings"].startswith("not fixed"):
+            log.warning("search: the numerical libraries were loaded before zrt, so their settings are not fixed: "
+                        "another computer or shell may give another search; import zrt first")
         self.domains, self.settings, self.simulator = domains, settings, simulator
         if settings.delta is not None and len(settings.delta) != len(objective_names):
             raise ValueError(f"delta has {len(settings.delta)} entries, there are {len(objective_names)} objectives")
@@ -82,7 +85,7 @@ class SearchDriver:
         return random.Random(f"zrt-search:{self.settings.seed}:{len(self.evaluations)}:{step}").getrandbits(31)
 
     def _reseed(self, step: int) -> int:
-        """Seed the global generators of torch and numpy for `step`; return the seed.
+        """Seed the global generators of torch, numpy and Python's own `random` for `step`; return the seed.
 
         Every random choice of a round is a function of the evaluations recorded so far, so that a search resumed
         from them draws what an uninterrupted search draws.
@@ -90,6 +93,7 @@ class SearchDriver:
         seed = self._round_seed(step)
         torch.manual_seed(seed)
         np.random.seed(seed)
+        random.seed(seed)      # BoTorch draws the choices of a categorical knob with it
         return seed
 
     def _begin_round(self) -> None:
@@ -318,6 +322,5 @@ class SearchDriver:
             experiment=self.experiment, epsilon=s.epsilon, delta=s.delta,
             objective_names=list(self.objective_names), constraint_names=list(self.constraint_names),
             evaluations=list(self.evaluations), policies=policies, front=front, method=method,
-            versions={"python": platform.python_version(), "torch": str(torch.__version__),
-                      "botorch": botorch.__version__},
+            versions=library_versions(), platform=platform_record(),
         )

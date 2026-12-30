@@ -1,6 +1,7 @@
 # The versions we test with; install with `pip install -c constraints.txt ...` (README, Set up).
 botorch==0.16.1
 gpytorch==1.15.2
+linear_operator==0.6.2
 numpy==2.2.6
 pandas==2.3.3
 pydantic==2.14.4

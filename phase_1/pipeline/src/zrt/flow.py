@@ -12,6 +12,8 @@ Layout of the results folder (default `<results_store_dir>/experiments/<experime
                                  that have ended; a resume finishes it first
     flow.lock                    exists while a flow runs on this folder: process id and start time (UTC)
     search_result.yaml          the result of a search
+    platforms.yaml               of a search: each platform and library versions on which it chose runs, and from
+                                 which evaluation on
     runs/<run_id>/run_record.yaml
     runs/<run_id>/metric_record.yaml
 
@@ -38,6 +40,7 @@ from .executor import JobHandle, Orchestrator, RunExecutor
 from .hosts import Host, LocalHost
 from .metrics import MetricExtractor, RunOutputs
 from .report import ReportBuilder, ReportNotReady, build_report, report_experiments
+from .reproducibility import library_versions, platform_changes, platform_record
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +84,21 @@ class PendingBatch(Model):
     runs: list[PendingRun] = []
 
 
+class PlatformUse(Model):
+    """One platform of a search: from which evaluation on it chose the runs, and what decides its arithmetic."""
+
+    from_evaluation: int                  # the search chose its runs on this platform from this evaluation on
+    versions: dict[str, str]
+    platform: dict[str, str]
+
+
+class PlatformFile(Model):
+    """The content of platforms.yaml."""
+
+    experiment: str
+    platforms: list[PlatformUse] = []
+
+
 def inside_git_repository(path: Path) -> bool:
     """Whether `path`, or a folder above it, holds a `.git` entry."""
     p = Path(path).expanduser().resolve()
@@ -107,10 +125,12 @@ class ExperimentFlow:
                  outputs_for: Callable[[RunFolder, RunRecord], RunOutputs] | None = None,
                  report_builder: ReportBuilder | None = None, report_file: Path | None = None,
                  results_dir: Path | None = None, cache_dir: Path | None = None,
-                 overwrite_inputs: bool = False, extra_inputs: dict[str, Path] | None = None) -> None:
+                 overwrite_inputs: bool = False, extra_inputs: dict[str, Path] | None = None,
+                 accept_platform: bool = False) -> None:
         self.experiment = experiment
         self.extra_inputs = dict(extra_inputs or {})    # further input files by key, kept like the three others
         self.overwrite_inputs = overwrite_inputs
+        self.accept_platform = accept_platform          # go on with a search that another platform started
         self._stored_inputs: dict[str, str] | None = None
         self.experiment_file = Path(experiment_file)
         self.settings = settings
@@ -196,6 +216,10 @@ class ExperimentFlow:
     def lock_path(self) -> Path:
         return self.results_dir / "flow.lock"
 
+    @property
+    def platforms_path(self) -> Path:
+        return self.results_dir / "platforms.yaml"
+
     def _folder(self, run_id: str) -> RunFolder:
         self.settings.require("runs_root")
         root = self.host.expand(self.settings.runs_root).rstrip("/")  # type: ignore[arg-type]
@@ -231,6 +255,29 @@ class ExperimentFlow:
             names += [p.name for p in runs.iterdir() if p.is_dir()]
         indices = [int(m.group(1)) for n in names if (m := pattern.match(n))]
         self._counter = max(indices) + 1 if indices else 0
+
+    def _check_platform(self) -> None:
+        """Record the platform of a search; stop a resume on another one, unless `accept_platform` is set."""
+        versions, system = library_versions(), platform_record()
+        chosen = len(self.evaluations) + (len(self._pending.runs) if self._pending is not None else 0)
+        record = (load_yaml(self.platforms_path, PlatformFile) if self.platforms_path.is_file()
+                  else PlatformFile(experiment=self.experiment.experiment_id))
+        if record.platforms:
+            last = record.platforms[-1]
+            changes = platform_changes(last.versions, versions) + platform_changes(last.platform, system)
+            if not changes:
+                return
+            if not self.accept_platform:
+                raise ValueError("the platform or the library versions changed since the search started:\n"
+                                 + "\n".join(f"- {c}" for c in changes)
+                                 + "\nGo on with the same platform and versions, use a new experiment id, or pass "
+                                   "--accept-platform: the later batches may then differ from those of an "
+                                   "uninterrupted search")
+            log.warning("the search goes on with another platform or other library versions: %s", "; ".join(changes))
+        elif chosen:
+            log.warning("no platform is recorded for the first %d evaluations of this search", chosen)
+        record.platforms.append(PlatformUse(from_evaluation=chosen, versions=versions, platform=system))
+        dump_yaml(record, self.platforms_path)
 
     def _save_evaluations(self) -> None:
         dump_yaml(EvaluationFile(experiment=self.experiment.experiment_id, evaluations=self.evaluations),
@@ -758,6 +805,8 @@ class ExperimentFlow:
         exp = self.experiment
         self.check()
         self._load_state()
+        if exp.search is not None:
+            self._check_platform()    # before anything in the folder changes
         self._write_entry("running")
         self._finish_pending(self.ensure_reference())
         result: SearchResult | None = None
