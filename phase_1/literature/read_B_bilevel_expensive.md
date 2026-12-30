@@ -378,7 +378,9 @@ only (§3.2, Eq. 3); the follower's problem has no noise.
   to 216,083 (H-BLEMO). The paper counts FE = N_initial + q·N_iter·N_restarts (§4.2.4). My check: the values
   equal 2(d + 1) + 8·50·10, so N_restarts = 10, the acquisition restarts of §4.1.1, not the 2(d + 1) stated in
   §4.2.4. The paper does not explain why acquisition restarts count as evaluations. Without that factor, the
-  leader evaluations would be 2(d + 1) + 8·50, that is 422 to 442 for d = 10 to 20 (my arithmetic).
+  leader evaluations would be 2(d + 1) + 8·50, that is 422 to 442 for d = 10 to 20 (my arithmetic). The counts of
+  m-BLEAQ and H-BLEMO are quoted from Sinha et al. 2016, medians of runs without noise (record C4, *Checks by the main
+  session*; added 30 Dec 2026).
 - I could not derive the counts of Table 2 from the stated settings (my check).
 - Dimensions: leader 1 or 2 variables in the noise-free tests (Table 1; CEO case, Eq. 6); in the noisy tests,
   1 leader + K follower variables with K = 14 or 19 (Example 1), and K + K with K = 5 or 10 (Examples 2–3)
@@ -667,7 +669,7 @@ Seen in search results or in the reference lists of the works read; titles and r
 | Kieffer et al. 2017 (GECCO companion) | BILBO §2; Ekmekcioglu et al. §1.1 | the nested BO method that works 2–3 compare against | not tried here; record C3, work 6c (22 Dec 2026): not read, a bot check and a restricted preprint; listed under its *Needs a download* |
 | Rodriguez-Roman and Ritchie 2018 | existing records (see *Starting facts*) | surrogate multi-objective toll design | see the existing records; record A3, work 6 (22 Dec 2026): not read, closed access (TR-A 137, 485–503, 2020, online 2018); listed under its *Needs a download* |
 | Mersha and Dempe 2006, *Linear bilevel programming with upper level constraints depending on the lower level solution*, Applied Mathematics and Computation 180(1), 247–254 | Zare et al., p. 6 and references | leader constraints that depend on the follower's answer, as our G: the target's constraint rule | not tried here; record C2, work 5 (22 Dec 2026): not read, not tried beyond the DOI (ScienceDirect); listed under its *Needs a download* |
-| Cao and Leung 2002, *A partial cooperation model for non-unique linear two-level decision problems*, EJOR 140(1), 134–141 | Zare et al., pp. 4, 11 | between the optimistic and the pessimistic rule: decision (1) | not tried here; record C2, work 6 (22 Dec 2026): not read (ScienceDirect); listed under its *Needs a download* |
+| Cao and Leung 2002, *A partial cooperation model for non-unique linear two-level decision problems*, EJOR 140(1), 134–141 | Zare et al., pp. 4, 11 | between the optimistic and the pessimistic rule: decision (1) | read in full on 30 Dec 2026: record L5, W2 |
 
 ## Needs a download
 

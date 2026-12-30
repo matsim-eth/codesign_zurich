@@ -459,7 +459,8 @@ accepted this reading route (*Checks by the main session (22 Dec 2026)*).
   FE match Table 1 (my arithmetic).
 - **Same data as the journal paper.** The FE and IGD values of Table 1 are those that record B, work 4, reports
   from Table 7 of Dogan and Prestwich 2024, with the same overclaims. The workshop paper adds no evidence beyond
-  that entry (my check against record B, lines 377-381 and 402-404).
+  that entry (my check against record B, lines 377-381 and 402-404). The m-BLEAQ values are medians of runs without
+  noise, from Sinha et al. 2016 (record C4, *Checks by the main session*; added 30 Dec 2026).
 - Guarantees: none.
 
 **For us (my reading).**

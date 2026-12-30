@@ -772,10 +772,11 @@ Discrete or subset variables: none. Batches: none. Budget of the paper's tests: 
   ref. [22]; work 6b, §4, where it is a baseline under noise). Bears on the phase with no feasible policy.
 - Binois, M., Huang, J., Gramacy, R. B. and Ludkovski, M. (2017). *Replication or exploration? Sequential design for
   stochastic simulation experiments*. arXiv:1710.03206 (work 1, §7). When replicates beat new points; bears on the
-  seeds per run and the noise pilot.
-- Jalali, H., Nieuwenhuyse, I. and Picheny, V. (2017). *Comparison of kriging-based algorithms for simulation
+  seeds per run and the noise pilot. Read in full on 30 Dec 2026: record D4, W1.
+- Jalali, H., Van Nieuwenhuyse, I. and Picheny, V. (2017). *Comparison of kriging-based algorithms for simulation
   optimization with heterogeneous noise*. European Journal of Operational Research 261(1), 279–301 (work 1, §2.5,
-  §7). Choosing the best point, and replication, under heterogeneous noise; bears on the search result.
+  §7). Choosing the best point, and replication, under heterogeneous noise; bears on the search result. Read in full on
+  30 Dec 2026: record D5.
 - BoTorch's robust tools at v0.16.1: the tutorial `robust_multi_objective_bo` and the module
   `botorch/acquisition/risk_measures.py` (seen in the source listings). My idea, not from a source: the pessimistic
   outcome over BR_ε(x_M) is a worst case over an uncertain input, which these tools may compute. Bears on the

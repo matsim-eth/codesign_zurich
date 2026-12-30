@@ -6,7 +6,8 @@ Read in part: work 1 (Beck et al. 2023, preprint PDF), pp. 1–29, 32, 36–43. 
 *Entries from the downloaded PDFs*. Not read: works 5 and 6 (closed access; *Needs a download*). The main session
 checked work 1's Problem (9) in the source and named the claims that are not load-bearing: section *Checks by the
 main session (22 Dec 2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review of pull request #6): *Answer*, item 14, limits
-its findings on work 1 to the pages read, as the entry of work 1 does.
+its findings on work 1 to the pages read, as the entry of work 1 does. Updated 30 Dec 2026 (Jira ZRT-35): the question
+on the strict ε-set is answered by the records L2 and L3, and two leads are read in record L3.
 
 - Topic: how bilevel and multi-level models treat a follower answer that is not unique, inexact or uncertain; and
   the exact methods of multi-level transport models (MaaS regulation, private roads, bus subsidies).
@@ -308,7 +309,8 @@ decision exactly).
   (1 − α)U, g(x, y) ≥ 0}, with U an upper bound of the follower's objective and α ∈ [0, 1], and
   min_{x∈X} max_{y∈S_α(x)} F(x, y). α = 1 gives the standard pessimistic problem; α = 0 the min-max problem.
   Hypotheses: no coupling constraints; F, f and g affine; integer leader variables allowed. My reading: an ε-rule
-  with the x-dependent tolerance ε(x) = (1 − α)(U − φ(x)).
+  with the x-dependent tolerance ε(x) = (1 − α)(U − φ(x)). The source is read in full in record L5, W1: U is one
+  constant for all x, and the follower has no integer variable (added 30 Dec 2026).
 - Inexact follower (§3.3, pp. 23–24): Zare, Prokopyev, Sauré 2020 (record B, work 6): a known finite set H of
   follower methods; the worst case min_{x∈X} max_{h∈H} F(x, y_h), a Γ-robust variant, and the expected value
   Σ_{h∈H} p_h F(x, y_h). Shi et al. 2020: a k-optimal follower (local optima) gives lower and upper bounds.
@@ -333,7 +335,9 @@ decision exactly).
 
 **Existence results.** The survey states no theorem with its hypotheses. In the parts read:
 - Loridan and Morgan 1989 use ε "as a regularization parameter" to prove existence (§3.3, p. 22). The survey does
-  not say whether their ε-set is strict.
+  not say whether their ε-set is strict. It means *ε-regularized two-level optimization problems* (reference list). For
+  the ε-sets, Caruso et al. 2020 (p. 15) credit two other papers of the same authors: one of 1989 for the non-strict
+  set and one of 1992 for the strict set (record L3, W3; added 30 Dec 2026).
 - Aboussoror and Loridan 1995: sufficient conditions for existence of strong-weak solutions in finite dimensions; a
   sequence of ε-optimal solutions converges to an optimal solution, under sufficient conditions (§3.5, pp. 27–28).
   Aboussoror, Adly et al. 2017: infinite dimensions, without convexity (p. 28).
@@ -375,7 +379,10 @@ by outer approximation (p. 17).
   S(x)) lacks coupling constraints and has methods only for linear problems (p. 27; pp. 42–43). The study's G depends
   on x_O, so such a variant would be new.
 - Existence: no theorem for (9). The survey points to Loridan and Morgan 1989 (p. 22), already a lead of record C2.
-  The question of C2, whether the strict set {Π > max Π − ε} is needed, stays open.
+  The question of C2, whether the strict set {Π > max Π − ε} is needed, is answered since 30 Dec 2026: the strict set
+  gives existence for k = 1 without convexity, while the theorem read for the non-strict set also needs a strictly
+  quasiconcave profit (Caruso et al. 2020, Proposition 3.1, p. 22: record L3; Wiesemann et al. 2013, Proposition 3.1,
+  p. 365: record L2).
 - Noise: in the study, Π, F and G are expectations over the seed, and the operator answers the expected profit. In
   the survey's terms this is the timing (17) with risk-neutral players, which reduces to a deterministic bilevel
   problem in the expected functions. The study's difficulty is to estimate these functions from noisy runs; the
@@ -528,7 +535,7 @@ MIP (§5, pp. 22–23; Appendix A.2, pp. 36–40).
     constraints for every answer in S(x, ε). The survey ties (9) to Wiesemann et al. 2013. The pessimistic ε-rule is
     also used in the α-pessimistic problem (Zare, Özaltın, Prokopyev 2018) and in security games (Pita et al.)
     (pp. 22–23). In the pages read, the survey reports no work with several leader objectives, and no existence
-    theorem for (9), so the existence question of record C2 stays open. Inexact or ε-feasible follower answers can
+    theorem for (9); the records L1, L2 and L3 hold the results on existence. Inexact or ε-feasible follower answers can
     mislead the leader without bound (p. 23): the risk of the fallback "best evaluated operator point". Rules between
     optimistic and pessimistic exist only without coupling constraints (p. 27; §5 (vii), p. 42), so they do not cover
     the study's G.
@@ -544,17 +551,18 @@ MIP (§5, pp. 22–23; Appendix A.2, pp. 36–40).
 
 Read in the second round (22 Dec 2026): Besançon, Anjos, Brotcorne, *Robust bilevel optimization for near-optimal
 lower-level solutions*, arXiv:1908.04040 (record C2, source S2, read in part: abstract, §1, §2, §6, §7, from the
-arXiv HTML of v11; checked there by the main session).
+arXiv HTML of v11; checked there by the main session). Read on 30 Dec 2026, both in full, in record L3: Beck, Ljubić,
+Schmidt, *A brief introduction to robust bilevel optimization*, arXiv:2211.16072 (W1); Beck, Bienstock, Schmidt,
+Thürauf, *On a computationally ill-behaved bilevel problem with a continuous and nonconvex lower level*,
+arXiv:2202.01033 (W2). Read in full on the same day in record L5 (W1): Zare, Özaltın, Prokopyev 2018, *On a class of
+bilevel linear mixed-integer programs in adversarial settings*.
 
 Only leads that bear on a decision. Metadata only; nothing below is a finding.
 
 | Lead | Where seen | Why it may matter | Access |
 |---|---|---|---|
-| Beck, Y., Ljubić, I., Schmidt, M., *A brief introduction to robust bilevel optimization*, arXiv:2211.16072 (v2, 24 Jan 2023) | search of arxiv.org for work 1, 22 Dec 2026 | a short open text by the authors of work 1 on robust bilevel optimisation; it may cover the robust part of work 1 (search result description) | arXiv; HTML not checked |
 | (PDF round) Borrero, J. S., Prokopyev, O. A., Sauré, D. (2022), *Learning in sequential bilevel linear programming*, doi:10.1287/ijoo.2021.0063 | work 1, §3.2 (p. 20) and §4.2.3 (p. 38); its reference list names INFORMS Journal on Computing, but the DOI prefix "ijoo" points to INFORMS Journal on Optimization (my reading) | work 1 describes a leader who learns the follower's objective coefficients from responses in optimistic linear bilevel problems, not only max–min ones (p. 20). Work 2 leaves exactly this case open (§7, p. 28): learning BR_ε from runs, decisions (1) and (2) | INFORMS; not tried |
 | (PDF round) Molan, I., Schmidt, M. (2022), *Using neural networks to solve linear bilevel problems with unknown lower level*, technical report, Optimization Online (2022/07/8972) | work 1, §3.4 (p. 26) and reference list | a leader who does not know the follower's problem and learns the best-response function from past data of the game (p. 26): the study's situation with an exact, not noisy, follower; decision (2) | Optimization Online; format not checked |
-| (PDF round) Beck, Y., Schmidt, M., Thürauf, J., Bienstock, D. (2022), *On a computationally ill-behaved bilevel problem with a continuous and nonconvex lower level*, arXiv:2202.01033 | work 1, §3.1.4 (p. 17) and §3.3 (p. 23) | ε-feasible follower answers can give bilevel solutions arbitrarily far from the exact one (p. 23): the risk of the fallback "best evaluated operator point", decision (1) | arXiv; HTML not checked |
-| (PDF round) Zare, M. H., Özaltın, O. Y., Prokopyev, O. A. (2018), *On a class of bilevel linear mixed-integer programs in adversarial settings*, J. Glob. Optim. 71, 91–113, doi:10.1007/s10898-017-0549-2 | work 1, §3.3 (pp. 22–23) | the α-pessimistic problem: a tolerance relative to the follower's range, f ≤ αφ + (1 − α)U; a variant of the study's ε, decision (1) | Springer; ETH licence probably, not checked |
 
 ## Needs a download
 

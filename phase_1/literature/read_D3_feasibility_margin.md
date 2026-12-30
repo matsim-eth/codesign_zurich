@@ -1,6 +1,8 @@
 # D3. When to call a point feasible under estimated constraints
 
 Status: done (29 Dec 2026). Read: our records (R1–R13), and five web works in full (W1–W5). Web searches: 21.
+Updated on 30 Dec 2026: W6 (PRBO) and W7 (CARBO), both read in full from their PDF files. Added: the two entries and a
+comparison with rule (b). Updated: the short answer, the table of the rules and the list of the works not read.
 
 ## Question
 
@@ -37,9 +39,18 @@ Sub-questions:
 - (a) defines the *safe set* of safe Bayesian optimisation. The work read takes β = 2, which is 0.977 for each point.
 - The level serves the final point and the front. In the acquisition, the probability is mostly a weight, without a level.
 - On a **given** set: *conservative estimate*, one joint probability ≥ 0.95 (Azzimonti 2020). Pointwise 0.95 gave 0.87 there.
-- On an **estimated** set, as in (b): no published rule found (17 searches, 29 Dec 2026). Near leads not read: PRBO, CARBO.
+- On a **known** set that depends on the decision: CARBO (constrained adversarially robust BO) takes a margin for the
+  final point, with β = 2 at every point of the set (W7, Eq. 14).
+- On an **estimated** set, as in (b): PRBO (probabilistically robust BO) publishes the general form, under the name
+  *joint probabilistic performance levels* (W6, Definition 1). One probability covers the posterior draws, and each draw
+  gives its own points to test. The level in its test is 0.90 for the cost and the constraint together. This is 0.95 for
+  the constraint alone (my derivation).
+- This form with the ε-best responses of a second player: not found (17 searches, 29 Dec 2026), and not in W6 or W7.
 - The level holds only under the model. A higher level, such as 0.99, may reduce this problem (Azzimonti 2020, §6).
 - My advice: (b), p = 0.95, for the final policies and the front; a weight in the acquisition; new runs of the final policies.
+- **W6 and W7 support this advice and do not change it** (30 Dec 2026). W6 has the form and the level of (b). W7 shows
+  why the final policies need new runs: three designs passed its margin, and new simulations broke a constraint for two
+  of them.
 
 ## Table of the rules
 
@@ -52,18 +63,21 @@ Sub-questions:
 |---|---|---|---|---|
 | **Mean rule**: feasible in expectation | μ ≤ 0; for a Gaussian posterior, pf ≥ 0.5 | none | the current best point of the search; tried for the front | *States*: El Amri et al. 2023, §3, Eq. 8 (W5). *Uses*: Letham et al. 2019, as a baseline, §5.2, §7 (R1); Huo et al. 2025, when the runs end without a decision, Algorithm 2, line 6, p. 52 (R5). Qing et al. 2023 tried it for the front and call it aggressive, App. E.2 (W2) |
 | **Probability of feasibility with a level**, or **probabilistic constraint** | pf ≥ p; for a Gaussian posterior, μ + z_p σ ≤ 0 | 0.95 (W1, §4.4; W2, App. E.2). 0.99 in the software Spearmint (R1, §7). R1 and R2 leave the level to the user | the final point and the front; in Gelbart et al. and in Spearmint also the current best point of the search | *States*: Gelbart et al. 2014, §1.5, Eqs. 4–6 (W1); Letham et al. 2019, §2.5 (R1); Eriksson and Poloczek 2021, §2, §3.1 (R2); Qing et al. 2023, for the front, App. E.2, Eq. 22 (W2). *Uses*: Garrido-Merchán and Hernández-Lobato 2020, §5, level not given (R3) |
-| **Probability of feasibility as a weight** | (value of the point) × pf | no level | the acquisition; also one version of the final rule (R1, §2.5, Eq. 4) | *States*: Gelbart et al. 2014, §3.1, Eqs. 7–8 (W1); Letham et al. 2019, Eq. 5 (R1); Qing et al. 2023, Remark 1 (W2); El Amri et al. 2023, §3, Eq. 6 (W5). As a sigmoid in each posterior draw: Daulton et al. 2021, App. I.1, Eq. 21 (R4) |
+| **Probability of feasibility as a weight** | (value of the point) × pf | no level | the acquisition; also one version of the final rule (R1, §2.5, Eq. 4) | *States*: Gelbart et al. 2014, §3.1, Eqs. 7–8 (W1); Letham et al. 2019, Eq. 5 (R1); Qing et al. 2023, Remark 1 (W2); El Amri et al. 2023, §3, Eq. 6 (W5); Paulson et al. 2021, §V, Eq. 22 (W6). As a sigmoid in each posterior draw: Daulton et al. 2021, App. I.1, Eq. 21 (R4). The probability alone, for a constraint at every point of a known set: Kudva et al. 2022, §5.8, Eq. 33 (W7) |
 | **Margin**; the points that pass form the **safe set** (rule (a)) | μ + β σ ≤ 0 for every constraint | β = 2, which is 0.977 per point and per constraint (W3, §5.3) | the search, which runs only safe points; the reported point | *States*: Berkenkamp et al. 2020, §4.1, Eqs. 10 and 17; §4.3, Eq. 24 (W3) |
+| **Margin at every point of a known set**, as a penalty: the smallest **penalised upper confidence bound** | the point has no penalty if μ + β σ ≤ 0 at every w in W(x), for every constraint; otherwise the penalty is ρ times the excess | β = 2 in the tests (W7, §5.1); the theory asks for more (W7, §4.2, Lemma 1) | the final point; the search uses μ − β σ in the same formula | *States*: Kudva et al. 2022, Algorithm 1, Eqs. 12 and 14 (W7) |
 | **Conservative estimate** of a set | P(G ≤ 0 at every point of C) ≥ α, for a given set C | 0.95; the authors advise to compare with 0.99 and 0.995 (W4, §6) | the final answer, which is the set C; the choice of the next runs | *States*: Azzimonti et al. 2020, §2.1, Eq. 4 (W4) |
+| **Joint probabilistic performance levels**, the general form of rule (b) (my derivation) | P(φ(x, w) ≤ 0) ≥ 1 − α, where w holds the posterior draw of the GP and φ is any function of the draw (Definition 1 with the thresholds at 0). The test: φ ≤ 0 in all N draws | 1 − α = 0.90 for the cost and the constraint together, which is 0.95 for the constraint alone (my derivation); N = 194 draws give the confidence 1 − 10⁻⁴ | every design that is evaluated; so also the final one (my reading) | *States*: Paulson et al. 2021, §IV, Definition 1, Theorem 1; §VI (W6) |
 | **Chance constraint**, or reliability constraint | P(G(x, U) ≤ 0) ≥ 1 − α, with U a random input of known law | 0.95 (W5, §5.3, §5.4) | a part of the problem; it does not protect against the error of the model | *States*: El Amri et al. 2023, §2.1, Eq. 1 (W5). Huo et al. 2025 give this name to a level on the model's doubt, inside the acquisition: 0.90, Eqs. 18–21 (R5) |
 | **Replication until the decision** | run x again until pf or 1 − pf is above 1 − ε_r | 0.95, with at most 50 runs per point (R5, p. 40); after that, the mean rule decides | to accept a new point as feasible during the search | *States*: Huo et al. 2025, Eqs. 35–36 (R5) |
 | **Near-optimality robustness**, for known functions | G(x_M, x_O) ≤ 0 at every ε-best x_O | none: nothing is estimated | the definition of a feasible policy | *States*: Beck et al. 2023, Problem (9); Besançon et al. 2024, Eq. (3e) (R11) |
-| **Rule (b) on the estimated set of responses** | P(for all x_O: Π(x_O) ≥ max Π − ε implies G(x_O) ≤ 0) ≥ p | none found | none found | Not found as published (17 searches, 29 Dec 2026). Its parts are published: the joint level (W4, Eq. 4), the joint draws (W5, §5.2, Eq. 20), and a probability over all responses (Picheny et al. 2019, §3.1, R10) |
-| **Rule (a) on the estimated set of responses** | u_G(x_O) ≤ 0 at every x_O with u_Π(x_O) ≥ max l_Π − ε; l and u are joint lower and upper bounds | none found | none found | My derivation, in R7. Not found as published |
+| **Rule (b) on the estimated set of responses** | P(for all x_O: Π(x_O) ≥ max Π − ε implies G(x_O) ≤ 0) ≥ p | none found | none found | A case of the general form of W6 (Definition 1; my derivation). With ε-best responses: not found as published (17 searches, 29 Dec 2026; not in W6 or W7). Its parts are published: the joint level (W4, Eq. 4), the joint draws (W5, §5.2, Eq. 20), a probability over all responses (Picheny et al. 2019, §3.1, R10), the probability over a known set that depends on the decision (W7, Eq. 33), and test points that differ from draw to draw (W6, Eq. 26) |
+| **Rule (a) on the estimated set of responses** | u_G(x_O) ≤ 0 at every x_O with u_Π(x_O) ≥ max l_Π − ε; l and u are joint lower and upper bounds | none found | none found | My derivation, in R7. Not found as published. For a known set, it is the rule of W7 (Eq. 14) |
 
 **If no point passes the level.** Qing et al. lower the level in steps of 0.05 (W2, App. E.2). Gelbart et al. choose the
 next run by the product of the pf alone (W1, §3.2, Eq. 9). El Amri et al. take the point with the largest expected share
-(W5, §3).
+(W5, §3). Paulson et al. do as Gelbart et al. (W6, §V, p. 3637). Kudva et al. always return a design, the one with the
+smallest penalised bound (W7, Eq. 14).
 
 ## Entries: our own reading records
 
@@ -417,6 +431,195 @@ captions only. The journal version was not compared.
 - On names: in this work "chance constraint" speaks of a random input. In rule (b) nothing is random but the model. So
   "probability of feasibility" is the clearer name for rule (b).
 
+## Entries: works read from PDF files
+
+Two works, the near leads of the search of 29 Dec 2026. Read on 30 Dec 2026. The PDF files are kept outside git. Six web
+searches on 30 Dec 2026 checked the bibliographic data only.
+
+### W6. Paulson, Shao, Mesbah 2021: probabilistically robust Bayesian optimisation (PRBO)
+
+**Bibliographic data.** Paulson, J. A., Shao, K. and Mesbah, A. *Probabilistically robust Bayesian optimization for
+data-driven design of arbitrary controllers with Gaussian process emulators*. 60th IEEE Conference on Decision and
+Control (CDC), Austin, Texas, December 2021, pp. 3633–3639. The PDF shows no DOI, and the web searches found none. The
+page of the paper is `https://ieeexplore.ieee.org/document/9683046`. File read: `prbo_par10327655.pdf`, 7 pages, the
+published pages, from the public repository of the US National Science Foundation
+(`https://par.nsf.gov/servlets/purl/10327655`).
+
+**Evidence basis.** Read in full, all 7 pages: §I–§VII, Algorithm 1, the proof of Theorem 1, Figures 1–3, the reference
+list.
+
+**Facts.**
+- Problem (§II, Eq. 5, p. 3634): choose the parameters θ of a controller. Minimise the worst cost, max over w of
+  φ_1(θ, w), under φ_i(θ, w) ≤ 0 **for every w** in a set W, for i = 2, …, P. The authors name the class: semi-infinite
+  programming.
+- **The second variable w contains the doubt of the model** (§II, p. 3634): w holds the initial state, the disturbances
+  and f|D. f|D is a random function, drawn from the posterior of a GP of the unknown dynamics. In the test, there is no
+  disturbance and the initial state is fixed (§VI, pp. 3637–3638). So the GP is the only random part there.
+- That GP is trained once, before the search, on 300 measurements (§VI, p. 3637). The search adds no measurement to it
+  (§V, steps 1–4, p. 3637).
+- **Name of the rule: joint probabilistic performance levels** (§IV, Definition 1, Eq. 18, p. 3636). The numbers
+  γ_1, …, γ_P have this name, with violation probability ε, if Pr(φ_i(θ, w) > γ_i for some i) ≤ ε at the given θ. This ε
+  is a probability. It is not our ε.
+- **Computation** (§II, Eq. 7, p. 3634; §IV, Theorem 1, Eqs. 19–20, p. 3636): draw w independently N times. Take as γ_i
+  the largest φ_i(θ, w) over the N draws. If N ≥ log(P/δ) / log(1/(1 − ε/P)), then the γ_i are joint probabilistic
+  performance levels, with confidence at least 1 − δ over the draws.
+  - Hypotheses of Theorem 1: finitely many functions φ_i; independent draws from the law of w; θ is given. It asks
+    nothing about continuity, convexity, the law of w or the size of W (§IV, pp. 3636–3637).
+  - The proof gives each function the share ε/P of the violation, and the share δ/P of the doubt (p. 3636).
+- **Rule for a feasible design** (§VI, p. 3638): Eq. 18 holds for ε = 0.1 and δ = 10⁻⁴. The test is γ_2 ≤ 0: the
+  constraint holds in **all** N = 194 draws. So the test does not certify every w. It certifies a probability of at
+  least 1 − ε over w (my reading).
+- **The test inside one draw** (§VI, Eq. 26, p. 3638): φ_2 is the largest violation of the two bounds over all time
+  steps, along the path of states that this draw gives. So each draw has its own set of points at which the bounds are
+  tested (my reading). The bounds themselves are known functions.
+- **Inside the acquisition: a weight, without a level** (§V, Eq. 22, p. 3637). The values γ_i at the evaluated designs
+  are the data of new GPs over θ. The acquisition is a usual one, times the product of the probabilities that the worst
+  case of each constraint is ≤ 0. Without a feasible design, the product alone can be used. The test uses another
+  algorithm, named ADMMBO (§VI, p. 3638).
+- **Final point:** the text states no rule for it. Figure 2 follows the least estimated worst cost among the feasible
+  designs, over 40 iterations (p. 3638). So the final design is the feasible one with the least γ_1 (my reading).
+- **Check of the final point** (§VI, pp. 3638–3639, Figure 3): 194 draws of the GP, and all of them meet the bounds. A
+  nominal design, used for comparison, breaks them. The text reports no run of the final design on the true system,
+  although the test knows this system (Eq. 23).
+- **Limits.** The functions of a GP are not bounded, so a worst case over all of them is not defined. The authors cut
+  the draws to a confidence region (§III-C, Remark 2, p. 3636). They do not give its size. They state that the method
+  needs no later check of the final design (§I, p. 3633; §VII, p. 3639). This holds under the GP only (my reading).
+
+**For us (my derivation).**
+- **Rule (b) is a case of Definition 1.** Take θ = x_M and w = one joint draw of Π and G. Take one function, P = 1:
+  φ(x_M, w) is the largest G_j over all constraints j and over all x_O that are ε-best **in this draw**. Rule (b) at
+  level p is then Eq. 18 with γ = 0 and violation probability 1 − p.
+- So a published rule has the form of rule (b): one probability over the posterior draws of a GP, and in each draw the
+  constraint must hold at every point of a set that this draw gives. Two parts of rule (b) are not in the paper: the set
+  is not a set of near-optimal answers of a second player, and the constraint functions are not estimated.
+- **The level agrees with ours.** The 0.90 covers the cost and the constraint together. For the constraint alone, the
+  proof gives 0.95, because ε/P = 0.05, with confidence 1 − 5·10⁻⁵.
+- **"All draws pass" is stricter than its level.** A design that meets the constraint with probability 0.99 passes all
+  194 draws only with probability 0.14. The chance is one half at 0.996 (my computation).
+- **Our test accepts a share of the draws.** It asks that 0.95 of 1024 draws pass (`zrt.search.players`,
+  `_FEASIBILITY_DRAWS`). With independent draws, a policy whose true probability is 0.94 passes with probability 0.09,
+  and one with 0.93 with probability 0.005 (my computation). So the number of draws adds an error of about 0.007 to the
+  share, one standard deviation. Our draws come from a Sobol sequence and are not independent, so these numbers are a
+  guide only.
+- **The split of the level has a precedent.** The proof gives each function the share ε/P. Our acquisition gives each
+  constraint the share (1 − p)/h (`phase_1/spec.tex`, *Constraints of the acquisition*).
+- **The two layers of our search have a precedent.** PRBO makes one number per constraint from the draws, the largest
+  value. It fits a new GP over θ to these numbers, and weights the acquisition by the probability that they are ≤ 0. Our
+  search has the same two layers. Its number is a quantile over the draws, the q_j of `phase_1/spec.tex`.
+- **What Theorem 1 does not cover:** its θ is given before the draws. The paper does not discuss that the final design
+  is chosen after them. With new draws at each iteration, the doubts add up to at most 40 · 10⁻⁴ = 0.004 for the 40
+  iterations (my computation).
+
+### W7. Kudva, Sorourifar, Paulson 2022: constrained adversarially robust Bayesian optimisation (CARBO)
+
+**Bibliographic data.** Kudva, A., Sorourifar, F. and Paulson, J. A. *Constrained robust Bayesian optimization of
+expensive noisy black-box functions with guaranteed regret bounds*. AIChE Journal 68(12), e17857, 2022,
+doi:10.1002/aic.17857, open access. File read: `carbo_par10394899.pdf`, 20 pages, the published version, from the public
+repository of the US National Science Foundation (`https://par.nsf.gov/servlets/purl/10394899`).
+
+**Evidence basis.** Read in full, all 20 pages: §1–§7, Algorithm 1, the proofs, Tables 1–2, Figures 1–5, the reference
+list. The code of the authors, named on p. 19, was not opened.
+
+**Facts.**
+- Problem (§2, Eq. 1, p. 3): choose a design θ. Minimise the worst cost, max over w of f(θ, w), under g_i(θ, w) ≤ 0
+  **for every w** in a set W(θ), for i = 1, …, m. The authors name the class: generalised semi-infinite programming.
+- **The set W(θ) may depend on the design, but it is known** and compact (Assumption 1, item 1, p. 3). The authors read
+  w as the move of an adversary who plays after the design (§2, p. 3).
+- One GP per function, over θ and w together (§3.1, p. 5). The runs have Gaussian noise (Assumption 1, item 5, p. 4).
+- Bounds at each pair (θ, w): UCB = μ + β^{1/2} σ, the upper one, and LCB = μ − β^{1/2} σ, the lower one (Eq. 9, p. 6).
+- **Rule for the final point, and its name: the smallest penalised upper confidence bound** (Algorithm 1, line 10,
+  Eq. 14, p. 6). Among the designs that were run, take the one with the least value of
+  max_w UCB_f(θ, w) + ρ · Σ_i max(0, max_w UCB_gi(θ, w)).
+  - A design has no penalty exactly when the upper bound of every constraint is ≤ 0 **at every w** in W(θ).
+  - It is a penalty, not a strict condition. The rule returns a design also when all designs have a penalty (my
+    reading).
+  - Eq. 14 uses, for each design, the data before its run. A variant uses the last data for all designs (Remark 4,
+    p. 11). The reactor test below uses the variant (Eq. 39, p. 17).
+- **In the search, the lower bound** (Eqs. 12, 13 and 15, pp. 6–7): the next design minimises the same sum with LCB in
+  the place of UCB. So a design that may be feasible stays in the search. Then each function is run at the w with its
+  largest UCB. The authors reject the mean for the search: with few data, it can cut off a large part of the feasible
+  region (§3.2, p. 7).
+- **Guarantee of the bounds** (§4.2, Lemma 1, p. 9): they hold at all pairs (θ, w), all iterations and all functions
+  **together**, with probability at least 1 − α.
+  - Hypotheses: a finite number |X| of pairs; functions drawn from the GPs; known kernel parameters (§5.2, p. 12);
+    β_t = 2 log((m + 1) |X| t² π² / (6α)). Compact convex sets need a larger β_t (§5.1, Eq. 28, p. 12).
+- **Guarantee of the final point** (§4.3, Theorem 3, p. 11): it converges to the set of best robust designs, with
+  probability at least 1 − α, when the number of iterations grows without limit.
+  - Further hypotheses: a best robust design exists, and at each such design a regularity condition holds, the
+    Mangasarian–Fromovitz constraint qualification (Assumption 3, p. 4); ρ is at least a threshold, which is unknown
+    before the search (§4.1, Theorem 1, p. 8; §5.4, p. 12).
+  - After T iterations, the excess of the worst cost plus the penalty of the final point is at most sqrt(β_T Ψ_T / T),
+    with the same probability (§4.2, Theorem 2, Eq. 23, p. 10; proof of Theorem 3, p. 11). Ψ_T depends on the kernels
+    and on the noise. For common kernels it grows more slowly than T.
+  - So the final point can still have a small violation after T iterations. The paper gives no probability that it has
+    none (my reading).
+- **Level used** (§5.1, p. 12): β_t = 4, so β^{1/2} = 2, which is 0.977 per point (my computation). The authors say
+  that the values of the theory are often too conservative in practice. Also: ρ = 10³ (§5.4, p. 12), and kernel
+  parameters from maximum likelihood (§5.2, p. 12).
+- **Advice for the final choice** (§5.7, p. 13): report a ranked list of designs, not one. At each good design, spend
+  extra runs on a standard BO over w, to improve the estimate of the worst cost and of each constraint near its limit.
+  If the constraints are essential, prefer a design whose worst upper bound is not too close to 0.
+- **The joint probability over the set, as an acquisition** (§5.8, Eq. 33, p. 14): if feasibility is critical and the
+  runs are few, choose the θ with the largest product over i of P(g_i(θ, w) ≤ 0 at every w in W(θ)). There is no level.
+  The tests of §6 do not use it. A search that starts with it and then goes back to Eq. 12 is left to future work.
+- **Test on a known function** (§6.1, pp. 14–16): 5 repeats. The final points come close to the true robust solution
+  (Figure 3). The text does not count the infeasible ones.
+- **Test on a reactor simulator** (§6.2, pp. 15–18): one search, with 10 random points and 90 iterations. The ten best
+  designs have upper bounds below 0 for both constraints (Table 2, p. 17). The authors then ran the simulator at 200
+  random values of w, for each of the first three designs (p. 17). **A constraint was broken** at about 2 % of the
+  values for the first design, at 0.5 % for the second, and at none for the third (p. 18).
+  - The authors read this as a match with Table 2 (p. 18). The order matches: the margin of the first constraint grows
+    from the first design to the third. But the bounds of Table 2 predict no violation at all (my reading).
+  - The text of §6.2 names no noise of the simulator. So the violations come from the error of the GP, or from a search
+    over w that missed the worst value (my reading).
+- One objective only. Several objectives are future work (§7, p. 19).
+
+**For us (my derivation).**
+- With a known profit Π, our problem with one objective would be a case of theirs: W(θ) = BR_ε(x_M). Our Π is
+  estimated, so our set is not known. This breaks their Assumption 1, item 1.
+- **Their final rule is rule (a) at every point of a known set.** With the β_t of Lemma 1, a design without penalty is
+  feasible at every w with probability at least 1 − α. The constant 2 does not give this. For 10⁶ pairs, two
+  constraints, t = 90 and α = 0.05, Lemma 1 asks for β^{1/2} = 7.4 (my computation).
+- **A level under the model is not enough.** In the reactor test, three designs passed the margin at every w, and the
+  simulator broke a constraint for two of them. It is one search only, but it supports new runs of the final policies.
+- **Eq. 33 is the probability of rule (b) for a known set**, one constraint at a time. With an estimated set, the
+  product over the constraints is not exact: the constraints share the same random set.
+- **Do not copy Eq. 34 (p. 14).** It computes the probability of Eq. 33 with one standard normal number for all w. This
+  is right if the errors of the GP at all w are perfectly correlated. In general it gives the smallest pointwise
+  probability over w, which is an upper bound of the joint probability. In my example with 41 values of w, Eq. 34 gives
+  0.94. Joint draws give 0.93 when the errors are correlated over long distances, and 0.52 when they are correlated
+  over short ones. Our search draws the GP jointly over all candidate responses, so it does not have this error.
+- **The reserve runs.** Our reserve repeats the known worst responses of the policies of the front
+  (`phase_1/spec.tex`, *Search driver*). The advice of §5.7 goes further: at a final policy, also search for a worse
+  response.
+- **The acquisition.** W7 is optimistic in the search and pessimistic in the final choice. Our search puts the
+  pessimistic q_j into the acquisition, as W6 does with its largest value. So both ways are published. W7 gives a
+  reason to compare them: with few data, even the mean cuts off a large part of the feasible region (§3.2, p. 7). A
+  pessimistic value cuts off more (my derivation).
+
+### W4, W6, W7 and rule (b) side by side (my derivation)
+
+At a fixed decision, let B be the set of points at which the constraint is tested, and Γ the set of points at which it
+holds.
+
+| Rule | B | Γ | Condition | Level |
+|---|---|---|---|---|
+| Conservative estimate (W4) | given | estimated | P(B ⊂ Γ) ≥ level | 0.95 |
+| PRBO, in its test (W6) | the path of states of each draw | known | P(B ⊂ Γ) ≥ level | 0.95 for the constraint alone |
+| CARBO, final point (W7) | given; it may depend on the design | estimated | μ + 2σ ≤ 0 on B, or a penalty | 0.977 per point |
+| CARBO, Eq. 33 (W7) | given; it may depend on the design | estimated | the largest P(B ⊂ Γ) | none |
+| Rule (b) | the ε-best responses of each draw | estimated | P(B ⊂ Γ) ≥ level | 0.95 |
+
+- Each half of rule (b) is published: an estimated Γ with a given B (W4, W7), and a random B with a known Γ (W6).
+- Definition 1 of W6 allows any function of the draw, so it covers rule (b), where both B and Γ are random.
+
+## Checks by the main session (30 Dec 2026)
+
+- W6 (PRBO), checked in the PDF: Definition 1 with Eq. 18 (p. 3636); Theorem 1; the test with 194 draws and the level
+  0.90 for the cost and the constraint together (p. 3638). Correct as recorded.
+- W7 (CARBO), checked in the PDF: Eqs. 12 and 14 with β = 2 (p. 6); the test on the reactor simulator, where two of the
+  three final designs broke a constraint in new runs (pp. 17–18). Correct as recorded.
+
 ## Search log
 
 - **Our records.** All files of `phase_1/literature/` were searched for *feasib*, *constraint*, *probab*, *chance* and
@@ -459,9 +662,9 @@ is not a claim about the content of the unread work.
 
 | Work | Why it may matter | Reason |
 |---|---|---|
-| Paulson, Shao, Mesbah, probabilistically robust BO (PRBO), `https://par.nsf.gov/servlets/purl/10327655` | the nearest lead to rule (b): the search results say that it estimates the worst violation of a constraint from posterior draws of a GP | PDF only, and downloads were not allowed; limit |
-| Kudva, Sorourifar, Paulson, constrained robust BO (CARBO), `https://par.nsf.gov/servlets/purl/10394899` | the search results say that its constraints must hold in the worst case over uncertain values | PDF only, and downloads were not allowed; limit |
-| ARBO, `https://par.nsf.gov/servlets/purl/10329802` | robust BO with confidence bounds | PDF only, and downloads were not allowed; limit |
+| ur Rehman and Langelaar 2017, *Expected improvement-based infill sampling for global robust optimization of constrained problems*, Optimization and Engineering 18(3), 723–753 | the authors of W7 name it as the only other method they know for a constraint that must hold in the worst case (W7, §1, p. 3) | named by W7; not in the brief of 30 Dec 2026 |
+| Paulson and Mesbah 2020, *Data-driven scenario optimization for automated controller tuning with probabilistic performance guarantees*, IEEE Control Systems Letters 5, 1477–1482, arXiv:2011.07445 | it bounds the probability of a violation when the final design is chosen from candidates (W6, §I, p. 3633). Theorem 1 of W6 does not treat this choice | named by W6; not in the brief of 30 Dec 2026 |
+| ARBO, `https://par.nsf.gov/servlets/purl/10329802` | robust BO with confidence bounds. It does not treat constraints (W7, §1, pp. 2–3) | PDF only, and downloads were not allowed; limit |
 | Wiebe et al. 2022, doi:10.1007/s10107-021-01762-8, arXiv:2006.08222 | sets of uncertainty that depend on the decision, built from a GP | limit |
 | Ungredda and Branke, arXiv:2105.13245 | a rule for the final point; Qing et al. name it as similar to theirs (W2, App. E.2) | limit |
 | Bogunovic et al. 2018, arXiv:1810.10775 | the reported point in a worst case over perturbations | limit |
@@ -473,6 +676,8 @@ is not a claim about the content of the unread work.
 | Supplement of Letham et al. 2019 | Fig. S10 shows the results of the final rule with a level (R1, §2.5) | not opened; the main text was opened again for one passage only |
 | Source code of Ax | its default rule for the final point | not checked; record D names no level |
 
-**To retrieve first: PRBO, then CARBO.** They could not be read here. They look worthwhile, because they may already give
-the joint rule for a **known** set inside a constrained search. With the two PDFs, one can check this point and the row of
-rule (b) in the table.
+**PRBO and CARBO are read** (30 Dec 2026, W6 and W7). They answer the question that made them the first leads: the joint
+probability over a **known** set exists inside a constrained search, as an acquisition without a level (W7, Eq. 33). The
+row of rule (b) in the table gives the result.
+
+**To retrieve next, if the study needs one more source:** ur Rehman and Langelaar 2017.
