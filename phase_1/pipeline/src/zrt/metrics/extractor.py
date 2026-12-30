@@ -40,8 +40,7 @@ class MetricExtractor:
         """The metric record of one run.
 
         The table of the parts of a metric with `keep_parts` is written to `tables_dir`, a folder beside the metric
-        record; the record holds its path relative to the folder of the record. A table of such a metric that the record
-        does not name is removed from `tables_dir`.
+        record; the record holds its path relative to the folder of the record.
         """
         values: dict[str, MetricValue] = {}
         missing: dict[str, list[str]] = {}
@@ -97,10 +96,6 @@ class MetricExtractor:
                     log.warning("metric %s: not a finite value", defn.name)
                     missing[defn.name] = ["not a finite value"]
             values[defn.name] = MetricValue(value=value, unit=defn.unit, role=defn.role, bound=defn.bound)
-        if tables_dir is not None:
-            for defn in self.definitions.metrics:
-                if defn.keep_parts and defn.name not in diagnostics:
-                    self._remove_table(defn.name, Path(tables_dir))
         missing.update(flows_missing)
         return MetricRecord(
             run_id=run.run_id,
@@ -132,13 +127,6 @@ class MetricExtractor:
             log.warning("metric %s: every value of the table of its parts is empty", defn.name)
         write_text_atomic(Path(tables_dir) / f"{defn.name}.csv", table.to_csv(index=False, lineterminator="\n"))
         return f"{Path(tables_dir).name}/{defn.name}.csv"
-
-    def _remove_table(self, name: str, tables_dir: Path) -> None:
-        """Remove the table of one metric, if there is one."""
-        try:
-            (tables_dir / f"{name}.csv").unlink(missing_ok=True)
-        except OSError as exc:
-            log.warning("metric %s: the old table of its parts stays: %s", name, _describe(exc))
 
     def _money_flows(self, run: RunFile, outputs: RunOutputs, missing: dict[str, list[str]]) -> MoneyFlows | None:
         mf = self.definitions.money_flows

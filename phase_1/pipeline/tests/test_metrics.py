@@ -856,13 +856,25 @@ def test_whole_number_keys_stay_whole_with_a_missing_key_in_the_reference_run():
 
 
 @pytest.mark.parametrize("keys, written", [
-    ([1.0, 0.5, None], ["0.5", "1.0", ""]),
+    ([1.0, 0.5, None], ["0.5", "1", ""]),
+    ([1.0, -0.0, None], ["0", "1", ""]),
+    ([-0.0, 0.5, 2.0], ["0", "0.5", "2"]),
+    ([np.inf, 1.0, None], ["1", "inf", ""]),
     (["b", "a", None], ["a", "b", ""]),
     ([102, 101, 103], ["101", "102", "103"]),
 ])
-def test_other_keys_are_written_as_they_are(keys, written):
+def test_only_a_whole_number_loses_its_decimals(keys, written):
     t = evaluate_parts(parts_defn(), table([1.0, 2.0, 4.0], link=keys), None, 1.0)
     assert [row.split(",")[0] for row in csv_of(t).splitlines()[1:]] == written
+
+
+def test_a_whole_key_is_written_the_same_way_whatever_the_other_keys_are():
+    def keys(*link):
+        t = evaluate_parts(parts_defn(), table([1.0] * len(link), link=list(link)), None, 1.0)
+        return [row.split(",")[0] for row in csv_of(t).splitlines()[1:]]
+
+    assert keys(1.0, 2.0) == ["1", "2"]
+    assert keys(1.0, 2.0, 0.5) == ["0.5", "1", "2"]
 
 
 def test_parts_follow_the_sense_without_a_negative_zero():
@@ -927,7 +939,7 @@ def test_extractor_table_that_fails_is_missing(tmp_path, values, provider, kw, w
 
 
 @pytest.mark.parametrize("values, provider", [([1.0], Broken()), (None, ToyQuantity())])
-def test_extractor_removes_the_old_table_of_a_missing_metric(tmp_path, values, provider):
+def test_extractor_leaves_the_old_table_of_a_missing_metric(tmp_path, values, provider):
     tables = tmp_path / "diagnostics"
     good = MetricExtractor(parts_definitions(), lambda p: ToyQuantity())
     good.extract(make_run(), make_outputs(tmp_path, "r", [1.0]), None, tables)
@@ -935,7 +947,7 @@ def test_extractor_removes_the_old_table_of_a_missing_metric(tmp_path, values, p
     r2 = make_outputs(tmp_path, "r2", values)
     rec = MetricExtractor(parts_definitions(), lambda p: provider).extract(make_run(), r2, None, tables)
     assert "per_element" in rec.missing and rec.diagnostics == {}
-    assert [f.name for f in tables.iterdir()] == ["notes.csv"]
+    assert sorted(f.name for f in tables.iterdir()) == ["notes.csv", "per_element.csv"]
 
 
 def test_extractor_warns_of_a_table_without_any_value(tmp_path, caplog):

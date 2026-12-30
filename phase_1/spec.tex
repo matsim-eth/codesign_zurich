@@ -437,10 +437,12 @@ test the interfaces only; how a component meets them is the choice of its owner.
     diagnostic with the key \texttt{keep\_parts} gives one value per part instead of one number (\texttt{scoping.tex},
     \emph{Diagnostics}), for example the delay of each link. The core writes a table with one row per part: the key of
     the part (for a time bin, its start and its end), the value, and the number of elements of the part in the run (for
-    an element difference, of the elements that both runs have). A difference or a ratio compares each part with the
+    an element difference, of the elements that both runs have). A key that is a whole number has no decimals, so a part
+    has the same name in the tables of all runs. A difference or a ratio compares each part with the
     same part of the reference run. A part that only one of the two runs has gets an empty value, with a warning; so
     does a part whose ratio has no positive reference value. The sense applies to every value. When a run is evaluated
-    again and such a diagnostic fails, its old table is removed.
+    again and such a diagnostic fails, its old table is removed after the new metric record is written. So a stop
+    between the two steps leaves no record that names a missing table.
     \item \textbf{Missing values}: A reference
     run with another sample size gives no comparison. A metric whose
     provider or scheme raises, or whose value is not finite, is listed as missing with the reason, and the record
@@ -746,9 +748,10 @@ The targets of the best-response share and of the hypervolume share, at least 90
   experiment fail later, for example a knob without an applier, or an output that a provider needs and the run
   settings do not keep. In a pilot, it compares the knobs of each profile with their domains. It also calls the checks
   of the appliers: for a pilot, on each profile; for a search, on the run settings and the fixed knobs, which all its
-  runs share. If the service area can be empty, the domain of $N$ must hold 0. If the experiment file names a file of
-  zones, the check reads it: each zone has its own name and a polygon, and each choice of the service area is the name
-  of a zone (Lorenzo, 30 Dec 2026).
+  runs share. There, a check that raises an error gives a warning only, because it may need a knob that the search has
+  not chosen yet. If the service area can be empty, the domain of $N$ must hold 0. If the experiment file names a file
+  of zones, the check reads it: each zone has its own name and a polygon, and each choice of the service area is the
+  name of a zone (Lorenzo, 30 Dec 2026).
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the experiment flow (\texttt{zrt.flow}) writes
   \path{experiment_entry.yaml} in the results folder of each experiment, with its status and its runs; section
   \emph{Experiments} stays the register. Before the first run, the flow copies the experiment file, the knob domains,
@@ -1388,7 +1391,8 @@ baseline run.
   not have these changes:
   \begin{itemize}
     \item \texttt{VDFEngine}: this engine also moves drivers who are not in the population, such as the drivers of
-    robotaxis. The runs of the study do not use it;
+    robotaxis. When a person leaves a vehicle, the event names the same vehicle as the events on the links; in
+    \texttt{6e20d2348}, it names \path{<person>:<mode>}. The runs of the study do not use this engine;
     \item \texttt{EqasimTrafficModule}: a config without the group \path{eqasim:intersectionDelays} stays without it.
     The runs of the study have the group, so nothing changes for them;
     \item \texttt{RunStandaloneModeChoice}: the tool closes its two statistics files and its two log files when the mode
@@ -1888,6 +1892,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The last round of reading for the search (Jira task \emph{Literature: multi-objective bilevel optimisation with expensive simulations}; section \emph{Search driver}): twenty works read in full, on the pessimistic rule, on the uncertainty about the follower, on the safety margin, on the noise of a run and on congestion pricing; nine new reading records, and one with two more works; the source of the general form of the safety margin. The code does not change}{\path{phase_1/literature/}}{\texttt{de169b8d0}, \texttt{45c2980a2}, \texttt{4571d260a}, \texttt{8a61c6ee9}}
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#20 to \#25 (Jira task \emph{Fixes from Ilia's notes on the pull requests 20 to 25}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Experiment flow} and \emph{Metric definitions}): the pre-flight check compares the profiles of a pilot with the knob domains and calls the checks of the appliers; the copies of the inputs and of the definitions are written whole or not at all; a table of the parts keeps whole-number keys, and the old table of a diagnostic that fails is removed; a failed \texttt{sbatch} is recorded with its real error; the host expands a variable with \texttt{bash}; 1008 tests}{\path{phase_1/pipeline/}}{\texttt{5c6f19b77}}
 \quadrow{30 Dec 2026}{The unit of an outcome in the search (Jira task \emph{Random draws of constraints with small values}; section \emph{Search driver}): the verdict on a policy does not depend on the unit of the profit or of a constraint; a constraint with the same value in every run has a certain verdict; the stored result of \texttt{zrt container check} is new; 1016 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{e868e6fbe}}
+\quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#26 to \#28 (Jira task \emph{Fixes from Ilia's notes on the pull requests 26 to 28}; sections \emph{Metric extraction}, \emph{Experiment flow} and \emph{Code base}): the new metric record is written before the old table of a diagnostic that fails is removed; a whole-number key of a table has no decimals in every run; the warning about a check that raises an error before a search says what can follow; \path{docs/vdf.md} says which vehicle the events of the VDF engine name; 1023 tests}{\path{phase_1/pipeline/}, \path{docs/vdf.md}}{\texttt{b40532af4}}
 \tabend
 
 \Needspace*{0.4\textheight}

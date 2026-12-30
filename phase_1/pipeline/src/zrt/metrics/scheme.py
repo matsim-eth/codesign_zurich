@@ -196,13 +196,18 @@ def evaluate_metric(
 
 
 def _whole(keys: pd.Series) -> pd.Series:
-    """Whole-number keys that pandas holds as decimal numbers, as `Int64`; any other keys unchanged."""
+    """Whole numbers that pandas holds as decimal numbers, as integers; any other keys unchanged.
+
+    So a part has the same name in every run, whatever the other keys are.
+    """
     # pandas turns a column of whole numbers into decimal numbers when a value is missing
-    if pd.api.types.is_float_dtype(keys):
-        known = keys.dropna()
-        if ((known % 1 == 0) & (known.abs() < 2**53)).all():
-            return keys.astype("Int64")
-    return keys
+    if not pd.api.types.is_float_dtype(keys):
+        return keys
+    values = keys.to_numpy(dtype=float, na_value=np.nan)
+    whole = (np.abs(values) < 2**53) & (np.trunc(values) == values)
+    if (whole | np.isnan(values)).all():
+        return keys.astype("Int64")
+    return pd.Series([int(v) if w else v for v, w in zip(values.tolist(), whole)], index=keys.index, dtype=object)
 
 
 def evaluate_parts(

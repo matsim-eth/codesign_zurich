@@ -696,8 +696,10 @@ setting. The builder stops and prints the messages. In Python,
 
 The pre-flight check of `zrt experiment` calls these checks too, before the first run. For a pilot, it calls them on
 each profile. For a search, it calls them on a run that has only the run settings and the fixed knobs, because the
-search has not chosen the other knobs yet. So a rule on a knob that the run does not have must give no message. Example,
-in the applier of `service_type`, with a table of your own that gives the zone of each station:
+search has not chosen the other knobs yet. So a rule on a knob that the run does not have must give no message. If a
+check raises an error there, the program only warns, because the check may need a knob of the search. If the error is a
+fault of the check, every run of the search fails when it is built, after the reference run. Example, in the applier of
+`service_type`, with a table of your own that gives the zone of each station:
 
 ```python
     def check(self, run):
@@ -784,7 +786,8 @@ A diagnostic can keep its parts, one value per part: set `keep_parts: true` and 
 `outer_aggregator` and `outer_weights`. The table is `runs/<run id>/diagnostics/<metric>.csv`; the metric record names
 it under `diagnostics`, not under `values`. It has one row per part: the key of the part (for a time bin, `start_s` and
 `end_s`), its `value`, and `elements`, the number of its elements in the run. With `element_difference`, `elements`
-counts the elements that both runs have. Example, the delay per link:
+counts the elements that both runs have. A key that is a whole number is written without decimals in every run (`1`,
+not `1.0`). Example, the delay per link:
 
 ```yaml
   - {name: delay_per_link, provider: "my_metrics:Delay", partition_key: link, keep_parts: true,

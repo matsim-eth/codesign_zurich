@@ -692,6 +692,7 @@ def test_preflight_of_a_search_leaves_a_check_of_a_free_knob_to_the_builder(tmp_
         assert flow.preflight() == []
     warnings = [r.getMessage() for r in caplog.records if r.name == "zrt.flow"]
     assert len(warnings) == 1 and "KeyError" in warnings[0] and "'fare'" in warnings[0]
+    assert "every run of the search fails when it is built, after the reference run" in warnings[0]
 
 
 def test_preflight_of_a_search_checks_a_run_with_the_fixed_knobs_only(tmp_path):
@@ -2031,6 +2032,67 @@ def test_extract_writes_the_tables_of_its_version_beside_the_old_ones(tmp_path):
     assert record.diagnostics == {"share_parts": "diagnostics.toy-2/share_parts.csv"}
     assert (run_dir / record.diagnostics["share_parts"]).read_bytes() != first
     assert (run_dir / "diagnostics" / "share_parts.csv").read_bytes() == first
+
+
+def _stopped_after_the_table(tmp_path: Path, monkeypatch) -> tuple[FakeHost, dict, Path]:
+    """A pilot that stopped after the record and the table of its first run, whose parts fail from now on."""
+    host, _ = make_host(tmp_path)
+    metrics = {**METRICS, "metrics": [*METRICS["metrics"], PARTS]}
+    flow = make_flow(tmp_path, host, _two_profiles(), metrics=metrics)
+    real = flow._evaluate
+
+    def stop(*a):
+        real(*a)
+        raise KeyboardInterrupt
+
+    flow._evaluate = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    run_dir = flow.results_dir / "runs" / "toy-r0000"
+    (run_dir / "diagnostics" / "notes.csv").write_text("mine\n")
+
+    def fail(*a):
+        raise ValueError("no parts")
+
+    monkeypatch.setattr("zrt.metrics.extractor.evaluate_parts", fail)
+    return host, metrics, run_dir
+
+
+def test_a_new_evaluation_removes_the_table_that_its_record_does_not_name(tmp_path, monkeypatch):
+    host, metrics, run_dir = _stopped_after_the_table(tmp_path, monkeypatch)
+    make_flow(tmp_path, host, _two_profiles(), metrics=metrics).run()
+    record = load_yaml(run_dir / "metric_record.yaml", MetricRecord)
+    assert record.diagnostics == {} and "share_parts" in record.missing
+    assert [f.name for f in (run_dir / "diagnostics").iterdir()] == ["notes.csv"]
+
+
+def test_a_stop_while_the_record_is_written_keeps_the_table_of_the_old_record(tmp_path, monkeypatch):
+    host, metrics, run_dir = _stopped_after_the_table(tmp_path, monkeypatch)
+    old = (run_dir / "metric_record.yaml").read_bytes()
+    real = flow_module.dump_yaml
+
+    def stop(model, path):
+        if isinstance(model, MetricRecord):
+            raise KeyboardInterrupt
+        real(model, path)
+
+    monkeypatch.setattr(flow_module, "dump_yaml", stop)
+    with pytest.raises(KeyboardInterrupt):
+        make_flow(tmp_path, host, _two_profiles(), metrics=metrics).run()
+    assert (run_dir / "metric_record.yaml").read_bytes() == old
+    assert (run_dir / load_yaml(run_dir / "metric_record.yaml", MetricRecord).diagnostics["share_parts"]).is_file()
+
+
+def test_extract_removes_an_old_table_of_its_version_that_its_record_does_not_name(tmp_path):
+    host, _ = _pilot(tmp_path)
+    tables = tmp_path / "results" / "runs" / "toy-r0000" / "diagnostics.toy-2"
+    tables.mkdir()
+    for name in ("share_parts.csv", "notes.csv"):
+        (tables / name).write_text("old\n")
+    failing = {**PARTS, "partition_key": "link"}              # the elements have no such column
+    _extract(tmp_path, host, metrics={**METRICS, "version": "toy-2", "metrics": [*METRICS["metrics"], failing]})
+    assert _metric_record(tmp_path, "toy-r0000").diagnostics == {}
+    assert [f.name for f in tables.iterdir()] == ["notes.csv"]
 
 
 def test_extract_needs_evaluations(tmp_path):

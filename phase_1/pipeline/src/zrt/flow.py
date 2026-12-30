@@ -45,9 +45,9 @@ import yaml
 from pydantic import ValidationError
 
 from .builder import ApplierRegistry, BuildError, RunBuilder, RunFolder
-from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings,
-                   Profile, RunFile, RunRecord, RunSettings, SearchResult, Strategy, dump_yaml, from_yaml_text,
-                   load_yaml, write_text_atomic, zone_problems)
+from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, MetricRecord, Model,
+                   PersonalSettings, Profile, RunFile, RunRecord, RunSettings, SearchResult, Strategy, dump_yaml,
+                   from_yaml_text, load_yaml, write_text_atomic, zone_problems)
 from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
 from .hosts import Host, files_are_here
 from .metrics import MetricExtractor, RunOutputs
@@ -530,9 +530,10 @@ class ExperimentFlow:
             return [f"the fixed knobs of the knob domains make no valid run: {_reasons(exc)}"]
         try:
             return registry.run_checks(run)
-        except Exception as exc:  # a check that needs a knob of the search
+        except Exception as exc:  # a check that needs a knob of the search, or a fault of a check
             log.warning("the checks of the appliers cannot run before the search (%s: %s); the builder calls them "
-                        "for every run", type(exc).__name__, exc)
+                        "for every run. If this error does not come from a free knob, every run of the search fails "
+                        "when it is built, after the reference run", type(exc).__name__, exc)
             return []
 
     def check(self) -> None:
@@ -932,7 +933,7 @@ class ExperimentFlow:
         except Exception as exc:  # one bad run must not stop the experiment
             log.warning("metrics of run %s cannot be extracted: %s", run.run_id, exc)
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")
-        dump_yaml(metrics, self._metric_path(run.run_id))
+        self._store_metrics(metrics, self._metric_path(run.run_id), self._run_dir(run.run_id) / "diagnostics")
         F = metrics.vector(objective_names)
         values = metrics.vector([m.name for m in constraints])
         if any(v is None for v in F + values):
@@ -953,6 +954,20 @@ class ExperimentFlow:
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")
         return Evaluation(run_id=run.run_id, profile=profile, status="completed",
                           objectives=[float(v) for v in F], constraints=G, profit=profit)
+
+    def _store_metrics(self, metrics: MetricRecord, path: Path, tables: Path) -> None:
+        """Write the metric record, then remove from `tables` the table of every metric that it does not name.
+
+        In this order a stop leaves no record that names a table that is gone.
+        """
+        dump_yaml(metrics, path)
+        for defn in self.definitions.metrics:
+            if defn.keep_parts and defn.name not in metrics.diagnostics:
+                try:
+                    (tables / f"{defn.name}.csv").unlink(missing_ok=True)
+                except OSError as exc:
+                    log.warning("run %s, metric %s: the old table of its parts stays: %s", metrics.run_id, defn.name,
+                                exc)
 
     # -- the experiment ----------------------------------------------------------------------------
 
@@ -1128,7 +1143,7 @@ class ExperimentFlow:
         except Exception as exc:  # one bad run must not stop the others
             done.left_out[run_id] = " ".join(f"{type(exc).__name__}: {exc}".split())
             return
-        dump_yaml(metrics, target)
+        self._store_metrics(metrics, target, tables)
         done.written.append(run_id)
         for name, reasons in metrics.missing.items():
             count, first = done.missing.get(name, (0, "; ".join(reasons)))
