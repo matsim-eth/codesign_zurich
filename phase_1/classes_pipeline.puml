@@ -575,6 +575,11 @@ package "zrt.executor" as P_exec {
     +job_id: str
     +folder: RunFolder
   }
+  class PollErrors << (D,#C7E3F0) >> {
+    +count: int
+    +limit: int
+    +add(exc, max_poll_errors) : None
+  }
   class ExecutorError
   class "executor functions" as F_exec << (M,#FFF3B0) >> {
     +clean_message(message, host, settings) : str
@@ -618,6 +623,7 @@ RunExecutor .down.> JobHandle
 RunExecutor .down.> F_slurm
 RunExecutor .down.> F_exec
 RunExecutor .down.> ExecutorError
+RunExecutor .down.> PollErrors
 RunExecutor .down.> RunRecord
 JobHandle -down-> RunFolder
 EvaluationFile -[hidden]right- F_flow
@@ -627,7 +633,8 @@ SearchDriver -[hidden]right- MetricExtractor
 MetricExtractor -[hidden]right- RunBuilder
 JobHandle -[hidden]right- F_slurm
 F_slurm -[hidden]right- F_exec
-F_exec -[hidden]right- ExecutorError
+F_exec -[hidden]right- PollErrors
+PollErrors -[hidden]right- ExecutorError
 ExecutorError -[hidden]right- Host
 Host -[hidden]right- RunRecord
 

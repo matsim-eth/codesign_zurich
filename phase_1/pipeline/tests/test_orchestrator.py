@@ -149,6 +149,18 @@ def test_ten_polling_errors_in_a_row_give_a_failed_record():
     assert from_yaml_text(host.files[folders[0].record_file], RunRecord).slurm_job_id == "1001"
 
 
+def test_an_error_that_is_not_of_the_host_gives_a_failed_record_after_ten_polls():
+    states = {"e1-r0001": ["COMPLETED"], "e1-r0002": ["RUNNING", "COMPLETED"]}
+    host, folders, ex, orch, ids = setup(states=states, n=2, max_parallel=2)
+    sleeps: list[float] = []
+    orch = Orchestrator(ex, 2, poll_seconds=3.0, sleep=sleeps.append)
+    host.files[folders[0].build_info_file] = "model_version: [not closed"
+    records = orch.run_all(folders)
+    assert records[0].status == "failed" and records[0].message.startswith("polling failed 10 times")
+    assert records[1].status == "completed"
+    assert len(sleeps) == 9
+
+
 def test_unknown_slurm_state_is_not_a_failure():
     host, folders, ex, orch, ids = setup(states={"e1-r0001": ["REVOKED", "REVOKED", "COMPLETED"]}, n=1)
     assert orch.run_all(folders)[0].status == "completed"

@@ -53,7 +53,8 @@ experiments need them.
 same library versions and the same operating system. The number of threads and the processor also change the last
 digits. So `zrt` fixes what depends on them: one thread, the oldest instruction set of the libraries on x86-64
 processors, and numpy and SciPy for 15 functions of PyTorch whose last digit differs between processors of Intel and of
-AMD. It overrides the settings of your shell. In your own script, import `zrt`
+AMD. It overrides the settings of your shell. The settings hold for the whole program that imports `zrt` and for the
+programs that it starts: their numerical libraries use one thread too. In your own script, import `zrt`
 before numpy, SciPy and PyTorch. The search result records everything that decides the arithmetic, in its fields
 `versions` and `platform`. Check: `platform` has `numerical_settings: one thread, baseline instruction set`.
 A computer with another operating system gives other last digits. The container of section 3.6 gives every computer the
@@ -333,7 +334,8 @@ message that names the run. Run the same command again: it goes on without a new
 run does not exist, the run counts as failed.
 
 **A lost connection.** A command that waits for a job asks Slurm for its state once a minute. A poll that fails is
-repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed.
+repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed. An error that does not come
+from the host, such as a run file that is not valid, ends the run after 10 failures in a row.
 
 **The lock.** Only one command runs on a results folder at a time. At its start, `zrt experiment` creates the file
 `flow.lock` in the results folder. It removes the file at its end, also after an error or Ctrl-C. If the file exists,
@@ -538,11 +540,13 @@ zrt experiment examples/game/experiment.yaml --host game --container
   entry `container` with the identity of the image.
 - The program in the container gets no key and needs no network; Docker switches its network off. The program outside
   makes the calls to Euler for it, with your SSH agent, as without a container.
-- The container sees these folders of your computer, and nothing else: the code of `zrt`, the folders of `PYTHONPATH`,
+- These folders of your computer are visible in the container: the code of `zrt`, the folders of `PYTHONPATH`,
   and the folders of the experiment file, of the knob domains, of the metric definitions and of the zones file, all
   read-only; with
   `--host local`, the root folder of the runs, read-only; the cache folder and the results folder, to write. A provider
   or an applier that reads a file of its own must find it in one of them.
+- The container is there for the equal result. It is no protection against wrong or harmful code: through the program
+  outside, the code inside can still run commands on the host and read files there, as without a container.
 - The packages in the container are those of `container/requirements.lock`. Your providers and appliers can import
   only these. The report builder runs outside the container, with the packages of your own environment.
 - The messages show the paths as the container sees them. On Windows, `/c/Users/...` is `C:\Users\...`.
