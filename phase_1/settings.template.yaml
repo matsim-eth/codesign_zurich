@@ -9,5 +9,5 @@ euler_share:         # the share that your jobs use (default public)
 runs_root:           # on Euler: the root folder of your runs
 scenario_dir:        # on Euler: the folder scenario of your clone of the model store
 results_store_dir:   # on the computer that runs the experiment: your clone of the results store
-local_cache_dir:     # on the computer that runs the experiment: a folder outside every git repository for the raw outputs of runs (default ~/.cache/zrt)
+local_cache_dir:     # on the computer that runs the experiment: a folder outside every git repository for the copies of the needed outputs, the files of the test game and, on Euler, the container image (default ~/.cache/zrt)
 jar_path:            # on Euler: the jar of the model, as the job script expands it (default $HOME/codesign_zurich/switzerland/target/switzerland.jar)

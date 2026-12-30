@@ -38,7 +38,7 @@
 \begin{document}
 \maketitle
 
-Status (22 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
+Status (29 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
 and the metrics. A template is a definition whose parameter values stay open. A knob is an input of the
 simulation that the municipality, the operator or the scenario sets. The file fixes no parameter value and no
 implementation. The person who designs an experiment chooses the parameter values. The person in charge of a
@@ -46,8 +46,8 @@ task decides its implementation and records it in \texttt{spec.tex}.
 
 \section*{Target}
 
-Let $X_M$ be the set of policies of the municipality, $X_O$ the set of strategies of the robotaxi operator and,
-for $x_M \in X_M$, $X_O(x_M) \subseteq X_O$ the strategies that $x_M$ allows. Let
+Let $X_M$ be the set of policies of the municipality, $X_O$, a topological space, the set of strategies of the
+robotaxi operator and, for $x_M \in X_M$, $X_O(x_M) \subseteq X_O$ the strategies that $x_M$ allows. Let
 $\mathcal{D} = \{(x_M, x_O) : x_M \in X_M,\ x_O \in X_O(x_M)\}$. Let $\Pi : \mathcal{D} \to \mathbb{R}$ be the
 operator's profit, $F : \mathcal{D} \to \mathbb{R}^k$ the municipality's objectives, each to be minimised,
 and $G : \mathcal{D} \to \mathbb{R}^h$ its constraints. Let $\varepsilon \ge 0$. Assume that, for every
@@ -90,12 +90,14 @@ tolerance $\delta$ on the objectives (Lorenzo, 11 and 22 Dec 2026).
   through the mode choice of MATSim, the agent-based transport simulator of the study.
   \item $\Pi$, $F$ and $G$ are expected values over the random seed of a run. One MATSim run at $(x_M, x_O)$, with
   its reference run, gives one noisy sample of them: the money flows and the metrics below.
-  \item $\delta_i$ is the smallest improvement of $F_i$ that counts. The person who designs an experiment chooses
-  $\delta$, for example from the spread of $F_i$ across seeds.
-  \item $P_\varepsilon$ can be empty under the assumption above. If $Q_\varepsilon \ne \emptyset$ and every $F_j$ is
-  bounded below on $\mathcal{D}$, then $P_{\varepsilon,\delta} \ne \emptyset$; every policy of
-  $Q_\varepsilon \setminus P_{\varepsilon,\delta}$ is beaten, in the sense of $\sqsubset_\delta$, by a policy of
-  $P_{\varepsilon,\delta}$; and $P_\varepsilon \subseteq P_{\varepsilon,\delta}$. The proof is checked in Lean
+  \item A policy $x'_M$ beats $x_M$ if $O_\varepsilon(x'_M) \sqsubset_\delta O_\varepsilon(x_M)$, that is, if, for
+  one $i$, every worst outcome of $x'_M$ is better than some worst outcome of $x_M$ by at least $\delta_i$ in $F_i$,
+  and not worse in the other objectives. The person who designs an experiment chooses $\delta$, for example from
+  the spread of $F_i$ across seeds.
+  \item $P_\varepsilon \subseteq P_{\varepsilon,\delta}$, and $P_\varepsilon$ can be empty under the assumption above. If
+  $Q_\varepsilon \ne \emptyset$ and every $F_j$ is bounded below on $\mathcal{D}$, then
+  $P_{\varepsilon,\delta} \ne \emptyset$, and a policy of $P_{\varepsilon,\delta}$ beats every policy of
+  $Q_\varepsilon \setminus P_{\varepsilon,\delta}$. The proofs are checked in Lean, a program that checks proofs
   (\path{phase_1/lean-audit/target-existence/}).
   \item The method that estimates $P_{\varepsilon,\delta}$ is in \texttt{spec.tex}, section \emph{Search driver}.
 \end{itemize}
@@ -133,18 +135,21 @@ People & Added demand: tourists, users of on-demand services & categorical: adde
   for a PT trip, the PT fare minus $\mathrm{incentive}(\text{trip}; d)$. A form uses only the trip attributes that
   the mode choice knows (Lorenzo, 10 Dec 2026).
   \item No player decides the people's knobs: they are scenario parameters $\omega$. $\Pi$, $F$, $G$ and
-  $P_\varepsilon$ depend on $\omega$.
+  $P_{\varepsilon,\delta}$ depend on $\omega$.
   \item With $0$ in the domain of $N$, the operator may run no vehicle.
-  \item $N$ counts the real fleet; a run with sample size $s$ simulates $s \cdot N$ vehicles.
+  \item The sample size $s$ is the share of the real population that a run simulates. $N$ counts the real fleet: a
+  run simulates $s \cdot N$ vehicles, rounded to the nearest integer.
   \item The service type (door-to-door or door-to-station) and the rebalancing of idle vehicles are settings that
-  each experiment fixes, not knobs (Lorenzo, 12 Dec 2026). $\Pi$, $F$, $G$ and $P_\varepsilon$ depend on them,
-  as on $\omega$.
+  each experiment fixes, not knobs (Lorenzo, 12 Dec 2026). So are the sample size $s$, the number of iterations
+  and the limit on the predicted wait for a robotaxi. $\Pi$, $F$, $G$ and $P_{\varepsilon,\delta}$ depend on all of
+  them, as on $\omega$.
 \end{itemize}
 
 \subsection*{Money flows}
 
-All flows are amounts per simulated day, measured in run $r$. A flow that is a sum over the persons or the
-vehicles of the sample is divided by the sample size $s$. A lump sum, such as a fixed fee per day, is not divided.
+All flows are amounts per simulated day, measured in run $r$. Each term of a flow that is a sum over the persons, the
+rides or the vehicles of the sample is divided by the sample size $s$. A lump sum, such as a fixed fee per day, is
+not divided.
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
@@ -178,14 +183,19 @@ come from the money flows. An input file gives its parameters, so a definition c
 Let $r$ be a run and $r_0$ the reference run of its experiment: the scenario of $r$, with no robotaxi and no
 knob of the municipality or of the operator (Lorenzo, 21 Dec 2026). In $r_0$, $d = 0$, also for PT trips. The
 tax, the subsidy and the service area concern the robotaxi only, so $r_0$ has none of them. The money flows of
-$r_0$ are zero. Let $E$ be the elements of a quantity
+$r_0$ are zero. Let $E(r)$ be the elements of a quantity
 (link-bins: a link, that is, a road segment of the network, in a time bin; vehicle passages; persons; PT
-link-bins), each with a value $y_e(r)$ and attributes. Let $E' = \{e \in E : \varphi(e)\}$ be the elements that
-the filter $\varphi$ keeps. Let $\{E'_j\}_{j \in J}$ be the parts of $E'$ that the key $\kappa$ sets. The parts
-are disjoint, except for sliding windows: an element enters every window that contains its time. A sum over
-overlapping windows ($\delta < \Delta$) counts an element once in every window that holds its time. Then:
+link-bins), each with a value $y_e(r)$ and attributes. Let $E'(r) = \{e \in E(r) : \varphi(e)\}$ be the elements
+that the filter $\varphi$ keeps. Let $\{E'_j(r)\}_{j \in J(r)}$ be the non-empty parts of $E'(r)$ that the key
+$\kappa$ sets.
+
+The time of a link-bin or of a stop-bin is the start of its bin. The windows of the key time bin are
+$[j\,\Delta_{\mathrm{step}},\ j\,\Delta_{\mathrm{step}} + \Delta)$, $j = 0, 1, \dots$, with $\Delta$ and
+$\Delta_{\mathrm{step}}$ multiples of $\Delta_0$, the width of the bins of the outputs. An element of $E'(r)$ enters
+every window that contains its time. So the parts are disjoint, except for sliding windows
+($\Delta_{\mathrm{step}} < \Delta$): a sum over them counts an element once in every window that holds its time. Then:
 \begin{gather*}
-m(r) = A_{\mathrm{out}}\Big(\big(A_{\mathrm{in}}\big((y_e(r), w^{\mathrm{in}}_e)_{e \in E'_j}\big),\ w^{\mathrm{out}}_j\big)_{j \in J}\Big), \\[1ex]
+m(r) = A_{\mathrm{out}}\Big(\big(A_{\mathrm{in}}\big((y_e(r), w^{\mathrm{in}}_e(r))_{e \in E'_j(r)}\big),\ w^{\mathrm{out}}_j(r)\big)_{j \in J(r)}\Big), \\[1ex]
 F_m = \sigma \cdot \begin{cases}
 m(r) & c = \text{none},\\
 m(r) - m(r_0) & c = \text{difference},\\
@@ -203,9 +213,9 @@ $m(r_0) > 0$; otherwise the metric is missing.
 \rowcolor{headgrey} Parameter & Symbol & Values \\
 \midrule
 \endhead
-Quantity & $y$ & the quantities of each metric, below, with their parameters (for example the pollutant $\pi$) \\
-Filter & $\varphi$ & area (a polygon), vehicle categories or modes, persons, time window $[a, b)$ \\
-Time bins & $\Delta$, $\delta$ & width $\Delta$, step $\delta$: $\delta = \Delta$ gives disjoint bins, $\delta < \Delta$ sliding windows \\
+Quantity & $y$ & the quantities of each metric, below, with their parameters (for example the pollutant $\pi$, or the vehicle categories that a link-bin counts) \\
+Filter & $\varphi$ & area (a polygon), vehicle categories or modes (of passages and rides), persons, time window $[a, b)$ \\
+Time bins & $\Delta$, $\Delta_{\mathrm{step}}$ & width $\Delta$, step $\Delta_{\mathrm{step}}$: $\Delta_{\mathrm{step}} = \Delta$ gives disjoint bins, $\Delta_{\mathrm{step}} < \Delta$ sliding windows \\
 Partition key & $\kappa$ & time bin, link, area, person group, none \\
 Inner aggregator & $A_{\mathrm{in}}$ & an aggregator over the elements of one part \\
 Outer aggregator & $A_{\mathrm{out}}$ & an aggregator over the parts \\
@@ -230,7 +240,7 @@ Aggregators of the values $y_i$ with weights $w_i \ge 0$:
 sum & $\sum_i y_i$ \\*
 mean & $\sum_i w_i y_i / \sum_i w_i$ \\*
 max, min & $\max_i y_i$, $\min_i y_i$ \\*
-quantile $\zeta$ & the $\zeta$-quantile of the distribution with mass $w_i$ at $y_i$ \\*
+quantile $\zeta$ & $\min\,\{y : \sum_{i : y_i \le y} w_i \ge \zeta \sum_i w_i\}$, $0 < \zeta < 1$ \\*
 share above $\theta$ & $\sum_{i : y_i > \theta} w_i / \sum_i w_i$ \\*
 power mean $\rho$ & $M_\rho(y) = (\sum_i w_i y_i^\rho / \sum_i w_i)^{1/\rho}$ for $y_i > 0$; $M_0$ is the geometric mean \\*
 Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\alpha y_i) / \sum_i w_i)$, $\alpha \ne 0$ \\
@@ -251,20 +261,20 @@ Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\a
   positive quantities.
   \item Inequality aversion (more weight on the worse elements): $\rho < 1$ or $\alpha > 0$ for a quantity to
   maximise; $\rho > 1$ or $\alpha < 0$ for a quantity to minimise.
-  \item A quantity is extensive when its element values add up over the vehicles, trips or rides of the sample
-  (counts, vehicle-hours, masses, passenger-km, fares in CHF). The element values of an extensive quantity are
-  divided by the sample size $s$, once, before the aggregation, as in the tables below. The finished metric is not
-  divided. Values of one person, money included, are not divided; a metric that sums them over persons is
-  extensive.
-  \item The element difference matches elements by identifier (person, link) in $r$ and $r_0$, and keeps only
-  the elements present in both runs. A quantity of counts lists every element, also those with value $0$.
+  \item The element values of an \emph{extensive} metric are divided by the sample size $s$, once, before the
+  aggregation; the finished metric is not divided. A metric is extensive if its elements are link-bins or stop-bins
+  and their values are counts or sums over the sample (vehicles, vehicle-hours, passenger-km, boardings); the tables below
+  show this division. A metric of persons, vehicle passages, rides or trips is extensive if $A_{\mathrm{in}}$ is the sum.
+  \item The element difference matches elements by identifier (a person; a link and its bin) in $r$ and $r_0$, keeps only
+  the elements present in both runs, and takes their attributes, parts and weights from $r$. A quantity of counts
+  lists every element, also those with value $0$.
 \end{itemize}
 
 \needspace{12\baselineskip}
 \subsection*{Congestion}
 
 Elements: road link-bins $(l, t)$: a link $l$ of length $\mathrm{len}(l)$ in a bin $t$ of width $\Delta_0$ of the
-outputs. Let $n(l,t)$ be the number of vehicles of the filtered categories that
+outputs. Let $n(l,t)$ be the number of vehicles of the chosen categories (a parameter of the quantity) that
 pass link $l$ in bin $t$, $n_{\mathrm{pcu}}(l,t)$ the same count in passenger-car units, $\tau(l,t)$ their
 mean travel time on $l$, with $\tau(l,t) = \tau_0(l)$ when $n(l,t) = 0$, $\tau_0(l) = \mathrm{len}(l)/u_0(l)$
 the free-flow travel time at the free-flow speed $u_0(l)$, and
@@ -291,10 +301,10 @@ Examples, with $\kappa$ = time bin:
 \rowcolors{2}{white}{rowblue}
 \begin{longtable}{L{4.2cm}L{3.0cm}L{2.8cm}L{1.4cm}L{2.4cm}}
 \toprule
-\rowcolor{headgrey} Definition & $y$ & $A_{\mathrm{in}}$ & $A_{\mathrm{out}}$ & $\Delta$, $\delta$ \\
+\rowcolor{headgrey} Definition & $y$ & $A_{\mathrm{in}}$ & $A_{\mathrm{out}}$ & $\Delta$, $\Delta_{\mathrm{step}}$ \\
 \midrule
 \endhead
-daily total delay & delay & sum & sum & $\delta = \Delta$ \\
+daily total delay & delay & sum & sum & $\Delta_{\mathrm{step}} = \Delta$ \\
 worst hour of the day & delay & sum & max & 1 h, 1 h \\
 worst one-hour window & delay & sum & max & 1 h, 15 min \\
 daily mean travel-time index & travel-time index & mean, inner weights volume & mean & 1 h, 1 h \\
@@ -306,8 +316,8 @@ share of congested link-hours & travel-time index & share above $\theta$ & mean 
 \needspace{12\baselineskip}
 \subsection*{Emissions}
 
-Elements: vehicle passages $(i, l, t)$. Let $\mu_\pi(i,l,t)$ be the mass of pollutant $\pi$ emitted by
-vehicle $i$ on link $l$ in bin $t$, and $y(i,l,t) = \mu_\pi(i,l,t)/s$.
+Elements: vehicle passages $(i, l, t)$: vehicle $i$ enters link $l$ at time $t$. The quantity is
+$y(i,l,t) = \mu_\pi(i,l,t)$, the mass of pollutant $\pi$ emitted on this passage.
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
@@ -325,7 +335,7 @@ factor & $\eta_\pi(\mathrm{type}(i))\,\mathrm{len}(l)$, with factors $\eta_\pi$ 
 \begin{itemize}
   \item Filters: area, vehicle categories (car, truck, bus, robotaxi). Parameters of the quantity: the pollutant
   $\pi$ and the model.
-  \item Example, the daily mass: $\kappa$ = time bin with $\delta = \Delta$, $A_{\mathrm{in}}$ = sum,
+  \item Example, the daily mass: $\kappa$ = time bin with $\Delta_{\mathrm{step}} = \Delta$, $A_{\mathrm{in}}$ = sum,
   $A_{\mathrm{out}}$ = sum.
 \end{itemize}
 
@@ -337,13 +347,13 @@ freight, cross-border and outside agents by their attributes).
 
 \begingroup\small
 \rowcolors{2}{white}{rowblue}
-\begin{longtable}{L{2.0cm}L{8.2cm}L{1.6cm}L{2.4cm}}
+\begin{longtable}{L{2.0cm}L{8.8cm}L{1.6cm}L{1.8cm}}
 \toprule
 \rowcolor{headgrey} Quantity & $y(p)$ & Unit & Sense \\
 \midrule
 \endhead
-utility & the utility of the person's selected plan (the plan of the day that the person executes) in the mode-choice model & utils & maximise \\*
-logsum & $\sum_{\text{tours}} \ln \sum_{\text{alternatives}} \exp(U)$, with $U$ the utility of an alternative of the tour in the mode-choice model & utils & maximise \\*
+utility & the utility of the person's selected plan (the plan of the day that the person executes) in the mode-choice model & utils (unit of utility) & maximise \\*
+logsum & $\sum_{\text{tours}} \ln \sum_{\text{alternatives}} \exp(U)$, with $U$ the utility of an alternative in the mode-choice model; a tour is a chain of trips, an alternative one choice of its modes & utils & maximise \\*
 travel time & the sum of the travel times of the person's trips & h & minimise \\*
 waiting time & the sum of the waiting times in PT legs and robotaxi rides & h & minimise \\
 \bottomrule
@@ -355,8 +365,7 @@ waiting time & the sum of the waiting times in PT legs and robotaxi rides & h & 
   with $\beta_c(p)$ the person's cost coefficient in the mode-choice model. A level of utility has no value in
   money.
   \item Partition key $\kappa$: groups by one attribute or by a product of attributes: income (quantiles), age
-  (bands), sex, employment, home district, PT quality class of the home, PT subscriptions; or none. The
-  population has no attribute for ethnicity or for how urgent a person's trips are.
+  (bands), sex, employment, home district, PT quality class of the home, PT subscriptions; or none.
   \item Example: $c$ = element difference (the change of each person), $A_{\mathrm{in}}$ = mean,
   $A_{\mathrm{out}}$ = $K_\alpha$ over the groups, with outer weights the group size.
 \end{itemize}
@@ -376,15 +385,16 @@ boardings, or PT trips with their fares.
 \endhead
 passenger-km & $q(l,t,\ell)\,\mathrm{len}(l)/s$ & passenger-km \\*
 boardings & the boardings at a stop in bin $t$ on line $\ell$, divided by $s$ & boardings \\*
-revenue & the fares of the PT trips, divided by $s$ & CHF \\
+revenue & the fare of the PT trip & CHF \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 \begin{itemize}
   \item Filters: area (links or stops in the polygon), lines or PT modes, time window.
-  \item Example: $\kappa$ = time bin with $\delta = \Delta$, $A_{\mathrm{in}}$ = sum, $A_{\mathrm{out}}$ = sum,
-  $c$ = difference, $\sigma$ = maximise. The rebound effect is $m(r) - m(r_0)$.
+  \item Example: $\kappa$ = time bin with $\Delta_{\mathrm{step}} = \Delta$, $A_{\mathrm{in}}$ = sum,
+  $A_{\mathrm{out}}$ = sum, $c$ = difference, $\sigma$ = maximise. The rebound effect (the change of PT
+  use) is $m(r) - m(r_0)$.
 \end{itemize}
 
 \subsection*{Money flows as metrics}
