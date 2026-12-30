@@ -25,6 +25,18 @@ package "zrt.data" as P_data {
     +network_calibration: list[str]
     +robotaxi_predictions: dict[str, float]
     +predicted_wait_limit_s: float
+    +service_type: ServiceType
+    +rebalancing: Rebalancing
+    +robotaxi_settings() : dict[str, KnobValue]
+  }
+  class ServiceType {
+    +form: str
+    +stations: list[str]
+  }
+  class Rebalancing {
+    +strategy: str
+    +params: dict[str, KnobValue]
+    +depots: list[str]
   }
   class Strategy {
     +knobs: dict[str, KnobValue]
@@ -112,6 +124,8 @@ PersonalSettings -[hidden]right- RunRecord
 RunRecord -[hidden]right- RunFile
 RunSettings -[hidden]right- Strategy
 Strategy -[hidden]right- D_other
+RunSettings -down-> ServiceType
+RunSettings -down-> Rebalancing
 MetricRecord -down-> MoneyFlows
 RunRecord -[hidden]right- MetricRecord
 MetricRecord -[hidden]right- F_data

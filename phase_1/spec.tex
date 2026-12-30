@@ -305,17 +305,18 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \texttt{-{}-config:<key> <value>} each), the runner options (\path{runner_options.yaml}, one
     \texttt{-{}-<name> <value>} each), the files that the knobs need, and \path{build_info.yaml}.
     \item The supplied config stays untouched: the run reads it with the overrides.
-    \item The settings become overrides directly (iterations, seed, threads, network calibration); each knob
-    that acts on the simulation needs the applier of its owner, or the build stops and names the knob. The tax and
-    the subsidy act on the money flows only, and need none.
+    \item The settings become overrides directly (iterations, seed, threads, network calibration). Each knob
+    that acts on the simulation, and each robotaxi setting that the run sets, needs the applier of its owner, or the
+    build stops and names the knob or the setting. The tax and the subsidy act on the money flows only, and need none.
     \item \textbf{Iterations} (Lorenzo, 30 Dec 2026): the setting \texttt{iterations} is the number of iterations, the
     iteration 0 included. Its default is 41, that is, the iterations 0 to 40 of the supplier's stored run. The digital
     twin computes from it the share of the persons who choose again in each iteration (section \emph{Reference
     configuration}); no key of the run file sets this share.
     \item The sample size belongs to the scenario: its population and its road capacities. When the config has the
     parameter \texttt{eqasim.sampleSize}, the builder stops if $s$ differs from it.
-    \item Owners add checks across knobs: an applier may have a method \texttt{check(run)}, which gives the problems of
-    the run; \texttt{ApplierRegistry.add\_check} adds a check that belongs to no applier.
+    \item Owners add checks across knobs and settings: an applier may have a method \texttt{check(run)}, which gives
+    the problems of the run. The builder calls it for each knob and each robotaxi setting of the run.
+    \texttt{ApplierRegistry.add\_check} adds a check that belongs to no applier.
   \end{itemize}
   \item \textbf{Reference run and runner options} (Lorenzo, 21 Dec 2026): a reference run has the scenario of the
   runs of its experiment, with no robotaxi and no knob of the municipality or of the operator. An applier may
@@ -325,8 +326,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \texttt{draft.add\_option(name, value, source)}, and \texttt{draft.file\_path} gives the path on the host of a file
   that it adds to the run folder, for example the fleet file of \texttt{-{}-drt-vehicles}; any other option name
   stops the build. The run file of a reference run refuses knobs of the municipality, as it refuses those of the
-  operator, and the builder does not call the appliers of the settings \texttt{robotaxi\_predictions} and
-  \texttt{predicted\_wait\_limit\_s} for a reference run (Lorenzo, 29 Dec 2026).
+  operator, and the builder does not call the appliers of the robotaxi settings (\texttt{robotaxi\_predictions},
+  \texttt{predicted\_wait\_limit\_s}, \texttt{service\_type} and \texttt{rebalancing}) for a reference run (Lorenzo,
+  29 Dec 2026).
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -872,7 +874,7 @@ One YAML file per run: the only source of the parameters of the run.
 \typerow{strategy of the municipality}{the values of $\gamma$, $\psi$ and $Z$; the form of the incentives with its values $d$}{each value in its knob domain; a form that the code implements}
 \typerow{strategy of the operator}{the values of $N$, the start points and the vehicle type; the form of the fare with its values $f$}{each value in its knob domain and in $X_O(x_M)$; a form that the code implements}
 \typerow{reference run}{the run $r_0$ that the comparisons use, or a mark that the run is itself a reference run}{a reference run has the scenario of the runs that compare with it, with no robotaxi and no knob of the municipality or of the operator (\texttt{scoping.tex}, \emph{Scheme}; Lorenzo, 21 Dec 2026)}
-\typerow{settings}{sample size $s$ (the share of the real population that the run simulates), number of iterations (default 41), random seed (each run has its own, section \emph{Experiment flow}), computing resources, code version, outputs to keep, network calibration (the components that it updates; none in the study runs), the robotaxi predictions of the first iteration and the limit on the predicted wait. The service type and the rebalancing follow (Jira task \emph{Service type and rebalancing as run settings})}{the outputs to keep include those that the metric definitions need; $s$ equals the sample size of the scenario (\texttt{eqasim.sampleSize} in its config)}
+\typerow{settings}{sample size $s$ (the share of the real population that the run simulates), number of iterations (default 41), random seed (each run has its own, section \emph{Experiment flow}), computing resources, code version, outputs to keep, network calibration (the components that it updates; none in the study runs), and the robotaxi settings: the predictions of the first iteration, the limit on the predicted wait, the service type with its stations, the rebalancing with its parameters and depots. Without a robotaxi setting, the run keeps what the scenario has}{the outputs to keep include those that the metric definitions need; $s$ equals the sample size of the scenario (\texttt{eqasim.sampleSize} in its config)}
 \tabend
 
 Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{experiment}, \texttt{scenario} (\texttt{model\_tag},
@@ -880,7 +882,9 @@ Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{experiment}, \texttt{scen
 \texttt{knobs} and \texttt{forms}), \texttt{is\_reference}, \texttt{reference\_run}, and \texttt{settings}
 (\texttt{sample\_size}, \texttt{iterations}, \texttt{seed}, \texttt{resources}, \texttt{code\_version},
 \texttt{outputs\_to\_keep}, \texttt{network\_calibration}, \texttt{robotaxi\_predictions},
-\texttt{predicted\_wait\_limit\_s}). The knobs are \texttt{tax\_rates}, \texttt{subsidy\_rates},
+\mbox{\texttt{predicted\_wait\_limit\_s}}, \texttt{service\_type} with \texttt{form} and \texttt{stations}, and
+\texttt{rebalancing} with \texttt{strategy}, \texttt{params} and \texttt{depots}). The knobs are
+\texttt{tax\_rates}, \texttt{subsidy\_rates},
 \texttt{incentives}, \texttt{service\_area}, \texttt{fleet\_size}, \texttt{start\_points}, \texttt{vehicle\_type},
 \texttt{fare}, \texttt{utility\_weights} and \texttt{added\_demand}.
 
@@ -889,7 +893,10 @@ The keys of \texttt{resources} are \texttt{cpus}, \texttt{mem\_per\_cpu\_mb}, \t
 settings.
 
 Constraints (Lorenzo, 21 Dec 2026): the sample size lies in $(0, 1]$; the code version is a git commit (7 to 40
-hexadecimal digits); the Java heap is below the job memory. A flow that runs as a job on the public share stops
+hexadecimal digits); the Java heap is below the job memory. The \texttt{form} of the service type is
+\texttt{door-to-door}, without stations, or \texttt{door-to-station}, with at least one station. The appliers of the
+owners give the names of the stations, the strategy, its parameters and the depots their meaning. A flow that runs as
+a job on the public share stops
 before its reference run if a run asks for more than 47 cores (subsection \emph{What the Euler facts mean for the
 study}).
 
@@ -1675,10 +1682,9 @@ chooses the implementation and records it here.
   \item \textbf{Today}: the supplied example runs door-to-door (scheme \texttt{door2door}). The robotaxi tools
   also offer a stop-based scheme, \texttt{stopbased}, and eqasim can run the robotaxi as a feeder to PT stations
   (\path{core/simulation/modes/feeder_drt}; \path{docs/on_demand_mobility.md}).
-  \item \textbf{Reads}: the service type and, for door-to-station, the stations, from a run setting that the
-  applier of the owner applies (Lorenzo, 21 Dec 2026; Jira task \emph{Service type and rebalancing as run
-  settings}).
-  \item \textbf{Applier}: the run setting of the service type (Stef).
+  \item \textbf{Reads}: the service type and, for door-to-station, the stations, from the run setting
+  \texttt{service\_type} (section \emph{Run file}; Lorenzo, 21 Dec 2026).
+  \item \textbf{Applier}: the run setting \texttt{service\_type} (Stef).
   \item \textbf{Changes}: where people board and leave the robotaxi, and their walks to and from it.
   \item \textbf{Writes}: nothing new is required: the rides file holds the origin and destination links.
   \item \textbf{Jira}: task \emph{Service type: door-to-door or door-to-station}.
@@ -1725,10 +1731,9 @@ chooses the implementation and records it here.
   \item \textbf{Today}: the robotaxi setup rebalances every 1800 s on a 500 m grid (section \emph{Existing
   components used by the study}). In the supplied example, idle vehicles do not return to depots
   (\path{idleVehiclesReturnToDepots} false).
-  \item \textbf{Reads}: the rebalancing strategy with its parameters, and the depots, from a run setting that
-  the applier of the owner applies (Lorenzo, 21 Dec 2026; Jira task \emph{Service type and rebalancing as run
-  settings}).
-  \item \textbf{Applier}: the run setting of the rebalancing (Kimia).
+  \item \textbf{Reads}: the rebalancing strategy with its parameters, and the depots, from the run setting
+  \texttt{rebalancing} (section \emph{Run file}; Lorenzo, 21 Dec 2026).
+  \item \textbf{Applier}: the run setting \texttt{rebalancing} (Kimia).
   \item \textbf{Changes}: the empty moves of the fleet.
   \item \textbf{Writes}: nothing new is required: the vehicle movements hold the empty moves.
   \item \textbf{Jira}: task \emph{Rebalancing and depots}.
@@ -1818,6 +1823,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#16 to \#19 (sections \emph{Run executor} and \emph{Search result}): a poll that fails for a reason other than the host ends the run after 10 failures in a row; the checksum of the code in a search result leaves out the command line, the report and the start of the container; the test of the vector functions also passes on a computer without Intel MKL; the workflow on GitHub names its two actions by commit; \texttt{scoping.tex} says which metrics are not extensive; 804 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/classes_pipeline.puml}, \path{.github/workflows/zrt-container.yml}}{\texttt{b28e59e4f}}
 \quadrow{30 Dec 2026}{The command \texttt{zrt extract} (Jira task \emph{Command that computes the metrics of finished runs again (zrt extract)}; sections \emph{Experiment flow}, \emph{Results folder} and \emph{Metric record}): it computes the metrics and the money flows of the completed runs of an experiment again, with changed metric definitions, and writes the new records beside the old ones; 828 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{7f41ad88a}}
 \quadrow{30 Dec 2026}{Metrics from the money flows (Jira task \emph{Metrics from the money flows $\Pi$ and $B$}; sections \emph{Metric definitions}, \emph{Metric extraction} and \emph{Test game}): a metric with the key \texttt{money\_flow} takes the value of $\Pi$ or $B$, with its sense, role and bound; 857 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{a1fac1115}}
+\quadrow{30 Dec 2026}{The service type and the rebalancing (Jira task \emph{Service type and rebalancing as run settings}; sections \emph{Run builder}, \emph{Run file}, \emph{Service type} and \emph{Rebalancing}): two run settings, \texttt{service\_type} and \texttt{rebalancing}, each applied by the applier of its owner; the pre-flight check and the builder read the robotaxi settings in one place, so the check also finds a missing applier when the limit on the predicted wait is 0 s; 875 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{c20eaae9a}}
 \tabend
 
 \needspace{0.4\textheight}
