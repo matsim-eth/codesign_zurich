@@ -278,6 +278,15 @@ def test_swapped_objectives_keep_their_values_under_their_names():
         assert x["feasible"] == y["feasible"]
 
 
+@pytest.mark.parametrize("index, role", [(0, "objective"), (2, "constraint")])
+def test_the_true_answer_refuses_a_money_flow_metric(index, role):
+    d = defs()
+    d.metrics[index] = MetricDefinition(name="budget", money_flow="B", sense="maximise", role=role,
+                                        bound=1.0 if role == "constraint" else None)
+    with pytest.raises(ValueError, match="metric 'budget' has money_flow: B, which the true answer does not support"):
+        tr.Mapping.from_definitions(d)
+
+
 def test_one_objective_alone_is_the_one_of_its_provider():
     one = defs()
     one.metrics = one.metrics[1:]                              # the utility of low income and the constraint

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -506,6 +508,68 @@ def test_extractor_money_flow_missing_outputs(tmp_path):
     ext = MetricExtractor(definitions(money), lambda p: ToyQuantity() if p == "toy:Q" else Needy({"R": 1.0}))
     rec = ext.extract(make_run(), r, r)
     assert rec.money_flows is None and rec.missing["money_flows"] == ["trips.csv"]
+
+
+def money_flow_definitions():
+    from zrt.data import MoneyFlowDefinition, MoneyFlowsDefinition
+
+    def mf(flow):
+        return MoneyFlowDefinition(provider=f"toy:{flow}", params={"flow": flow})
+
+    money = MoneyFlowsDefinition(vat_rate=0.1, tax=mf("T"), subsidy=mf("S"), incentives=mf("I"),
+                                 revenue=mf("R"), operating_cost=mf("C"))
+    kw = dict(role="diagnostic")
+    return MetricDefinitions(experiment="x", version="v1", money_flows=money, metrics=[
+        MetricDefinition(name="profit_min", money_flow="Pi", sense="minimise", **kw),
+        MetricDefinition(name="profit_max", money_flow="Pi", sense="maximise", **kw),
+        MetricDefinition(name="budget", money_flow="B", sense="maximise", role="constraint", bound=-3.0, unit="CHF"),
+        MetricDefinition(name="budget_min", money_flow="B", sense="minimise", role="objective"),
+    ])
+
+
+class TripsFlow(FlowProvider):
+    needed_outputs = ["trips.csv"]
+
+
+def test_extractor_takes_a_metric_from_the_money_flows(tmp_path):
+    prov = FlowProvider({"T": 10.0, "S": 4.0, "I": 2.0, "R": 110.0, "C": 50.0})
+    r = make_outputs(tmp_path, "r", [1.0])
+    rec = MetricExtractor(money_flow_definitions(), lambda p: prov).extract(make_run(), r, r)
+    # per whole population (s = 0.5): T 20, S 8, I 4, R 200, C 100; Pi = 88, B = 8
+    assert rec.vector(["profit_min", "profit_max", "budget", "budget_min"]) == pytest.approx([88.0, -88.0, -8.0, 8.0])
+    assert list(rec.values) == ["profit_min", "profit_max", "budget", "budget_min"]
+    budget = rec.values["budget"]
+    assert (budget.role, budget.bound, budget.unit) == ("constraint", -3.0, "CHF")
+    assert rec.missing == {}
+
+
+def test_extractor_money_flow_metric_without_money_flows_gives_the_reason(tmp_path):
+    r = make_outputs(tmp_path, "r", [1.0])
+    ext = MetricExtractor(money_flow_definitions(), lambda p: TripsFlow({}))
+    rec = ext.extract(make_run(), r, r)
+    assert rec.money_flows is None and rec.values["budget"].value is None
+    assert rec.missing["money_flows"] == ["trips.csv"]
+    assert rec.missing["budget"] == ["money flow B: trips.csv"]
+    assert rec.missing["profit_min"] == ["money flow Pi: trips.csv"]
+
+
+def test_extractor_money_flow_metrics_of_the_reference_run_are_plus_zero(tmp_path):
+    r = make_outputs(tmp_path, "r", [1.0])
+    run = make_run().model_copy(update={"is_reference": True, "reference_run": None})
+    rec = MetricExtractor(money_flow_definitions(), lambda p: TripsFlow({})).extract(run, r, None)
+    values = [v.value for v in rec.values.values()]
+    assert values == [0.0] * 4 and all(math.copysign(1.0, v) == 1.0 for v in values)
+    assert rec.missing == {}
+
+
+def test_extractor_money_flow_metrics_without_a_robotaxi(tmp_path):
+    prov = FlowProvider({"I": 2.0})          # only the incentives are asked
+    r = make_outputs(tmp_path, "r", [1.0])
+    run = make_run().model_copy(update={"operator": Strategy(knobs={"fleet_size": 0})})
+    assert not run.has_robotaxi
+    rec = MetricExtractor(money_flow_definitions(), lambda p: prov).extract(run, r, r)
+    assert rec.vector(["profit_min", "profit_max", "budget", "budget_min"]) == [0.0, 0.0, 4.0, -4.0]
+    assert math.copysign(1.0, rec.values["profit_max"].value) == 1.0
 
 
 class Broken(ToyQuantity):

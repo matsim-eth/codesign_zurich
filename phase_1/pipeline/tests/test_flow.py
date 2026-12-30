@@ -337,6 +337,20 @@ def test_constraint_holds_value_minus_bound(tmp_path):
     assert bad.constraints[0] == pytest.approx(toy_car(0.9, 0.9, 4.0) - 0.1) and bad.constraints[0] > 0
 
 
+def test_the_net_budget_of_the_money_flows_is_a_constraint(tmp_path):
+    metrics = dict(METRICS)
+    metrics["metrics"] = METRICS["metrics"] + [
+        {"name": "budget", "money_flow": "B", "sense": "maximise", "role": "constraint", "bound": 0.5}]
+    metrics["money_flows"] = {**METRICS["money_flows"], "incentives": {"provider": "toy:cost"}}
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {}, metrics=metrics)
+    assert flow.preflight() == []
+    flow.check()
+    ev = flow.simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    # I = cost 0.1 per sample of 0.1 = 1.0, T = S = 0: B = -1, G = -B - bound = 0.5
+    assert ev.status == "completed" and ev.constraints == pytest.approx([0.5])
+
+
 # -- checkpoint and resume -----------------------------------------------------------------------------
 
 def test_evaluations_are_written_after_each_batch(tmp_path):

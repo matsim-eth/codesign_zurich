@@ -463,6 +463,57 @@ def test_metric_definitions_collection():
         MetricDefinitions(experiment="e", version="1", metrics=[], money_flows={"vat_rate": -1})
 
 
+def money_metric(**kw) -> dict:
+    base = dict(name="m1", money_flow="B", sense="maximise", role="objective")
+    base.update(kw)
+    return base
+
+
+@pytest.mark.parametrize("extra", [{}, {"money_flow": "Pi"}, {"role": "constraint", "bound": 5.0},
+                                   {"role": "diagnostic", "unit": "CHF"},
+                                   {"extensive": False, "comparison": "none"}])
+def test_a_money_flow_metric_needs_no_provider_and_no_aggregator(extra):
+    m = MetricDefinition(**money_metric(**extra))
+    assert m.provider is None and m.inner_aggregator is None and m.outer_aggregator is None
+    assert MetricDefinition.model_validate(m.model_dump(mode="json")) == m
+
+
+@pytest.mark.parametrize("given, data", [("both", metric(money_flow="B")),
+                                         ("neither", money_metric(money_flow=None))])
+def test_a_metric_has_exactly_one_of_provider_and_money_flow(given, data):
+    with pytest.raises(ValidationError, match=f"metric 'm1' has {given} of the keys provider and money_flow"):
+        MetricDefinition(**data)
+
+
+@pytest.mark.parametrize("key", ["inner_aggregator", "outer_aggregator"])
+def test_a_metric_with_a_provider_needs_both_aggregators(key):
+    data = metric()
+    del data[key]
+    with pytest.raises(ValidationError, match=f"metric 'm1' has a provider and needs {key}"):
+        MetricDefinition(**data)
+
+
+@pytest.mark.parametrize("key, value", [
+    ("quantity_params", {"a": 1}), ("filter", {"values": {"mode": ["car"]}}), ("time_bins", {"width_s": 60}),
+    ("partition_key", "mode"), ("inner_aggregator", {"name": "sum"}), ("outer_aggregator", {"name": "sum"}),
+    ("weights", "w"), ("outer_weights", "count"), ("extensive", True), ("comparison", "difference"),
+])
+def test_a_money_flow_metric_refuses_the_keys_of_the_scheme(key, value):
+    with pytest.raises(ValidationError, match=f"money flow B, to which these keys do not apply: {key}; leave"):
+        MetricDefinition(**money_metric(**{key: value}))
+
+
+def test_a_money_flow_metric_names_every_key_that_does_not_apply():
+    with pytest.raises(ValidationError, match="do not apply: weights, extensive, comparison; leave them out"):
+        MetricDefinition(**money_metric(weights="w", extensive=True, comparison="ratio"))
+
+
+def test_a_money_flow_metric_needs_money_flows_in_the_file():
+    with pytest.raises(ValidationError, match="metric 'm1' has money_flow: B, but the file has no money_flows"):
+        MetricDefinitions(experiment="e", version="1", metrics=[money_metric()])
+    MetricDefinitions(experiment="e", version="1", metrics=[money_metric()], money_flows={"vat_rate": 0.0})
+
+
 # ---------------------------------------------------------------- search result, experiment
 
 

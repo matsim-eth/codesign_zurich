@@ -212,6 +212,10 @@ class Mapping:
                  f"and the constraint provider {_CONSTRAINT_PROVIDER}, each once")
         if not objs:
             raise ValueError(f"the metric definitions have no objective; {known}")
+        for m in [*objs, *cons]:
+            if m.money_flow is not None:
+                raise ValueError(f"metric '{m.name}' has money_flow: {m.money_flow}, which the true answer does not "
+                                 f"support; {known}")
         index: list[int] = []
         for m in objs:
             i = _OBJECTIVE_PROVIDERS.get(m.provider)
