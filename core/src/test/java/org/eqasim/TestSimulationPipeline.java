@@ -100,6 +100,8 @@ public class TestSimulationPipeline {
         if(lastIteration != null) {
             config.controller().setLastIteration(lastIteration);
         }
+        // MATSim's DRT module leaves the files of its pictures open, and Windows does not delete open files
+        config.controller().setCreateGraphsInterval(0);
         EqasimConfigGroup.get(config).setTravelTimeRecordingInterval(1000);
 
         Scenario scenario = ScenarioUtils.createScenario(config);
@@ -548,6 +550,9 @@ public class TestSimulationPipeline {
                 "--eqasim-configurator", TestConfigurator.class.getName(),
                 "--simulate-after", TestRunSimulation.class.getName()
         });
+
+        // The simulation after the mode choice writes its messages to its own log file
+        assert new File("melun_test/output_mode_choice/sim/logfile.log").length() > 0;
     }
 
     public static class TestRunSimulation {
