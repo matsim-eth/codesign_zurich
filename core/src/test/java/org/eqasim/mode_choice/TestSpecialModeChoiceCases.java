@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 
 import org.apache.commons.io.FileUtils;
 import org.eqasim.TestConfigurator;
+import org.eqasim.core.components.calibration.CalibrationConfigGroup;
 import org.eqasim.core.components.config.EqasimConfigGroup;
 import org.eqasim.core.components.raptor.EqasimRaptorConfigGroup;
 import org.eqasim.core.misc.InjectorBuilder;
@@ -161,6 +162,8 @@ public class TestSpecialModeChoiceCases {
 		new GenerateConfig(cmd, "", 1.0, 1, 1).run(config);
 		config.addModule(new EqasimRaptorConfigGroup());
 		config.removeModule(EqasimTerminationConfigGroup.GROUP_NAME);
+		// its module needs the optimizer and the writer that only a scenario package binds
+		config.removeModule(CalibrationConfigGroup.GROUP_NAME);
 
 		// Make sure the two relevant options (walk vs. bike) both get zero utility
 		DiscreteModeChoiceConfigGroup.getOrCreate(config).setModeAvailability("static");

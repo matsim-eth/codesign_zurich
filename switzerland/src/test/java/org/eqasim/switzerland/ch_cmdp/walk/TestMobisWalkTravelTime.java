@@ -28,7 +28,7 @@ public class TestMobisWalkTravelTime {
         assertEquals(1.4299713498762905, model.speed(.002), 0);
         assertEquals(1.4299713498762905, model.speed(-.002), 0);
         assertEquals(0, model.travelTime(0, 0), 0);
-        assertThrows(IllegalArgumentException.class, () -> model.travelTime(0, 1));
+        assertEquals(0, model.travelTime(0, 1), 0); // a walk shorter than 1 m takes no time, whatever its height
         assertThrows(IllegalArgumentException.class, () -> new MobisWalkTravelTime(0, 3, 1, .002, 1.3));
     }
 

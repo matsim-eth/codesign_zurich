@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotEquals;
 
+import org.eqasim.core.components.network_calibration.demand_calibration.agent_ascs.AgentAscsCalibrationConfigGroup;
 import org.eqasim.core.components.network_calibration.demand_calibration.agent_ascs.PopulationGroups;
 import org.junit.Test;
 import org.matsim.api.core.v01.Coord;
@@ -19,8 +20,10 @@ public class TestPopulationGroups {
     public void testStartsWithInitialCellGrid() {
         Scenario scenario = ScenarioUtils.createScenario(ConfigUtils.createConfig());
 
+        // one cell of the initial grid further to the east
+        double cellSize = new AgentAscsCalibrationConfigGroup().getInitialCellSize();
         Person first = addPerson(scenario, "first", 1_000.0, 1_000.0);
-        Person second = addPerson(scenario, "second", 15_000.0, 1_000.0);
+        Person second = addPerson(scenario, "second", 1_000.0 + cellSize, 1_000.0);
 
         PopulationGroups groups = PopulationGroups.build(scenario, 1.0, false);
 
