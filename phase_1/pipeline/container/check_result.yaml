@@ -614,12 +614,14 @@ evaluations:
   profile:
     municipality:
       knobs:
-        tax_rates: 0.055936508750071806
+        tax_rates: 0.0
         subsidy_rates: 0.0
         incentives:
         - 2.0
-        - 0.2380691960316087
-        service_area: []
+        - 1.536939220161287
+        service_area:
+        - centre
+        - outer
       forms:
         incentives: flat_per_trip
     operator:
@@ -637,21 +639,23 @@ evaluations:
     seed: null
   status: completed
   objectives:
-  - -1075.0
-  - -0.8396923724981837
+  - -851.0
+  - -0.9765179142546985
   constraints:
-  - 1832.0
+  - 1758.0
   profit: 0.0
 - run_id: game-quick-r0019
   profile:
     municipality:
       knobs:
-        tax_rates: 0.055936508750071806
+        tax_rates: 0.0
         subsidy_rates: 0.0
         incentives:
         - 2.0
-        - 0.2380691960316087
-        service_area: []
+        - 1.536939220161287
+        service_area:
+        - centre
+        - outer
       forms:
         incentives: flat_per_trip
     operator:
@@ -669,22 +673,23 @@ evaluations:
     seed: null
   status: completed
   objectives:
-  - -811.0
-  - -0.8767346484089096
+  - -1175.0
+  - -0.9893437787987671
   constraints:
-  - 1744.0
+  - 1850.0
   profit: 0.0
 - run_id: game-quick-r0020
   profile:
     municipality:
       knobs:
-        tax_rates: 0.21606403346045644
+        tax_rates: 0.3628412613430414
         subsidy_rates: 0.0
         incentives:
-        - 2.0
-        - 0.196048223452599
+        - 1.9840426366789907
+        - 0.29337588453140767
         service_area:
-        - centre
+        - inner
+        - outer
       forms:
         incentives: flat_per_trip
     operator:
@@ -702,22 +707,89 @@ evaluations:
     seed: null
   status: completed
   objectives:
-  - -997.0
-  - -1.0508449776853541
+  - -973.0
+  - -0.968206982369646
   constraints:
-  - 1800.0
+  - 1781.2394703193668
   profit: 0.0
 - run_id: game-quick-r0021
   profile:
     municipality:
       knobs:
-        tax_rates: 0.21606403346045644
+        tax_rates: 0.3628412613430414
+        subsidy_rates: 0.0
+        incentives:
+        - 1.9840426366789907
+        - 0.29337588453140767
+        service_area:
+        - inner
+        - outer
+      forms:
+        incentives: flat_per_trip
+    operator:
+      knobs:
+        fleet_size: 0
+        vehicle_type: small
+        fare:
+        - 0.0
+        - 0.0
+        start_points:
+          rule: uniform_in_service_area
+          params: {}
+      forms:
+        fare: base_plus_distance
+    seed: null
+  status: completed
+  objectives:
+  - -985.0
+  - -0.9526556603145826
+  constraints:
+  - 1783.2235129560459
+  profit: 0.0
+- run_id: game-quick-r0022
+  profile:
+    municipality:
+      knobs:
+        tax_rates: 0.38293109929843117
         subsidy_rates: 0.0
         incentives:
         - 2.0
-        - 0.196048223452599
+        - 0.18984935803568775
         service_area:
-        - centre
+        - inner
+      forms:
+        incentives: flat_per_trip
+    operator:
+      knobs:
+        fleet_size: 0
+        vehicle_type: small
+        fare:
+        - 0.0
+        - 2.0
+        start_points:
+          rule: uniform_in_service_area
+          params: {}
+      forms:
+        fare: base_plus_distance
+    seed: null
+  status: completed
+  objectives:
+  - -1016.0
+  - -0.9760389465589467
+  constraints:
+  - 1798.0
+  profit: 0.0
+- run_id: game-quick-r0023
+  profile:
+    municipality:
+      knobs:
+        tax_rates: 0.38293109929843117
+        subsidy_rates: 0.0
+        incentives:
+        - 2.0
+        - 0.18984935803568775
+        service_area:
+        - inner
       forms:
         incentives: flat_per_trip
     operator:
@@ -726,41 +798,6 @@ evaluations:
         vehicle_type: large
         fare:
         - 8.0
-        - 0.0
-        start_points:
-          rule: uniform_in_service_area
-          params: {}
-      forms:
-        fare: base_plus_distance
-    seed: null
-  status: completed
-  objectives:
-  - -1252.0
-  - -0.9755202712678357
-  constraints:
-  - 1850.0
-  profit: 0.0
-- run_id: game-quick-r0022
-  profile:
-    municipality:
-      knobs:
-        tax_rates: 0.3470713594453799
-        subsidy_rates: 0.0
-        incentives:
-        - 2.0
-        - 1.1032854431475991
-        service_area:
-        - centre
-        - inner
-        - outer
-      forms:
-        incentives: flat_per_trip
-    operator:
-      knobs:
-        fleet_size: 0
-        vehicle_type: small
-        fare:
-        - 8.0
         - 2.0
         start_points:
           rule: uniform_in_service_area
@@ -770,45 +807,10 @@ evaluations:
     seed: null
   status: completed
   objectives:
-  - -1162.0
-  - -0.8689922997545594
+  - -1174.0
+  - -0.9635862987636585
   constraints:
-  - 1842.0
-  profit: 0.0
-- run_id: game-quick-r0023
-  profile:
-    municipality:
-      knobs:
-        tax_rates: 0.3470713594453799
-        subsidy_rates: 0.0
-        incentives:
-        - 2.0
-        - 1.1032854431475991
-        service_area:
-        - centre
-        - inner
-        - outer
-      forms:
-        incentives: flat_per_trip
-    operator:
-      knobs:
-        fleet_size: 0
-        vehicle_type: small
-        fare:
-        - 8.0
-        - 0.0
-        start_points:
-          rule: uniform_in_service_area
-          params: {}
-      forms:
-        fare: base_plus_distance
-    seed: null
-  status: completed
-  objectives:
-  - -835.0
-  - -0.9870611452637057
-  constraints:
-  - 1768.0
+  - 1836.0
   profit: 0.0
 policies:
 - policy:
@@ -858,6 +860,294 @@ policies:
       fare: base_plus_distance
   worst_responses:
   - knobs:
+      fleet_size: 2
+      vehicle_type: small
+      fare:
+      - 6.052877426147461
+      - 1.5525726079940796
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  worst_outcomes:
+  - - -668.2695107086281
+    - -0.7060696045797539
+  outcome_std:
+  - - 202.81107796654788
+    - 0.07732207076918135
+  feasible: false
+  best_response_probability:
+  - 0.15234375
+  - 0.109375
+  - 0.09765625
+  feasible_probability: 0.0
+- policy:
+    knobs:
+      tax_rates: 0.2518812894821167
+      subsidy_rates: 0.0
+      incentives:
+      - 0.9167755246162415
+      - 1.729765772819519
+      service_area:
+      - centre
+      - outer
+    forms:
+      incentives: flat_per_trip
+  best_responses:
+  - knobs:
+      fleet_size: 12
+      vehicle_type: small
+      fare:
+      - 6.646470546722412
+      - 0.3033040463924408
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 14
+      vehicle_type: small
+      fare:
+      - 6.258940696716309
+      - 0.31768280267715454
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 17
+      vehicle_type: small
+      fare:
+      - 7.124794006347656
+      - 0.6753153204917908
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 21
+      vehicle_type: small
+      fare:
+      - 6.471674919128418
+      - 0.2491397261619568
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 25
+      vehicle_type: small
+      fare:
+      - 7.144596099853516
+      - 0.7596016526222229
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 26
+      vehicle_type: small
+      fare:
+      - 6.521329879760742
+      - 0.8108736276626587
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 29
+      vehicle_type: small
+      fare:
+      - 7.846898078918457
+      - 0.19591845571994781
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 34
+      vehicle_type: small
+      fare:
+      - 6.748102188110352
+      - 0.6289271116256714
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 37
+      vehicle_type: small
+      fare:
+      - 7.883667945861816
+      - 0.3621140420436859
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 38
+      vehicle_type: small
+      fare:
+      - 7.019759654998779
+      - 0.2510603666305542
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 40
+      vehicle_type: small
+      fare:
+      - 6.791831016540527
+      - 1.0769599676132202
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 47
+      vehicle_type: small
+      fare:
+      - 7.249888896942139
+      - 0.18288101255893707
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  worst_responses:
+  - knobs:
+      fleet_size: 12
+      vehicle_type: small
+      fare:
+      - 6.646470546722412
+      - 0.3033040463924408
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 17
+      vehicle_type: small
+      fare:
+      - 7.124794006347656
+      - 0.6753153204917908
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 25
+      vehicle_type: small
+      fare:
+      - 7.144596099853516
+      - 0.7596016526222229
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 29
+      vehicle_type: small
+      fare:
+      - 7.846898078918457
+      - 0.19591845571994781
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 37
+      vehicle_type: small
+      fare:
+      - 7.883667945861816
+      - 0.3621140420436859
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 47
+      vehicle_type: small
+      fare:
+      - 7.249888896942139
+      - 0.18288101255893707
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  worst_outcomes:
+  - - -730.5272746058347
+    - -0.3436164856543022
+  - - -764.6587168990335
+    - -0.3004035204016069
+  - - -907.3120993825167
+    - -0.2740763040296012
+  - - -967.5228634729297
+    - -0.24333795243554246
+  - - -1068.7722995936438
+    - -0.21822038538463417
+  - - -1218.8808840799497
+    - -0.20707359319515228
+  outcome_std:
+  - - 193.22305225239205
+    - 0.11917897629400435
+  - - 179.61865863224767
+    - 0.13219398726801262
+  - - 152.19764196291396
+    - 0.12628892642439782
+  - - 163.052464651095
+    - 0.15793013876837614
+  - - 134.0785030335955
+    - 0.15436313811535596
+  - - 110.71428246944171
+    - 0.12229761547990362
+  feasible: false
+  best_response_probability:
+  - 0.10546875
+  - 0.0859375
+  - 0.03515625
+  - 0.11328125
+  - 0.03515625
+  - 0.03515625
+  - 0.14453125
+  - 0.05078125
+  - 0.12890625
+  - 0.08203125
+  - 0.0390625
+  - 0.1171875
+  feasible_probability: 0.0126953125
+- policy:
+    knobs:
+      tax_rates: 0.3349181652069092
+      subsidy_rates: 0.0
+      incentives:
+      - 1.7616136074066162
+      - 0.26394781470298767
+      service_area:
+      - outer
+    forms:
+      incentives: flat_per_trip
+  best_responses:
+  - knobs:
       fleet_size: 1
       vehicle_type: small
       fare:
@@ -890,105 +1180,43 @@ policies:
         params: {}
     forms:
       fare: base_plus_distance
+  worst_responses:
+  - knobs:
+      fleet_size: 2
+      vehicle_type: small
+      fare:
+      - 6.052877426147461
+      - 1.5525726079940796
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
   worst_outcomes:
-  - - -754.2432193936829
-    - -0.7242096636717416
-  - - -769.3468212073456
-    - -0.6362853089142461
-  - - -737.2750944754848
-    - -0.8260157055825007
+  - - -898.6391432026522
+    - -0.8280318047331586
   outcome_std:
-  - - 248.03191150306972
-    - 0.06182207929162277
-  - - 263.3654759085526
-    - 0.0839464856747186
-  - - 223.6999172068026
-    - 0.05654224414163077
+  - - 81.61760927839718
+    - 0.055060353934220214
   feasible: false
   best_response_probability:
-  - 0.17578125
-  - 0.109375
-  - 0.125
+  - 0.14453125
+  - 0.1015625
+  - 0.1015625
   feasible_probability: 0.0
 - policy:
     knobs:
-      tax_rates: 0.2518812894821167
+      tax_rates: 0.02312225103378296
       subsidy_rates: 0.0
       incentives:
-      - 0.9167755246162415
-      - 1.729765772819519
+      - 0.02770405076444149
+      - 1.0173280239105225
       service_area:
       - centre
-      - outer
+      - inner
     forms:
       incentives: flat_per_trip
   best_responses:
-  - knobs:
-      fleet_size: 5
-      vehicle_type: small
-      fare:
-      - 6.623189449310303
-      - 0.13747230172157288
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 10
-      vehicle_type: small
-      fare:
-      - 7.417061805725098
-      - 1.1184624433517456
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 12
-      vehicle_type: small
-      fare:
-      - 6.646470546722412
-      - 0.3033040463924408
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 14
-      vehicle_type: small
-      fare:
-      - 6.258940696716309
-      - 0.31768280267715454
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 14
-      vehicle_type: small
-      fare:
-      - 7.554481029510498
-      - 1.010336995124817
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 17
-      vehicle_type: small
-      fare:
-      - 6.813628673553467
-      - 1.9964550733566284
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
   - knobs:
       fleet_size: 17
       vehicle_type: small
@@ -1001,11 +1229,11 @@ policies:
     forms:
       fare: base_plus_distance
   - knobs:
-      fleet_size: 19
-      vehicle_type: small
+      fleet_size: 18
+      vehicle_type: large
       fare:
-      - 7.714908123016357
-      - 1.4226268529891968
+      - 7.954101085662842
+      - 0.10888924449682236
       start_points:
         rule: uniform_in_service_area
         params: {}
@@ -1028,6 +1256,17 @@ policies:
       fare:
       - 6.916987895965576
       - 1.568414330482483
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 23
+      vehicle_type: large
+      fare:
+      - 7.807765483856201
+      - 0.4588030278682709
       start_points:
         rule: uniform_in_service_area
         params: {}
@@ -1078,28 +1317,6 @@ policies:
     forms:
       fare: base_plus_distance
   - knobs:
-      fleet_size: 30
-      vehicle_type: small
-      fare:
-      - 6.091641902923584
-      - 1.3821018934249878
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 32
-      vehicle_type: small
-      fare:
-      - 7.438355922698975
-      - 1.9490894079208374
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
       fleet_size: 34
       vehicle_type: small
       fare:
@@ -1121,277 +1338,24 @@ policies:
         params: {}
     forms:
       fare: base_plus_distance
-  worst_responses:
   - knobs:
-      fleet_size: 5
+      fleet_size: 40
       vehicle_type: small
       fare:
-      - 6.623189449310303
-      - 0.13747230172157288
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 10
-      vehicle_type: small
-      fare:
-      - 7.417061805725098
-      - 1.1184624433517456
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 14
-      vehicle_type: small
-      fare:
-      - 7.554481029510498
-      - 1.010336995124817
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 19
-      vehicle_type: small
-      fare:
-      - 7.714908123016357
-      - 1.4226268529891968
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 27
-      vehicle_type: small
-      fare:
-      - 7.292211055755615
-      - 1.6108962297439575
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 32
-      vehicle_type: small
-      fare:
-      - 7.438355922698975
-      - 1.9490894079208374
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  worst_outcomes:
-  - - -859.4945561577956
-    - -0.3828358964533082
-  - - -920.9026801629361
-    - -0.30399532348428676
-  - - -951.2854217124868
-    - -0.2944367981319366
-  - - -1006.526511989724
-    - -0.2696541141427938
-  - - -1103.3207803173486
-    - -0.25767743880617566
-  - - -1129.2331055644397
-    - -0.23780440657168161
-  outcome_std:
-  - - 302.8989221487097
-    - 0.12124094886887364
-  - - 282.56799001506005
-    - 0.1435029125288322
-  - - 267.19303800315527
-    - 0.1455820592199062
-  - - 254.20085548861957
-    - 0.14963669066089086
-  - - 218.27753319087168
-    - 0.12896166437339726
-  - - 228.19495370011023
-    - 0.1357013227775064
-  feasible: false
-  best_response_probability:
-  - 0.140625
-  - 0.0546875
-  - 0.11328125
-  - 0.1171875
-  - 0.05078125
-  - 0.08984375
-  - 0.06640625
-  - 0.0703125
-  - 0.10546875
-  - 0.046875
-  - 0.0625
-  - 0.0703125
-  - 0.0703125
-  - 0.13671875
-  - 0.05859375
-  - 0.09375
-  - 0.05078125
-  - 0.07421875
-  feasible_probability: 0.0205078125
-- policy:
-    knobs:
-      tax_rates: 0.3349181652069092
-      subsidy_rates: 0.0
-      incentives:
-      - 1.7616136074066162
-      - 0.26394781470298767
-      service_area:
-      - outer
-    forms:
-      incentives: flat_per_trip
-  best_responses:
-  - knobs:
-      fleet_size: 1
-      vehicle_type: small
-      fare:
-      - 5.631957054138184
-      - 0.719200849533081
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 2
-      vehicle_type: small
-      fare:
-      - 6.052877426147461
-      - 1.5525726079940796
+      - 6.791831016540527
+      - 1.0769599676132202
       start_points:
         rule: uniform_in_service_area
         params: {}
     forms:
       fare: base_plus_distance
   worst_responses:
-  - knobs:
-      fleet_size: 1
-      vehicle_type: small
-      fare:
-      - 5.631957054138184
-      - 0.719200849533081
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 2
-      vehicle_type: small
-      fare:
-      - 6.052877426147461
-      - 1.5525726079940796
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  worst_outcomes:
-  - - -960.9388660054025
-    - -0.8039059637480579
-  - - -991.276901833355
-    - -0.7458340847993408
-  outcome_std:
-  - - 95.59846346079387
-    - 0.0394370280578671
-  - - 151.84239139585986
-    - 0.0600635682708604
-  feasible: false
-  best_response_probability:
-  - 0.15234375
-  - 0.0859375
-  feasible_probability: 0.0
-- policy:
-    knobs:
-      tax_rates: 0.02312225103378296
-      subsidy_rates: 0.0
-      incentives:
-      - 0.02770405076444149
-      - 1.0173280239105225
-      service_area:
-      - centre
-      - inner
-    forms:
-      incentives: flat_per_trip
-  best_responses:
-  - knobs:
-      fleet_size: 8
-      vehicle_type: large
-      fare:
-      - 7.074357032775879
-      - 0.027692200616002083
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 11
-      vehicle_type: large
-      fare:
-      - 7.504045009613037
-      - 1.6614199876785278
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 13
-      vehicle_type: large
-      fare:
-      - 7.231687068939209
-      - 1.1260024309158325
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 13
-      vehicle_type: large
-      fare:
-      - 7.3994140625
-      - 1.7095364332199097
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
   - knobs:
       fleet_size: 18
       vehicle_type: large
       fare:
       - 7.954101085662842
       - 0.10888924449682236
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 20
-      vehicle_type: large
-      fare:
-      - 7.362453460693359
-      - 1.8562027215957642
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 22
-      vehicle_type: small
-      fare:
-      - 6.916987895965576
-      - 1.568414330482483
       start_points:
         rule: uniform_in_service_area
         params: {}
@@ -1408,182 +1372,31 @@ policies:
         params: {}
     forms:
       fare: base_plus_distance
-  - knobs:
-      fleet_size: 25
-      vehicle_type: small
-      fare:
-      - 7.144596099853516
-      - 0.7596016526222229
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 25
-      vehicle_type: large
-      fare:
-      - 7.628964424133301
-      - 1.1694782972335815
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 26
-      vehicle_type: small
-      fare:
-      - 6.521329879760742
-      - 0.8108736276626587
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 27
-      vehicle_type: small
-      fare:
-      - 7.292211055755615
-      - 1.6108962297439575
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 31
-      vehicle_type: large
-      fare:
-      - 7.199277400970459
-      - 0.5201250314712524
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 34
-      vehicle_type: small
-      fare:
-      - 6.748102188110352
-      - 0.6289271116256714
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  worst_responses:
-  - knobs:
-      fleet_size: 11
-      vehicle_type: large
-      fare:
-      - 7.504045009613037
-      - 1.6614199876785278
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 13
-      vehicle_type: large
-      fare:
-      - 7.231687068939209
-      - 1.1260024309158325
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 13
-      vehicle_type: large
-      fare:
-      - 7.3994140625
-      - 1.7095364332199097
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 20
-      vehicle_type: large
-      fare:
-      - 7.362453460693359
-      - 1.8562027215957642
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 25
-      vehicle_type: large
-      fare:
-      - 7.628964424133301
-      - 1.1694782972335815
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 31
-      vehicle_type: large
-      fare:
-      - 7.199277400970459
-      - 0.5201250314712524
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
   worst_outcomes:
-  - - -374.8094374219112
-    - 0.03618516798754834
-  - - -394.04061417599473
-    - 0.042392502617993655
-  - - -385.3266310452683
-    - 0.0414819847548914
-  - - -435.02567461258445
-    - 0.05535562537771954
-  - - -481.9875485619658
-    - 0.06300579297761266
-  - - -584.5352363279085
-    - 0.07083989893347653
+  - - -491.29128624248796
+    - 0.05164380313527128
+  - - -554.2533223789892
+    - 0.0723962258733406
   outcome_std:
-  - - 94.53705557199945
-    - 0.047210534280491205
-  - - 35.663764785066455
-    - 0.03063255104136346
-  - - 97.96975155363077
-    - 0.04656906703577
-  - - 145.35090403082097
-    - 0.05545283323029537
-  - - 146.5002132321137
-    - 0.05147865605872521
-  - - 217.7915728972859
-    - 0.06419482188804244
-  feasible: false
+  - - 109.06581865913199
+    - 0.07352122556219744
+  - - 118.2256626674392
+    - 0.0642217416806439
+  feasible: true
   best_response_probability:
-  - 0.0859375
-  - 0.046875
-  - 0.04296875
-  - 0.046875
+  - 0.07421875
   - 0.1328125
-  - 0.09375
-  - 0.0703125
-  - 0.109375
   - 0.078125
+  - 0.05859375
+  - 0.07421875
   - 0.078125
-  - 0.0703125
-  - 0.07421875
-  - 0.07421875
+  - 0.0390625
   - 0.0859375
-  feasible_probability: 0.9453125
+  - 0.140625
+  - 0.04296875
+  - 0.08984375
+  - 0.0390625
+  feasible_probability: 0.958984375
 - policy:
     knobs:
       tax_rates: 0.08087794184684755
@@ -1631,50 +1444,6 @@ policies:
     forms:
       fare: base_plus_distance
   - knobs:
-      fleet_size: 30
-      vehicle_type: small
-      fare:
-      - 6.091641902923584
-      - 1.3821018934249878
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 32
-      vehicle_type: small
-      fare:
-      - 5.077349662780762
-      - 1.5797381401062012
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 33
-      vehicle_type: small
-      fare:
-      - 4.861185550689697
-      - 0.7797765135765076
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 35
-      vehicle_type: small
-      fare:
-      - 6.177789211273193
-      - 1.0596519708633423
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
       fleet_size: 36
       vehicle_type: small
       fare:
@@ -1686,55 +1455,11 @@ policies:
     forms:
       fare: base_plus_distance
   - knobs:
-      fleet_size: 37
-      vehicle_type: small
-      fare:
-      - 5.278764724731445
-      - 1.836106300354004
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
       fleet_size: 38
       vehicle_type: small
       fare:
       - 5.402278900146484
       - 0.15178373456001282
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 42
-      vehicle_type: small
-      fare:
-      - 6.3465189933776855
-      - 0.7420598268508911
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 43
-      vehicle_type: small
-      fare:
-      - 4.892696857452393
-      - 0.7352686524391174
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 44
-      vehicle_type: small
-      fare:
-      - 5.956966876983643
-      - 1.5336806774139404
       start_points:
         rule: uniform_in_service_area
         params: {}
@@ -1753,11 +1478,11 @@ policies:
       fare: base_plus_distance
   worst_responses:
   - knobs:
-      fleet_size: 27
+      fleet_size: 24
       vehicle_type: small
       fare:
-      - 5.698755264282227
-      - 0.062026433646678925
+      - 5.277115345001221
+      - 0.6442174911499023
       start_points:
         rule: uniform_in_service_area
         params: {}
@@ -1774,77 +1499,24 @@ policies:
         params: {}
     forms:
       fare: base_plus_distance
-  - knobs:
-      fleet_size: 30
-      vehicle_type: small
-      fare:
-      - 6.091641902923584
-      - 1.3821018934249878
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 35
-      vehicle_type: small
-      fare:
-      - 6.177789211273193
-      - 1.0596519708633423
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 42
-      vehicle_type: small
-      fare:
-      - 6.3465189933776855
-      - 0.7420598268508911
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
   worst_outcomes:
-  - - -1388.693394222037
-    - -1.1225719774595866
-  - - -1428.7592134459355
-    - -1.1075036745890543
-  - - -1490.844979986768
-    - -1.016614214703535
-  - - -1529.4920933556314
-    - -1.010873275214351
-  - - -1559.0772650886752
-    - -0.9898488043298707
+  - - -1372.7263366471916
+    - -1.1482423757157878
+  - - -1435.375185774249
+    - -1.0765890136820477
   outcome_std:
-  - - 244.44814426933954
-    - 0.07943530637543139
-  - - 238.91900153825154
-    - 0.07839969600406019
-  - - 251.52593450048343
-    - 0.08959929480884268
-  - - 238.54762361543445
-    - 0.08372016404042619
-  - - 216.2488728320261
-    - 0.08123227675147321
+  - - 197.26935076144244
+    - 0.08663150965194293
+  - - 200.39759361886573
+    - 0.08716817911503748
   feasible: false
   best_response_probability:
-  - 0.0859375
-  - 0.15234375
-  - 0.12109375
-  - 0.0625
-  - 0.10546875
-  - 0.09765625
-  - 0.0703125
-  - 0.1484375
-  - 0.1328125
-  - 0.1328125
   - 0.05859375
-  - 0.078125
-  - 0.0625
-  - 0.12109375
+  - 0.15625
+  - 0.109375
+  - 0.11328125
+  - 0.140625
+  - 0.1015625
   feasible_probability: 0.0
 - policy:
     knobs:
@@ -1893,24 +1565,237 @@ policies:
     forms:
       fare: base_plus_distance
   worst_outcomes:
-  - - -522.5203370815209
-    - -0.2261336187693163
+  - - -360.17670020271214
+    - -0.25658280744676876
   outcome_std:
-  - - 304.471528700107
-    - 0.09842968703268379
+  - - 228.57538309982874
+    - 0.10527118266422802
   feasible: true
   best_response_probability:
-  - 0.15234375
-  - 0.09765625
-  feasible_probability: 1.0
+  - 0.16015625
+  - 0.078125
+  feasible_probability: 0.9990234375
 - policy:
     knobs:
-      tax_rates: 0.055936508750071806
+      tax_rates: 0.0
       subsidy_rates: 0.0
       incentives:
       - 2.0
-      - 0.2380691960316087
-      service_area: []
+      - 1.536939220161287
+      service_area:
+      - centre
+      - outer
+    forms:
+      incentives: flat_per_trip
+  best_responses:
+  - knobs:
+      fleet_size: 27
+      vehicle_type: small
+      fare:
+      - 5.698755264282227
+      - 0.062026433646678925
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 28
+      vehicle_type: small
+      fare:
+      - 5.731375217437744
+      - 0.3309559226036072
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 36
+      vehicle_type: small
+      fare:
+      - 5.5070366859436035
+      - 0.22725969552993774
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 38
+      vehicle_type: small
+      fare:
+      - 5.402278900146484
+      - 0.15178373456001282
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 42
+      vehicle_type: small
+      fare:
+      - 6.3465189933776855
+      - 0.7420598268508911
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 43
+      vehicle_type: small
+      fare:
+      - 4.892696857452393
+      - 0.7352686524391174
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 46
+      vehicle_type: small
+      fare:
+      - 5.359580993652344
+      - 0.28246280550956726
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 50
+      vehicle_type: small
+      fare:
+      - 6.383838176727295
+      - 0.8257383108139038
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 52
+      vehicle_type: small
+      fare:
+      - 6.023410320281982
+      - 0.4023212790489197
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 59
+      vehicle_type: small
+      fare:
+      - 6.246222972869873
+      - 0.03287797421216965
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 63
+      vehicle_type: small
+      fare:
+      - 5.900148868560791
+      - 0.5612889528274536
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  worst_responses:
+  - knobs:
+      fleet_size: 28
+      vehicle_type: small
+      fare:
+      - 5.731375217437744
+      - 0.3309559226036072
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 42
+      vehicle_type: small
+      fare:
+      - 6.3465189933776855
+      - 0.7420598268508911
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 50
+      vehicle_type: small
+      fare:
+      - 6.383838176727295
+      - 0.8257383108139038
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 59
+      vehicle_type: small
+      fare:
+      - 6.246222972869873
+      - 0.03287797421216965
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  worst_outcomes:
+  - - -1442.4464512950192
+    - -1.1362630382108345
+  - - -1537.911692705607
+    - -1.0580535425392106
+  - - -1568.4232498306226
+    - -1.0427076313208201
+  - - -1579.3383050935076
+    - -1.0404480916148875
+  outcome_std:
+  - - 218.84098543920064
+    - 0.11495380489003303
+  - - 228.9682077772877
+    - 0.10937733581869145
+  - - 221.39371852137626
+    - 0.11608498223358218
+  - - 203.60464460765587
+    - 0.13097625365310464
+  feasible: false
+  best_response_probability:
+  - 0.07421875
+  - 0.046875
+  - 0.0546875
+  - 0.0625
+  - 0.015625
+  - 0.03515625
+  - 0.05859375
+  - 0.01953125
+  - 0.04296875
+  - 0.05859375
+  - 0.03515625
+  feasible_probability: 0.0
+- policy:
+    knobs:
+      tax_rates: 0.3628412613430414
+      subsidy_rates: 0.0
+      incentives:
+      - 1.9840426366789907
+      - 0.29337588453140767
+      service_area:
+      - inner
+      - outer
     forms:
       incentives: flat_per_trip
   best_responses:
@@ -1942,17 +1827,6 @@ policies:
       fare:
       - 4.431585788726807
       - 1.9215595722198486
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 2
-      vehicle_type: small
-      fare:
-      - 6.052877426147461
-      - 1.5525726079940796
       start_points:
         rule: uniform_in_service_area
         params: {}
@@ -1991,29 +1865,60 @@ policies:
         params: {}
     forms:
       fare: base_plus_distance
-  - knobs:
-      fleet_size: 6
-      vehicle_type: small
-      fare:
-      - 5.202269077301025
-      - 1.087303876876831
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 7
-      vehicle_type: small
-      fare:
-      - 5.593481540679932
-      - 0.12517136335372925
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
   worst_responses:
+  - knobs:
+      fleet_size: 1
+      vehicle_type: small
+      fare:
+      - 5.631957054138184
+      - 0.719200849533081
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  - knobs:
+      fleet_size: 2
+      vehicle_type: small
+      fare:
+      - 4.431585788726807
+      - 1.9215595722198486
+      start_points:
+        rule: uniform_in_service_area
+        params: {}
+    forms:
+      fare: base_plus_distance
+  worst_outcomes:
+  - - -1009.7845587571785
+    - -0.9858196903119538
+  - - -975.2054087162909
+    - -1.0122281206135435
+  outcome_std:
+  - - 75.16018551262809
+    - 0.09551875852573209
+  - - 88.70737852523101
+    - 0.1289264448219146
+  feasible: false
+  best_response_probability:
+  - 0.23828125
+  - 0.1640625
+  - 0.265625
+  - 0.10546875
+  - 0.125
+  - 0.171875
+  feasible_probability: 0.0
+- policy:
+    knobs:
+      tax_rates: 0.38293109929843117
+      subsidy_rates: 0.0
+      incentives:
+      - 2.0
+      - 0.18984935803568775
+      service_area:
+      - inner
+    forms:
+      incentives: flat_per_trip
+  best_responses:
   - knobs:
       fleet_size: 0
       vehicle_type: small
@@ -2040,416 +1945,30 @@ policies:
       fleet_size: 2
       vehicle_type: small
       fare:
-      - 6.052877426147461
-      - 1.5525726079940796
+      - 4.431585788726807
+      - 1.9215595722198486
       start_points:
         rule: uniform_in_service_area
         params: {}
     forms:
       fare: base_plus_distance
   - knobs:
-      fleet_size: 7
+      fleet_size: 3
       vehicle_type: small
       fare:
-      - 5.593481540679932
-      - 0.12517136335372925
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  worst_outcomes:
-  - - -994.6561173421633
-    - -1.3357831853705575
-  - - -1021.9618437754146
-    - -1.0682449955970172
-  - - -1056.9759082668318
-    - -1.0004068196887455
-  - - -997.7081364800116
-    - -1.0922061998323092
-  outcome_std:
-  - - 265.87465774719306
-    - 0.17751478774056334
-  - - 159.8462392774072
-    - 0.10596301284618301
-  - - 114.82265892836814
-    - 0.09284810721142471
-  - - 187.13378006870434
-    - 0.11011761059082519
-  feasible: false
-  best_response_probability:
-  - 0.16015625
-  - 0.08203125
-  - 0.125
-  - 0.046875
-  - 0.08203125
-  - 0.06640625
-  - 0.09375
-  - 0.01953125
-  - 0.0546875
-  feasible_probability: 0.0
-- policy:
-    knobs:
-      tax_rates: 0.21606403346045644
-      subsidy_rates: 0.0
-      incentives:
-      - 2.0
-      - 0.196048223452599
-      service_area:
-      - centre
-    forms:
-      incentives: flat_per_trip
-  best_responses:
-  - knobs:
-      fleet_size: 16
-      vehicle_type: small
-      fare:
-      - 5.484486103057861
-      - 0.7910046577453613
+      - 3.4402835369110107
+      - 1.2876968383789062
       start_points:
         rule: uniform_in_service_area
         params: {}
     forms:
       fare: base_plus_distance
   - knobs:
-      fleet_size: 20
+      fleet_size: 3
       vehicle_type: small
       fare:
-      - 5.8318023681640625
-      - 1.0417399406433105
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 24
-      vehicle_type: small
-      fare:
-      - 5.277115345001221
-      - 0.6442174911499023
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 25
-      vehicle_type: small
-      fare:
-      - 4.900404453277588
-      - 0.6603294014930725
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 27
-      vehicle_type: small
-      fare:
-      - 5.698755264282227
-      - 0.062026433646678925
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 28
-      vehicle_type: small
-      fare:
-      - 5.161063194274902
-      - 1.9804306030273438
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 28
-      vehicle_type: small
-      fare:
-      - 5.731375217437744
-      - 0.3309559226036072
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 30
-      vehicle_type: small
-      fare:
-      - 6.091641902923584
-      - 1.3821018934249878
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 31
-      vehicle_type: small
-      fare:
-      - 4.45509147644043
-      - 1.028554916381836
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 32
-      vehicle_type: small
-      fare:
-      - 5.077349662780762
-      - 1.5797381401062012
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 33
-      vehicle_type: small
-      fare:
-      - 4.861185550689697
-      - 0.7797765135765076
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 35
-      vehicle_type: small
-      fare:
-      - 6.177789211273193
-      - 1.0596519708633423
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 36
-      vehicle_type: small
-      fare:
-      - 5.5070366859436035
-      - 0.22725969552993774
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 37
-      vehicle_type: small
-      fare:
-      - 5.278764724731445
-      - 1.836106300354004
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 38
-      vehicle_type: small
-      fare:
-      - 5.402278900146484
-      - 0.15178373456001282
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 41
-      vehicle_type: small
-      fare:
-      - 4.661137104034424
-      - 1.4577267169952393
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 42
-      vehicle_type: small
-      fare:
-      - 6.3465189933776855
-      - 0.7420598268508911
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 43
-      vehicle_type: small
-      fare:
-      - 4.892696857452393
-      - 0.7352686524391174
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 44
-      vehicle_type: small
-      fare:
-      - 5.956966876983643
-      - 1.5336806774139404
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 45
-      vehicle_type: small
-      fare:
-      - 4.576996326446533
-      - 1.1083014011383057
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 46
-      vehicle_type: small
-      fare:
-      - 5.359580993652344
-      - 0.28246280550956726
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 52
-      vehicle_type: small
-      fare:
-      - 6.023410320281982
-      - 0.4023212790489197
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  worst_responses:
-  - knobs:
-      fleet_size: 16
-      vehicle_type: small
-      fare:
-      - 5.484486103057861
-      - 0.7910046577453613
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 20
-      vehicle_type: small
-      fare:
-      - 5.8318023681640625
-      - 1.0417399406433105
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 30
-      vehicle_type: small
-      fare:
-      - 6.091641902923584
-      - 1.3821018934249878
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 42
-      vehicle_type: small
-      fare:
-      - 6.3465189933776855
-      - 0.7420598268508911
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  worst_outcomes:
-  - - -1138.7306813940381
-    - -1.2635737672842098
-  - - -1192.0485905813453
-    - -1.2247082473648194
-  - - -1311.2770109575592
-    - -1.1853101712916696
-  - - -1390.0159885660175
-    - -1.176674551142411
-  outcome_std:
-  - - 224.99400449729413
-    - 0.10693346680258971
-  - - 235.61948602209262
-    - 0.09769778395980197
-  - - 281.47273829776987
-    - 0.09363731442204856
-  - - 311.01044380228757
-    - 0.09600340073429224
-  feasible: false
-  best_response_probability:
-  - 0.0234375
-  - 0.01953125
-  - 0.0234375
-  - 0.015625
-  - 0.0625
-  - 0.0390625
-  - 0.04296875
-  - 0.02734375
-  - 0.03125
-  - 0.03125
-  - 0.01171875
-  - 0.0234375
-  - 0.04296875
-  - 0.03515625
-  - 0.046875
-  - 0.02734375
-  - 0.03125
-  - 0.02734375
-  - 0.04296875
-  - 0.02734375
-  - 0.05078125
-  - 0.04296875
-  feasible_probability: 0.0
-- policy:
-    knobs:
-      tax_rates: 0.3470713594453799
-      subsidy_rates: 0.0
-      incentives:
-      - 2.0
-      - 1.1032854431475991
-      service_area:
-      - centre
-      - inner
-      - outer
-    forms:
-      incentives: flat_per_trip
-  best_responses:
-  - knobs:
-      fleet_size: 1
-      vehicle_type: small
-      fare:
-      - 5.631957054138184
-      - 0.719200849533081
+      - 3.8855960369110107
+      - 0.9058002829551697
       start_points:
         rule: uniform_in_service_area
         params: {}
@@ -2466,281 +1985,6 @@ policies:
         params: {}
     forms:
       fare: base_plus_distance
-  - knobs:
-      fleet_size: 6
-      vehicle_type: small
-      fare:
-      - 5.202269077301025
-      - 1.087303876876831
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 7
-      vehicle_type: small
-      fare:
-      - 5.593481540679932
-      - 0.12517136335372925
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 8
-      vehicle_type: small
-      fare:
-      - 5.606226921081543
-      - 0.8380391597747803
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 11
-      vehicle_type: small
-      fare:
-      - 4.775545120239258
-      - 0.16887497901916504
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 11
-      vehicle_type: small
-      fare:
-      - 5.035913944244385
-      - 1.4718892574310303
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 12
-      vehicle_type: small
-      fare:
-      - 6.646470546722412
-      - 0.3033040463924408
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 14
-      vehicle_type: small
-      fare:
-      - 6.258940696716309
-      - 0.31768280267715454
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 15
-      vehicle_type: small
-      fare:
-      - 5.929798126220703
-      - 1.3915290832519531
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 16
-      vehicle_type: small
-      fare:
-      - 5.484486103057861
-      - 0.7910046577453613
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 20
-      vehicle_type: small
-      fare:
-      - 5.8318023681640625
-      - 1.0417399406433105
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 21
-      vehicle_type: small
-      fare:
-      - 6.471674919128418
-      - 0.2491397261619568
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 24
-      vehicle_type: small
-      fare:
-      - 5.277115345001221
-      - 0.6442174911499023
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 25
-      vehicle_type: small
-      fare:
-      - 4.900404453277588
-      - 0.6603294014930725
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 26
-      vehicle_type: small
-      fare:
-      - 6.521329879760742
-      - 0.8108736276626587
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 27
-      vehicle_type: small
-      fare:
-      - 5.698755264282227
-      - 0.062026433646678925
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 28
-      vehicle_type: small
-      fare:
-      - 5.161063194274902
-      - 1.9804306030273438
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 28
-      vehicle_type: small
-      fare:
-      - 5.731375217437744
-      - 0.3309559226036072
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 30
-      vehicle_type: small
-      fare:
-      - 6.091641902923584
-      - 1.3821018934249878
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 32
-      vehicle_type: small
-      fare:
-      - 5.077349662780762
-      - 1.5797381401062012
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 33
-      vehicle_type: small
-      fare:
-      - 4.861185550689697
-      - 0.7797765135765076
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 34
-      vehicle_type: small
-      fare:
-      - 6.748102188110352
-      - 0.6289271116256714
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 35
-      vehicle_type: small
-      fare:
-      - 6.177789211273193
-      - 1.0596519708633423
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 36
-      vehicle_type: small
-      fare:
-      - 5.5070366859436035
-      - 0.22725969552993774
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 38
-      vehicle_type: small
-      fare:
-      - 5.402278900146484
-      - 0.15178373456001282
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 42
-      vehicle_type: small
-      fare:
-      - 6.3465189933776855
-      - 0.7420598268508911
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
   worst_responses:
   - knobs:
       fleet_size: 1
@@ -2754,117 +1998,37 @@ policies:
     forms:
       fare: base_plus_distance
   - knobs:
-      fleet_size: 7
+      fleet_size: 2
       vehicle_type: small
       fare:
-      - 5.593481540679932
-      - 0.12517136335372925
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 12
-      vehicle_type: small
-      fare:
-      - 6.646470546722412
-      - 0.3033040463924408
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 15
-      vehicle_type: small
-      fare:
-      - 5.929798126220703
-      - 1.3915290832519531
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 26
-      vehicle_type: small
-      fare:
-      - 6.521329879760742
-      - 0.8108736276626587
-      start_points:
-        rule: uniform_in_service_area
-        params: {}
-    forms:
-      fare: base_plus_distance
-  - knobs:
-      fleet_size: 34
-      vehicle_type: small
-      fare:
-      - 6.748102188110352
-      - 0.6289271116256714
+      - 4.431585788726807
+      - 1.9215595722198486
       start_points:
         rule: uniform_in_service_area
         params: {}
     forms:
       fare: base_plus_distance
   worst_outcomes:
-  - - -1020.8324639280471
-    - -1.0723814571954131
-  - - -1003.4142764002854
-    - -1.1028027807639984
-  - - -1053.9587102249325
-    - -1.028252902472483
-  - - -1268.851950687089
-    - -1.0280152725173313
-  - - -1311.6486534504356
-    - -1.0153149892683535
-  - - -1370.0239509466815
-    - -1.0081608706412326
+  - - -1075.641006554735
+    - -1.006011088938345
+  - - -1043.6343837176921
+    - -1.0353799777450907
   outcome_std:
-  - - 139.3364629186442
-    - 0.10350590120954724
-  - - 151.12869277757747
-    - 0.10215637007510542
-  - - 148.753150424916
-    - 0.06700258837447305
-  - - 185.09106409597732
-    - 0.09566812467613729
-  - - 241.09153150505531
-    - 0.07717393585695975
-  - - 270.2309247057165
-    - 0.0764401421510579
+  - - 116.47404791324149
+    - 0.11717779685260758
+  - - 92.59671813182962
+    - 0.13648625986175403
   feasible: false
   best_response_probability:
-  - 0.0625
-  - 0.08203125
-  - 0.03515625
-  - 0.05859375
-  - 0.0234375
-  - 0.05859375
-  - 0.0234375
-  - 0.0390625
-  - 0.04296875
-  - 0.03125
-  - 0.0234375
-  - 0.03125
-  - 0.046875
-  - 0.015625
-  - 0.03125
-  - 0.02734375
-  - 0.0546875
-  - 0.046875
-  - 0.02734375
-  - 0.0234375
-  - 0.0390625
-  - 0.02734375
-  - 0.03515625
-  - 0.03125
-  - 0.0546875
-  - 0.05859375
-  - 0.0390625
+  - 0.23046875
+  - 0.140625
+  - 0.24609375
+  - 0.08984375
+  - 0.1015625
+  - 0.1328125
   feasible_probability: 0.0
 front:
+- 3
 - 5
 method:
   name: nested BO, shared profit GP

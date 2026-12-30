@@ -8,6 +8,7 @@ import signal
 import subprocess
 import tempfile
 from collections.abc import Callable
+from itertools import zip_longest
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -156,14 +157,20 @@ def _result_text(data: dict) -> str:
 
 
 def _difference(stored: str, new: str) -> str:
-    """The first line that differs, with the run it belongs to."""
-    old_lines, new_lines = stored.splitlines(), new.splitlines()
-    n = next((i for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b), min(len(old_lines), len(new_lines)))
-    before = [line.partition("run_id:")[2].strip() for line in new_lines[:n + 1] if "run_id:" in line]
-    place = f"run {before[-1]}" if before else "before the first run"
-    old = old_lines[n] if n < len(old_lines) else "(no line)"
-    now = new_lines[n] if n < len(new_lines) else "(no line)"
-    return f"the container does not give the stored result: {place}, line {n + 1}\n  stored: {old}\n  new:    {now}"
+    """The first line that differs with its place in the result, the number of such lines, and the runs that differ."""
+    pairs = list(zip_longest(stored.splitlines(), new.splitlines(), fillvalue="(no line)"))
+    lines = [i for i, (a, b) in enumerate(pairs) if a != b]
+    n = lines[0]
+    before = [b for _, b in pairs[:n + 1]]
+    section = next((line.partition(":")[0] for line in reversed(before) if line[:1].isalpha()), "the first line")
+    if section == "evaluations":
+        section += next((f", run {line.partition('run_id:')[2].strip()}" for line in reversed(before)
+                         if "run_id:" in line), "")
+    old, now = (yaml.safe_load(text)["evaluations"] for text in (stored, new))
+    runs = [e["run_id"] for a, e in zip_longest(old, now) if e is not None and a != e]
+    return (f"{len(lines)} of {len(pairs)} lines differ, first in {section}, line {n + 1}\n"
+            f"  stored: {pairs[n][0]}\n  new:    {pairs[n][1]}\n"
+            + (f"  runs that differ: {', '.join(runs)}" if runs else f"  the {len(now)} runs are equal"))
 
 
 def check(settings: PersonalSettings, store: bool = False) -> int:
@@ -193,7 +200,7 @@ def check(settings: PersonalSettings, store: bool = False) -> int:
         return 0
     expected = stored.read_text(encoding="utf-8")
     if expected != text:
-        print(_difference(expected, text))
+        print(f"the container does not give the stored result (processor: {processor}): {_difference(expected, text)}")
         return 1
     print(f"the container gives the stored result ({len(data['evaluations'])} runs, processor: {processor})")
     return 0

@@ -441,7 +441,18 @@ def test_check_stores_and_compares(stored_check, capsys):
     result["data"] = fake_result(objective=2.0)
     assert outside.check(settings) == 1
     out = capsys.readouterr().out
-    assert "game-quick-r0001" in out and "- 1.0" in out and "- 2.0" in out
+    assert "processor: toy cpu" in out and "evaluations, run game-quick-r0001" in out
+    assert "- 1.0" in out and "- 2.0" in out and "runs that differ: game-quick-r0001" in out
+
+
+def test_the_message_of_the_check_names_the_section_and_says_when_the_runs_are_equal():
+    stored = "evaluations:\n- run_id: a\n  profit: 1.0\npolicies:\n- std: 2.0\n- std: 3.0\nfront: []\n"
+    text = outside._difference(stored, stored.replace("3.0", "3.1"))
+    assert "1 of 7 lines differ, first in policies, line 6" in text and "the 1 runs are equal" in text
+    text = outside._difference(stored, stored.replace("front: []\n", ""))
+    assert "first in policies, line 7" in text and "(no line)" in text
+    text = outside._difference(stored, stored.replace("policies:", "- run_id: b\npolicies:"))
+    assert "evaluations, run b, line 4" in text and "runs that differ: b" in text
 
 
 def test_check_says_where_the_reason_of_a_failure_is(stored_check, monkeypatch):

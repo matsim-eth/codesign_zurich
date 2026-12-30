@@ -516,6 +516,7 @@ package "zrt.flow" as P_flow {
 package "zrt.reproducibility" as P_repro {
   class "reproducibility functions" as F_repro << (M,#FFF3B0) >> {
     +fix_settings() : None
+    +fix_vector_functions() : None
     +platform_record() : dict[str, str]
     +library_versions() : dict[str, str]
     +code_commit() : str
