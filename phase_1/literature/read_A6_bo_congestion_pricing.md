@@ -286,13 +286,11 @@ The three files of the first two rows were brought up to date on the same day.
 
 ## Leads not read
 
-Web searches gave the data of the first three works. Nothing below is a finding.
+Web searches gave the data of the first three works. Except for the first work, nothing below is a finding.
 
-- **First: Lou, Yin, Lawphongpanich 2010**, *Robust congestion pricing under boundedly rational user equilibrium*,
-  Transportation Research Part B 44(1), 15–28, doi:10.1016/j.trb.2009.06.004. Not cited in the paper: a later web search
-  found it. By its abstract, the travellers need not choose the best route if the gain is small, and the toll minimises
-  the travel time of the worst flow that can follow. So it may be the nearest forerunner of our ε-rule in transport,
-  with one objective.
+- **Lou, Yin, Lawphongpanich 2010**, *Robust congestion pricing under boundedly rational user equilibrium*,
+  Transportation Research Part B 44(1), 15–28, doi:10.1016/j.trb.2009.06.004. Not cited in the paper. Read in full on
+  30 Dec 2026: record A7. It has the pessimistic rule over near-best answers, for one objective.
 - **Di, Liu, Ban 2016**, *Second best toll pricing within the framework of bounded rationality*, Transportation
   Research Part B 83, 74–90, doi:10.1016/j.trb.2015.11.002. Cited in §1, p. 1. By its abstract, it asks the same
   question for the best and for the worst flow. No record of ours holds it.

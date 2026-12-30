@@ -8,10 +8,10 @@ sources on 11 Dec 2026. The decisions of the Jira epic *Search method* were take
 names, in its section *Checks by the main session (22 Dec 2026)*, the claims that the main session checked. On
 29 Dec 2026 (Jira ZRT-81, review of pull request #6), the section *Is the problem already solved?* was corrected:
 it states the assumption (A); the row of MO-BBO follows record B2; the line on one leader objective says that B3
-read its source in part. On 30 Dec 2026 (Jira ZRT-35), the third round added nineteen works on the pessimistic rule,
+read its source in part. On 30 Dec 2026 (Jira ZRT-35), the third round added twenty works on the pessimistic rule,
 the uncertainty about the follower, the margin of the constraints, the noise of a run and the pricing of congestion
-(records C4, L2, L3, L4, L5, D3, D4, D5 and A6). It updated *Is the problem already solved?*, *Decision 1*, *Works read
-from local PDFs* and *Leads not read*, and added *The noise of a run*.
+(records C4, L2, L3, L4, L5, D3, D4, D5, A6 and A7). It updated *Is the problem already solved?*, *Decision 1*, *Works
+read from local PDFs* and *Leads not read*, and added *The noise of a run*.
 
 Notation as in `phase_1/scoping.tex`, *Target*: municipality x_M, operator x_O, profit Π, objectives F (k = 4),
 constraints G, ε-best responses BR_ε, worst answers W_ε, fronts of worst outcomes O_ε, feasible policies Q_ε, front
@@ -38,12 +38,16 @@ of policies P_ε.
   and a Bayesian search together (A3, item 1; A4, A5, C2 and C3, first bullet; B2, items 1, 6 and 16; B3, item 1;
   D2, item 1). Nor does a work of the third round: none compares sets of worst outcomes of a follower's near-best
   responses (L2, *Answer*, (f); L3, *Answer*, (d); L4, *Answer*, item 7; L5, *Answer*, (e); C4, *Answer*), and the three
-  Bayesian searches have one objective (D3, W6 and W7; A6).
+  Bayesian searches have one objective (D3, W6 and W7; A6). Lou, Yin and Lawphongpanich 2010 compare worst outcomes over
+  near-best answers, for one objective (A7).
 - For one leader objective, the rule is published: the worst objective over the ε-optimal answers, with the
   constraints at every such answer (Beck, Ljubić, Schmidt 2023, Problem (9), p. 9: B3, work 1; C-NRB of Besançon,
   Anjos, Brotcorne 2024, Eq. (4): C2, S2). Wiesemann et al. 2013 (p. 365: L2, W1) have the constraints at every
   ε-best response, with the strict ε-set. The non-strict ε-set is older: Loridan and Morgan 1996 (p. 264: L4, W1) name a
   work of 1973 for it. Zare et al. 2018 (Eq. 6, p. 97: L5, W1) use a tolerance that grows with the follower's best value.
+  In transport, the nearest forerunner read is Lou, Yin and Lawphongpanich 2010: road tolls that minimise the travel
+  time of the worst flow among travellers who accept near-best routes, without a constraint on the outcome (RTP-1,
+  p. 23: A7).
   No work read extends the rule to several leader objectives (B3, item 14; C2, *Answer*). B3 read the survey of Beck et
   al. 2023 in part (pp. 1–29, 32, 36–43), so its item 14 holds for those pages only.
 - The closest works:
@@ -108,13 +112,15 @@ of policies P_ε.
 | A rule between the optimistic and the pessimistic one: an index β weighs the best and the worst of the follower's exact best answers. It has no tolerance, so it does not replace ε | Cao and Leung 2002, Eq. 4, p. 137 (L5, W2) |
 | No published bound chooses ε. An error of at most η in the profit model is covered by ε ≥ 2η | the works of L2 to L5; own derivation (L2, *My checks*, items 5, 6 and 8) |
 | A tolerance can also be a share of the follower's best value. For the study, one ε in CHF for all policies is better: a share of the best profit falls below 2η where the best profit is small | Zare et al. 2018, Eq. 6, p. 97 (L5, W1); own derivation (L5, *Answer*, (b)) |
+| A tolerance fixed before the search as a share of a value without policy, the same for all policies: at most 20 % of the travel time without toll. The size is a choice of the tests, not a measured one | Lou et al. 2010, p. 20; Eq. 8, p. 17 (A7) |
+| The order of two policies can change with the tolerance: on a road network of three links, a toll is the best one for tolerance 0, and worse than no toll for tolerance 3 | Lou et al. 2010, p. 23; own check (A7, *My checks*, item 1) |
 | With one ε in CHF, "no service" is an ε-best response exactly for the policies whose best profit is at most ε | own derivation, if the operator may choose N = 0 (L5, *Answer*, (b)) |
 | A very small error in the follower's problem can change the leader's result by an amount that does not depend on it | Beck, Bienstock, Schmidt, Thürauf 2023, Result 6, pp. 6–7 (L3, W2) |
 | As ε → 0, the values converge to the exact pessimistic value, for k = 1 and without G. But the limit of the best policies can be the worst policy of all under the exact rule | Loridan and Morgan 1996, Proposition 5, pp. 269–270 (L4, W1); Caruso et al. 2020, Proposition 3.2, p. 23, and Example 3.2, pp. 26–27 (L3, W3); own check (L4, W2, *My checks*, item 4) |
 | For k ≥ 2, the front for ε → 0 need not tend to the front for ε = 0. So each front is reported with its ε | own derivation (L4, W1, *My checks*, item 7) |
 | The componentwise maximum of the worst outcomes, which the search uses to choose policies, is often too conservative. A policy that is best by it lies in P_{ε,δ}; the search finds the others only by chance | Hamel, Löhne 2018, p. 20 (L3, W4); own derivation (L3, *Consequences for the study*, item 4) |
 | The margin of the constraints (probability 0.95 over joint draws of the models) is a case of a published general form, the joint probabilistic performance levels | Paulson, Shao, Mesbah 2021, Definition 1, Eq. 18, p. 3636 (D3, W6) |
-| Designs that passed a margin under the model broke a constraint in new runs: two of three | Kudva et al. 2022, §6.2, pp. 17–18 (D3, W7) |
+| Designs that passed a margin under the model can break a constraint in new runs: in 200 new runs of each of three designs, a constraint broke in about 2 % of the runs of the first one, in 0.5 % for the second one and in none for the third one | Kudva et al. 2022, §6.2, pp. 17–18 (D3, W7) |
 | Practice: the best operator point evaluated (Dandl et al., §6.5.4); an ε-stationary equilibrium with residual ≤ 0.03 and optimistic ties (He et al. 2026b, §II-E, §IV) | A |
 
 Options considered:
@@ -127,8 +133,11 @@ Options considered:
 What follows for the reports of the experiments (30 Dec 2026; L2, *Answer*, (b) and (c); L3, *Consequences for the
 study*; L5, *Answer*, (b) and (c)):
 - give ε in CHF per day, one number for all policies, at least twice the error of the profit model near its maximum;
-- show the front for two values of ε, each with its ε;
-- show, for each policy, the range of F and G over its estimated ε-best responses, and ε as a share of its best profit.
+- show the front for two values of ε, each with its ε, and the worst outcomes of each policy at both values (A7);
+- show, for each policy, the range of F and G over its estimated ε-best responses, and ε as a share of its best profit;
+- compute the worst outcomes of the final policies again with a longer list of the operator's strategies, and give the
+  change: in the test game, a list 26 times as long raised the largest value of some objective by δ or more for 65 of
+  the 92 feasible policies (A7, *Checks by the main session*).
 
 ## Decision 2: the method
 
@@ -263,6 +272,7 @@ of them in full, unless the row says otherwise.
 | Cao and Leung 2002, European Journal of Operational Research 140(1) | L5, W2 |
 | Jalali, Van Nieuwenhuyse and Picheny 2017, European Journal of Operational Research 261(1) | D5, W1 |
 | Huo, Liu, Chen, Cheng and Meng 2023, Transportation Research Part B 169 | A6 |
+| Lou, Yin and Lawphongpanich 2010, Transportation Research Part B 44 | A7 |
 
 ## Leads not read
 
@@ -277,8 +287,7 @@ full).
 
 | Work | DOI | Why it may matter |
 |---|---|---|
-| Lou, Yin and Lawphongpanich 2010, Transp. Res. B 44(1), 15–28 | 10.1016/j.trb.2009.06.004 | by its abstract, the best toll for the worst traffic flow of travellers who choose near-best routes: with one objective, it may be the nearest forerunner of the study's rule in transport |
-| Di, Liu and Ban 2016, Transp. Res. B 83, 74–90 | 10.1016/j.trb.2015.11.002 | by its abstract, the same question, with the best and the worst flow |
+| Di, Liu and Ban 2016, Transp. Res. B 83, 74–90 | 10.1016/j.trb.2015.11.002 | by its abstract, the question of Lou, Yin and Lawphongpanich 2010 (record A7), with the best and the worst flow |
 | Dogan, Prestwich and O'Sullivan 2025, LNCS 16468, 235–249 | 10.1007/978-3-032-21480-5_16 | a risk-averse leader with several objectives |
 | Boesel, Nelson and Kim 2003, Oper. Res. 51(5), 814–825 | 10.1287/opre.51.5.814.16751 | a last comparison of the best points of a search: it may give the size of the reserve |
 | Ankenman, Nelson and Staum 2010, Oper. Res. 58(2), 371–382 | 10.1287/opre.1090.0754 | the journal version of the conference paper of 2008 |
@@ -292,6 +301,6 @@ full).
 | Eikenbroek, Still, van Berkum and Kern 2018, Transp. Res. B 107, 1–17 | https://ris.utwente.nl/ws/files/19523723/boundedly.pdf | when a best toll exists if travellers choose near-best routes (A6) |
 | Aboussoror and Loridan 1995, Serdica Math. J. 21(2), 151–170 | https://core.ac.uk/download/62658477.pdf | weights of the best and the worst answer together with a tolerance ε (L5) |
 
-- The records C4, L2, L3, L4, L5, D4, D5 and A6 end with the other leads of the third round. Two of them are Loridan and
-  Morgan 1992 (L3: the original existence result for the strict ε-set) and a MATSim working paper of August 2011 on the
-  variability of its results (D4; open access).
+- The records C4, L2, L3, L4, L5, D4, D5, A6 and A7 end with the other leads of the third round. Two of them are Loridan
+  and Morgan 1992 (L3: the original existence result for the strict ε-set) and a MATSim working paper of August 2011 on
+  the variability of its results (D4; open access).
