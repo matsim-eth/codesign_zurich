@@ -80,6 +80,16 @@ def test_kolm_pollak_limits():
     assert aggregate(spec("kolm_pollak", alpha=-300.0), Y, W) == pytest.approx(8.0, abs=2e-2)
 
 
+@pytest.mark.parametrize("s", [spec("sum"), spec("mean"), spec("share_above", theta=0.5), spec("quantile", zeta=0.3),
+                               spec("power_mean", rho=0.0), spec("power_mean", rho=2.5), spec("kolm_pollak", alpha=0.7)],
+                         ids=lambda s: s.name)
+def test_the_order_of_the_values_changes_no_digit(s):
+    rng = np.random.default_rng(1)
+    y, w = rng.lognormal(size=5000), rng.random(5000)
+    orders = [rng.permutation(5000) for _ in range(20)]
+    assert {aggregate(s, y[o], w[o]) for o in orders} == {aggregate(s, y, w)}
+
+
 def test_bad_weights():
     with pytest.raises(ValueError):
         aggregate(spec("mean"), Y, np.array([1.0, 1.0]))

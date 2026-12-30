@@ -13,7 +13,8 @@ DIVIDES_BY_WEIGHT = ("mean", "share_above", "quantile", "power_mean", "kolm_poll
 def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | None = None) -> float:
     """Aggregate values y_i with weights w_i >= 0 (default 1).
 
-    The sum of no values is 0; every other aggregator of no values is nan. A value that is nan gives nan.
+    The sum of no values is 0; every other aggregator of no values is nan. A value that is nan gives nan. The result
+    does not depend on the order of the values, not even in its last digit: they are sorted first.
     """
     y = np.asarray(values, dtype=float).ravel()
     if y.size == 0:
@@ -28,6 +29,8 @@ def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | No
             raise ValueError("weights and values must have the same length")
         if np.any(w < 0):
             raise ValueError("weights must be non-negative")
+    order = np.lexsort((w, y))
+    y, w = y[order], w[order]
     total = float(w.sum())
     name = spec.name
     if name == "sum":
@@ -43,11 +46,9 @@ def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | No
     if name == "share_above":
         return float(w[y > spec.params["theta"]].sum() / total)
     if name == "quantile":
-        zeta = spec.params["zeta"]
-        order = np.argsort(y, kind="stable")
-        cum = np.cumsum(w[order]) / total
-        idx = int(np.searchsorted(cum, zeta - 1e-12, side="left"))
-        return float(y[order][min(idx, y.size - 1)])
+        cum = np.cumsum(w) / total
+        idx = int(np.searchsorted(cum, spec.params["zeta"] - 1e-12, side="left"))
+        return float(y[min(idx, y.size - 1)])
     if name == "power_mean":
         rho = spec.params["rho"]
         if np.any(y <= 0):

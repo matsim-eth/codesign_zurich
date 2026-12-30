@@ -1,0 +1,7 @@
+# Keep the bytes of the data files as they are: no change of line ends
+*.geojson -text
+*.prj -text
+*.cpg -text
+*.shp binary
+*.shx binary
+*.dbf binary

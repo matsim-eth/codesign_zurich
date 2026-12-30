@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from zrt.data import AggregatorSpec, MetricDefinition,MetricDefinitions, RunFile, RunSettings, ScenarioRef
+from zrt.data import (AggregatorSpec, MetricDefinition, MetricDefinitions, RunFile, RunSettings, ScenarioRef,
+                      Strategy)
 from zrt.metrics import MetricExtractor, RunOutputs, evaluate_metric, load_object
 from zrt.metrics.examples import ModeShares
 
@@ -71,6 +72,16 @@ def test_outer_weights_count_and_column():
     assert evaluate_metric(defn(outer_weights="w", **kw), df, None, 1.0) == pytest.approx(4.0)       # (3 * 1 + 9 * 5) / 12
 
 
+def test_the_order_of_the_elements_changes_no_digit():
+    rng = np.random.default_rng(1)
+    df = pd.DataFrame({"element": np.arange(3000), "value": rng.lognormal(size=3000), "w": rng.random(3000),
+                       "zone": rng.integers(0, 7, 3000)})
+    d = defn(partition_key="zone", weights="w", outer_weights="w", inner_aggregator={"name": "mean"},
+             outer_aggregator={"name": "mean"}, extensive=True)
+    shuffled = [df.sample(frac=1, random_state=i) for i in range(10)]
+    assert {evaluate_metric(d, s, None, 0.1) for s in shuffled} == {evaluate_metric(d, df, None, 0.1)}
+
+
 def test_outer_weights_validation_and_missing_column():
     with pytest.raises(ValueError, match="partition_key"):
         defn(outer_weights="count")
@@ -94,10 +105,16 @@ def test_element_difference_warns_about_unmatched_elements(caplog):
     assert caplog.text == ""
 
 
+def binned(start, end, width, step=None, **kw) -> MetricDefinition:
+    """A metric with the time bins of the window [start, end)."""
+    bins = {"width_s": width, "step_s": step}
+    window = {"start_s": start, "end_s": end}
+    return defn(time_bins=bins, partition_key="time_bin", filter={"time_window": window}, **kw)
+
+
 def test_disjoint_time_bins():
     df = table([1.0, 2.0, 3.0], time=[0, 60, 120])
-    d = defn(time_bins={"width_s": 100}, partition_key="time_bin",
-             inner_aggregator=agg("sum"), outer_aggregator=agg("max"))
+    d = binned(0, 200, 100, inner_aggregator=agg("sum"), outer_aggregator=agg("max"))
     assert evaluate_metric(d, df, None, 1.0) == 3.0  # bins: 3 and 3
     d = d.model_copy(update={"outer_aggregator": AggregatorSpec(name="sum")})
     assert evaluate_metric(d, df, None, 1.0) == 6.0
@@ -105,13 +122,92 @@ def test_disjoint_time_bins():
 
 def test_sliding_windows_count_an_element_in_every_window():
     df = table([1.0, 2.0, 3.0], time=[0, 60, 120])
-    kw = dict(time_bins={"width_s": 100, "step_s": 50}, partition_key="time_bin", inner_aggregator=agg("sum"))
+    kw = dict(start=0, end=200, width=100, step=50, inner_aggregator=agg("sum"))
     # windows [0,100): 1+2 = 3; [50,150): 2+3 = 5; [100,200): 3
-    assert evaluate_metric(defn(outer_aggregator=agg("max"), **kw), df, None, 1.0) == 5.0
-    assert evaluate_metric(defn(outer_aggregator=agg("sum"), **kw), df, None, 1.0) == 11.0
+    assert evaluate_metric(binned(outer_aggregator=agg("max"), **kw), df, None, 1.0) == 5.0
+    assert evaluate_metric(binned(outer_aggregator=agg("sum"), **kw), df, None, 1.0) == 11.0
     # an element on the border of two windows belongs to the one that starts there
     df2 = table([7.0], time=[100])
-    assert evaluate_metric(defn(outer_aggregator=agg("sum"), **kw), df2, None, 1.0) == 14.0  # [50,150), [100,200)
+    assert evaluate_metric(binned(outer_aggregator=agg("sum"), **kw), df2, None, 1.0) == 14.0  # [50,150), [100,200)
+
+
+HOUR = 3600
+
+
+def test_one_more_vehicle_in_an_empty_hour_does_not_improve_the_mean_delay():
+    d = binned(0, 3 * HOUR, HOUR, inner_aggregator=agg("sum"), outer_aggregator=agg("mean"))
+    empty_hour = table([60.0, 30.0], time=[0, HOUR])
+    with_delay = table([60.0, 30.0, 6.0], time=[0, HOUR, 2 * HOUR])
+    assert evaluate_metric(d, empty_hour, None, 1.0) == pytest.approx(30.0)
+    assert evaluate_metric(d, with_delay, None, 1.0) == pytest.approx(32.0)
+
+
+def test_sliding_hours_with_a_quarter_step():
+    d = binned(7 * HOUR, 9 * HOUR, HOUR, step=900, inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    # 5 windows: they start at 7:00, 7:15, ..., 8:00
+    df = table([1.0], time=[8 * HOUR])  # in the windows of 7:15, 7:30, 7:45, 8:00
+    assert evaluate_metric(d, df, None, 1.0) == 4.0
+    mean = d.model_copy(update={"outer_aggregator": AggregatorSpec(name="mean")})
+    assert evaluate_metric(mean, df, None, 1.0) == pytest.approx(4 / 5)
+    # times outside [7:00, 9:00) are in no window
+    df = table([1.0, 1.0], time=[7 * HOUR - 1, 9 * HOUR])
+    assert evaluate_metric(d, df, None, 1.0) == 0.0
+
+
+def test_maximum_over_the_windows():
+    d = binned(0, 2 * HOUR, HOUR, step=1800, inner_aggregator=agg("sum"), outer_aggregator=agg("max"))
+    # windows [0, 1 h), [0.5 h, 1.5 h), [1 h, 2 h): 1, 2 + 3 = 5, 3
+    df = table([1.0, 2.0, 3.0], time=[0, 1800, HOUR])
+    assert evaluate_metric(d, df, None, 1.0) == 5.0
+    means = d.model_copy(update={"inner_aggregator": AggregatorSpec(name="mean")})
+    assert evaluate_metric(means, table([4.0], time=[0]), None, 1.0) == 4.0  # empty windows have no mean
+
+
+def test_outer_mean_with_weights_over_the_windows():
+    df = table([2.0, 4.0, 10.0], time=[0, 60, HOUR], n=[1.0, 1.0, 6.0])
+    kw = dict(start=0, end=3 * HOUR, width=HOUR, inner_aggregator=agg("mean"), outer_aggregator=agg("mean"))
+    # hour means 3 and 10, the empty third hour has no mean
+    assert evaluate_metric(binned(**kw), df, None, 1.0) == pytest.approx(6.5)
+    assert evaluate_metric(binned(outer_weights="count", **kw), df, None, 1.0) == pytest.approx(16 / 3)
+    assert evaluate_metric(binned(outer_weights="n", **kw), df, None, 1.0) == pytest.approx((2 * 3 + 6 * 10) / 8)
+    # with sums, the empty hour counts 0 with its outer weight 0
+    kw["inner_aggregator"] = agg("sum")
+    assert evaluate_metric(binned(**kw), df, None, 1.0) == pytest.approx((6 + 10 + 0) / 3)
+    assert evaluate_metric(binned(outer_weights="count", **kw), df, None, 1.0) == pytest.approx(22 / 3)
+
+
+def test_time_bins_of_no_element():
+    df = table([1.0], time=[0.0]).iloc[0:0]
+    kw = dict(start=0, end=3 * HOUR, width=HOUR, outer_aggregator=agg("mean"))
+    assert evaluate_metric(binned(inner_aggregator=agg("sum"), **kw), df, None, 1.0) == 0.0
+    assert np.isnan(evaluate_metric(binned(inner_aggregator=agg("mean"), **kw), df, None, 1.0))
+
+
+def test_a_run_and_its_reference_run_have_the_same_windows():
+    d = binned(0, 3 * HOUR, HOUR, inner_aggregator=agg("sum"), comparison="difference")
+    run = table([9.0], time=[0])
+    ref = table([3.0, 3.0, 3.0], time=[0, HOUR, 2 * HOUR])
+    assert evaluate_metric(d, run, ref, 1.0) == pytest.approx(3.0 - 3.0)
+
+
+def test_time_bins_need_a_time_window():
+    with pytest.raises(ValueError, match="metric 'm': time_bins needs filter.time_window; add"):
+        defn(time_bins={"width_s": HOUR}, partition_key="time_bin")
+
+
+@pytest.mark.parametrize("start, end, width, step", [
+    (0, 5400, HOUR, None),      # the last bin does not end at b
+    (0, 1800, HOUR, None),      # shorter than one bin
+    (0, HOUR + 100, HOUR, 900),
+])
+def test_time_window_that_does_not_end_with_a_bin_is_refused(start, end, width, step):
+    with pytest.raises(ValueError, match="metric 'm': the time window .* set end_s to start_s \\+ width_s"):
+        binned(start, end, width, step)
+
+
+def test_time_window_of_exactly_one_bin():
+    assert evaluate_metric(binned(10, 110, 100), table([5.0], time=[10]), None, 1.0) == 5.0
+    binned(0, 0.3, 0.1)  # the division is whole up to rounding
 
 
 def test_comparisons():
@@ -137,7 +233,7 @@ def test_comparison_needs_reference_and_columns_are_checked():
     with pytest.raises(ValueError, match="'m'.*weights|weights"):
         evaluate_metric(defn(weights="weights"), table([1.0]), None, 1.0)
     with pytest.raises(ValueError, match="time"):
-        evaluate_metric(defn(time_bins={"width_s": 10}, partition_key="time_bin"), table([1.0]), None, 1.0)
+        evaluate_metric(binned(0, 10, 10), table([1.0]), None, 1.0)
 
 
 @pytest.mark.parametrize("m_0", [0.0, -2.0])
@@ -167,11 +263,14 @@ def test_filtered_sum_of_no_element_is_zero():
 
 def test_parts_of_no_element():
     df = table([1.0], mode=["car"], g=["a"], time=[0.0]).iloc[0:0]
-    for kw in (dict(partition_key="g"), dict(partition_key="time_bin", time_bins={"width_s": 3600})):
-        assert np.isnan(evaluate_metric(defn(outer_aggregator=agg("mean"), **kw), df, None, 1.0))
-        assert evaluate_metric(defn(outer_aggregator=agg("sum"), **kw), df, None, 1.0) == 0.0
-        d = defn(outer_aggregator=agg("sum"), outer_weights="count", **kw)
-        assert evaluate_metric(d, df, None, 1.0) == 0.0
+    assert np.isnan(evaluate_metric(defn(partition_key="g", outer_aggregator=agg("mean")), df, None, 1.0))
+    assert evaluate_metric(defn(partition_key="g", outer_aggregator=agg("sum")), df, None, 1.0) == 0.0
+    d = defn(partition_key="g", outer_aggregator=agg("sum"), outer_weights="count")
+    assert evaluate_metric(d, df, None, 1.0) == 0.0
+    # time bins exist without elements: their means are missing, so their sum is missing too
+    for kw in (dict(), dict(outer_weights="count")):
+        d = binned(0, 3600, 3600, outer_aggregator=agg("sum"), **kw)
+        assert np.isnan(evaluate_metric(d, df, None, 1.0))
     # with no partition key the whole set is one part: its mean is missing, whatever the outer aggregator
     for outer in (agg("sum"), agg("share_above", theta=0.0)):
         assert np.isnan(evaluate_metric(defn(outer_aggregator=outer), df, None, 1.0))
@@ -210,7 +309,7 @@ def test_time_bins_need_the_time_bin_partition_key():
 def test_part_of_zero_weight_is_left_out(inner, caplog):
     # delays per hour, weighted by the vehicles of one category; the second hour has none of them
     df = table([2.0, 4.0, 9.0, 9.0], time=[0, 60, 3600, 3660], n=[1.0, 1.0, 0.0, 0.0])
-    d = defn(time_bins={"width_s": 3600}, partition_key="time_bin", weights="n", inner_aggregator=inner)
+    d = binned(0, 7200, 3600, weights="n", inner_aggregator=inner)
     with caplog.at_level("INFO", logger="zrt.metrics.scheme"):
         v = evaluate_metric(d, df, None, 1.0)
     assert v == pytest.approx(evaluate_metric(d, df.iloc[:2], None, 1.0))
@@ -471,6 +570,45 @@ def test_extractor_money_flow_that_is_a_lump_sum(tmp_path, kw, fee):
     ext = MetricExtractor(definitions(money), lambda p: ToyQuantity() if p == "toy:Q" else prov)
     f = ext.extract(make_run(), r, r).money_flows
     assert (f.T, f.R) == pytest.approx((fee, 300.0))
+
+
+def no_robotaxi_run(tmp_path, providers, **changes):
+    """The money flows of a run with a fleet of 0 vehicles, or with `changes`, with one provider per flow."""
+    from zrt.data import MoneyFlowDefinition, MoneyFlowsDefinition
+
+    money = MoneyFlowsDefinition(vat_rate=0.0, **{
+        name: MoneyFlowDefinition(provider=f"toy:{name}", params={"flow": name}, extensive=False)
+        for name in providers})
+    run = make_run().model_copy(update=changes or {"operator": Strategy(knobs={"fleet_size": 0})})
+    r = make_outputs(tmp_path, "r", [1.0])
+    ext = MetricExtractor(definitions(money), lambda p: ToyQuantity() if p == "toy:Q" else providers[p[4:]])
+    return ext.extract(run, r, r)
+
+
+def test_extractor_no_robotaxi_no_robotaxi_flow(tmp_path):
+    fee = FlowProvider({"tax": 1000.0})  # a fixed fee
+    other = Raising({})
+    rec = no_robotaxi_run(tmp_path, {"tax": fee, "subsidy": other, "revenue": other, "operating_cost": other,
+                                     "incentives": FlowProvider({"incentives": 7.0})})
+    f = rec.money_flows
+    assert (f.T, f.S, f.I, f.R, f.C, f.Pi, f.B) == (0.0, 0.0, 7.0, 0.0, 0.0, 0.0, -7.0)
+    assert rec.missing == {}
+
+
+def test_extractor_no_robotaxi_needs_no_robotaxi_output(tmp_path):
+    class Needy(FlowProvider):
+        needed_outputs = ["fleet.csv"]
+
+    rec = no_robotaxi_run(tmp_path, {"tax": Needy({}), "operating_cost": Needy({})})
+    assert rec.money_flows.T == 0.0 and rec.money_flows.C == 0.0 and rec.missing == {}
+
+
+def test_extractor_reference_run_has_no_flow_and_calls_no_provider(tmp_path):
+    rec = no_robotaxi_run(tmp_path, {name: Raising({}) for name in ("tax", "subsidy", "incentives", "revenue",
+                                                                    "operating_cost")},
+                          is_reference=True, reference_run=None)
+    f = rec.money_flows
+    assert (f.T, f.S, f.I, f.R, f.C, f.Pi, f.B) == (0.0,) * 7 and rec.missing == {}
 
 
 class Raising(FlowProvider):

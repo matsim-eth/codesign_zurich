@@ -73,7 +73,10 @@ class _Segment(AcquisitionFunction):
 
 
 class Operator(Player):
-    """The robotaxi operator: one shared GP of the profit over (x_M, x_O)."""
+    """The robotaxi operator: one shared GP of the profit over (x_M, x_O).
+
+    At a policy with an empty service area, the only strategy of the operator is a fleet of 0 vehicles.
+    """
 
     name = "operator"
 
@@ -85,6 +88,7 @@ class Operator(Player):
         self.n_draws = n_draws
         self.n_candidates, self.seed = n_candidates, seed
         self.num_restarts, self.raw_samples = num_restarts, raw_samples
+        self._no_fleet = space_o.no_fleet_point() if space_m.area_can_be_empty else None
         self.model = None
         self._X_o: torch.Tensor | None = None
         self._round_seed = seed
@@ -105,6 +109,17 @@ class Operator(Player):
             raise RuntimeError("the profit model is not fitted: call update() first")
         return self.model
 
+    def only_response(self, x_m: torch.Tensor) -> torch.Tensor | None:
+        """The one strategy at the policy x_m if its service area is empty, else None."""
+        if self._no_fleet is None or not self.space_m.empty_area(x_m.to(DTYPE)):
+            return None
+        return self._no_fleet.clone()
+
+    def _candidates_at(self, x_m: torch.Tensor) -> torch.Tensor:
+        """The strategies that can answer the policy x_m, shape (n_cand, dim_o)."""
+        only = self.only_response(x_m)
+        return self._candidates() if only is None else only.reshape(1, -1)
+
     def _candidates(self) -> torch.Tensor:
         if self.space_o.dim == 0:
             return torch.zeros((1, 0), dtype=DTYPE)
@@ -116,7 +131,7 @@ class Operator(Player):
     def best_responses(self, x_m: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """The estimated BR_eps(x_m): candidate points, the posterior mean of the profit and its std there."""
         model = self._need_model()
-        cand = self._candidates()
+        cand = self._candidates_at(x_m)
         x_m = x_m.to(DTYPE).reshape(1, -1)
         inputs = torch.cat([x_m.expand(len(cand), -1), cand], dim=-1)
         with torch.no_grad():
@@ -135,7 +150,7 @@ class Operator(Player):
         of the best profit of the draw.
         """
         model = self._need_model()
-        cand = self._candidates()
+        cand = self._candidates_at(x_m)
         x_m = x_m.to(DTYPE).reshape(1, -1)
         inputs = torch.cat([x_m.expand(len(cand), -1), cand], dim=-1)
         mu, draws = _joint_draws(model, inputs, n_draws, seed)
@@ -156,10 +171,13 @@ class Operator(Player):
         if dim_o == 0:
             return torch.zeros((q, 0), dtype=DTYPE)
         x_m = x_m.to(DTYPE).reshape(1, -1)
+        self._calls += 1             # also without a choice: the seeds of the other policies stay the same
+        only = self.only_response(x_m)
+        if only is not None:
+            return only.repeat(q, 1)
         assert self._X_o is not None
         known = torch.unique(self._X_o, dim=0)
         baseline = torch.cat([x_m.expand(len(known), -1), known], dim=-1)
-        self._calls += 1
         acq = qLogNoisyExpectedImprovement(model, X_baseline=baseline, sampler=_sampler(self._round_seed + self._calls))
         fixed = {i: float(x_m[0, i]) for i in range(dim_m)}
         cand = maximise(acq, dim_m + dim_o, [(dim_m, self.space_o)], q=q, num_restarts=self.num_restarts,
@@ -167,11 +185,16 @@ class Operator(Player):
         return cand[:, dim_m:]
 
     def improve(self, profile: Profile, direction: torch.Tensor, *, t_max: float = 1.0) -> Strategy | None:
-        """The best point of the segment x_O + t d, t in [0, t_max], by the posterior mean of the profit."""
+        """The best point of the segment x_O + t d, t in [0, t_max], by the posterior mean of the profit.
+
+        None with an empty service area: no strategy is better than another.
+        """
         model = self._need_model()
         if self.space_o.dim == 0:
             return None
         x_m = self.space_m.encode(profile.municipality)
+        if self.only_response(x_m) is not None:
+            return None
         x_o = self.space_o.encode(profile.operator)
         d = direction.to(DTYPE).reshape(-1)
         if d.numel() != self.space_o.dim:
@@ -197,9 +220,10 @@ class Analysis:
     worst: list[int]             # indices into `best`: the points of W_eps
     outcomes: torch.Tensor       # (n_w, k): O_eps
     std: torch.Tensor            # (n_w, k)
-    feasible: bool                        # every entry of g_worst is <= 0
-    # (h,), per constraint: the feasibility_level quantile, over joint posterior draws, of G_max_j, the largest
-    # G_j over BR_eps
+    # every constraint holds at every eps-best response in at least a share feasibility_level of the draws
+    feasible: bool
+    # (h,), per constraint: the quantile of level 1 - (1 - feasibility_level) / h, over joint posterior draws, of
+    # G_max_j, the largest G_j over BR_eps
     g_worst: torch.Tensor | None = None
     br_prob: torch.Tensor | None = None   # (n_br,): P(the point is an eps-best response); with uncertainty only
     p_feasible: float | None = None       # share of the draws with every constraint met at every eps-best response
@@ -258,10 +282,13 @@ class Municipality(Player):
     def analyse(self, x_m: torch.Tensor, uncertainty: bool = False) -> Analysis:
         """The estimated BR_eps, W_eps, O_eps and feasibility at the policy x_m.
 
-        BR_eps, W_eps and O_eps come from the posterior means. The verdict on the constraints comes from joint
-        posterior draws of G_max_j(x_M) = max {G_j(x_M, x_O) : x_O in BR_eps(x_M)}: g_worst[j] is its p-quantile,
-        the ceil(p n)-th smallest of its n draws, with p = `feasibility_level`. So g_worst[j] <= 0 if and only if
-        G_max_j <= 0 in at least a share p of the draws; the policy is feasible if this holds for every j.
+        BR_eps, W_eps and O_eps come from the posterior means. The verdict on the constraints comes from n joint
+        posterior draws of G_max_j(x_M) = max {G_j(x_M, x_O) : x_O in BR_eps(x_M)}. With p = `feasibility_level`,
+        the policy is feasible if all G_max_j <= 0 together in at least ceil(p n) draws; `p_feasible` is the share
+        of these draws. g_worst[j] is the r-th smallest draw of G_max_j, r = n - floor((n - ceil(p n)) / h): its
+        quantile of level 1 - (1 - p) / h. If every g_worst[j] <= 0, each constraint fails in at most n - r draws,
+        all of them together in at most h (n - r) <= n - ceil(p n) draws, so the policy is feasible. The converse
+        holds for h = 1 and not in general.
 
         With `uncertainty`, also the probability that each point of BR_eps is an eps-best response.
         """
@@ -276,13 +303,15 @@ class Municipality(Player):
             std = post.variance.clamp_min(0.0).sqrt()
         f_mean, f_std = mean[:, :self.k], std[:, :self.k]
         w = worst_indices(f_mean)
-        g_worst, p_feasible = None, None
+        g_worst, p_feasible, feasible = None, None, True
         if self.h > 0:
             g_max = self._g_max_draws(x_m)
-            rank = math.ceil(self.feasibility_level * len(g_max) - 1e-9)     # 1e-9: rounding of p n, as 0.7 * 10
+            n = len(g_max)
+            needed = math.ceil(self.feasibility_level * n - 1e-9)     # 1e-9: rounding of p n, as 0.7 * 10
+            rank = n - (n - needed) // self.h         # whole numbers: no rounding can break the implication
             g_worst = g_max.kthvalue(rank, dim=0).values
-            p_feasible = float((g_max <= 0.0).all(dim=1).to(DTYPE).mean())
-        feasible = True if g_worst is None else bool((g_worst <= 0.0).all())
+            met = int((g_max <= 0.0).all(dim=1).sum())
+            p_feasible, feasible = met / n, met >= needed
         prob = self.operator.best_response_probabilities(x_m) if uncertainty else None
         return Analysis(best=br, worst=w, outcomes=f_mean[w], std=f_std[w], feasible=feasible, g_worst=g_worst,
                         br_prob=prob, p_feasible=p_feasible)
@@ -321,8 +350,9 @@ class Municipality(Player):
     def propose(self, q: int, X_m_seen: torch.Tensor) -> torch.Tensor:
         """q policies, valid designs of shape (q, dim_m), by a GP of the nadirs of the policies seen.
 
-        With constraints, a GP also models, per constraint, the g_worst of `analyse` at each policy seen: a
-        quantile of G_max_j, the largest G_j over BR_eps. While no policy seen is estimated feasible, the policies
+        With constraints, a GP also models, per constraint, the g_worst of `analyse` at each policy seen: the
+        quantile of level 1 - (1 - p) / h of G_max_j, the largest G_j over BR_eps. While no policy seen is
+        estimated feasible (all constraints together, in a share p of the draws), the policies
         minimise the expected total violation sum_j E[max(G_j, 0)] (the rule of SCBO, Eriksson and Poloczek 2021).
         After that, qLogNEHVI (with one objective, qLogNEI on its nadir) keeps only the policies where these values
         are <= 0 (outcome constraints).

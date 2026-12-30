@@ -29,6 +29,8 @@ _INSTRUCTIONS = {
                                 "X86_V3,X86_V4",
 }
 _LIBRARIES = ("numpy", "scipy", "torch")
+# the parts of the package that compute nothing of a search: the command line, the report, the start of the container
+_NOT_IN_DIGEST = ("__main__.py", "cli.py", "report.py", "container/")
 _loaded_too_early: list[str] = []         # the libraries that were loaded before the settings were fixed
 _replaced: list[object] = []              # keeps the replaced functions of PyTorch in force
 
@@ -94,6 +96,15 @@ def fix_vector_functions() -> None:
     _replaced.append(library)
 
 
+def run_seed(base: int, number: int | str) -> int:
+    """The random seed of run `number` of an experiment whose settings have the seed `base`: 48 bits of a hash.
+
+    MATSim starts the random numbers of iteration i from seed + i. So the runs of two close seeds would share random
+    numbers, shifted by some iterations. The seeds of this function are far from each other.
+    """
+    return int.from_bytes(hashlib.sha256(f"{base}:{number}".encode()).digest()[:6], "big")
+
+
 def _processor() -> str:
     """The model name of the processor."""
     name = platform.processor()
@@ -125,10 +136,14 @@ def platform_record() -> dict[str, str]:
 
 
 def _digest(folder: Path) -> str:
-    """12 hex digits of a SHA-256 over the Python files of `folder`: the same for every line end of a checkout."""
+    """12 hex digits of a SHA-256 over the Python files of `folder` that compute a search.
+
+    The digits are the same for every line end of a checkout.
+    """
     digest = hashlib.sha256()
     for name, path in sorted((p.relative_to(folder).as_posix(), p) for p in folder.rglob("*.py")):
-        digest.update(name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        if not name.startswith(_NOT_IN_DIGEST):
+            digest.update(name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return digest.hexdigest()[:12]
 
 

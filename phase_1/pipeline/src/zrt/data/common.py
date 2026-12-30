@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from pathlib import Path
 from typing import TypeVar
@@ -13,6 +14,8 @@ ID = r"^[A-Za-z0-9][A-Za-z0-9_.-]*$"
 KnobValue = JsonValue
 
 T = TypeVar("T", bound="Model")
+
+_REPLACE_WAITS = (0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 4.0)     # seconds between the tries of `_replace`
 
 
 class Model(BaseModel):
@@ -36,11 +39,25 @@ def load_yaml(path: str | Path, cls: type[T]) -> T:
     return from_yaml_text(Path(path).read_text(encoding="utf-8"), cls)
 
 
+def _replace(source: Path, target: Path) -> None:
+    """`os.replace`, tried again for some seconds when it is refused.
+
+    Windows refuses it while another process, such as a virus scanner or an editor, has the target open.
+    """
+    for wait in _REPLACE_WAITS:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.replace(source, target)
+
+
 def write_text_atomic(path: str | Path, text: str) -> None:
     """Write a text file so that a process killed during the write leaves the old file or the new one, whole.
 
-    The text goes to a temporary file in the same folder, which then replaces the target with `os.replace`. A
-    failure removes the temporary file and leaves the target as it was. The parent folder is created.
+    The text goes to a temporary file in the same folder, which then replaces the target. A failure removes the
+    temporary file and leaves the target as it was. The parent folder is created.
     """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -50,7 +67,7 @@ def write_text_atomic(path: str | Path, text: str) -> None:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, p)
+        _replace(tmp, p)
     except BaseException:
         try:
             tmp.unlink()

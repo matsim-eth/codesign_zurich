@@ -22,6 +22,7 @@ from linear_operator.operators import DiagLinearOperator
 from zrt.data import (Evaluation, KnobDomain, KnobDomains, MetricDefinitions, Profile, SearchResult, SearchSettings,
                       Strategy, load_yaml)
 from zrt.game import truth as tr
+from zrt.reproducibility import run_seed
 from zrt.search import (Municipality, Operator, SearchDriver, StrategySpace)
 
 DTYPE = torch.float64
@@ -379,7 +380,7 @@ def test_proposals_are_valid_designs():
 # ----- no repeated design -----
 
 def test_driver_never_repeats_a_design():
-    """12 designs exist (4 zone sets x 3 fleet sizes): a budget of 12 must visit each one once."""
+    """10 designs exist (3 zone sets x 3 fleet sizes, and no zone with the fleet 0): a budget of 10 visits each."""
     domains = KnobDomains(experiment="tiny", knobs=[
         KnobDomain(knob="fleet_size", type="integer", lower=0, upper=2),
         KnobDomain(knob="service_area", type="zones", choices=["z1", "z2"]),
@@ -397,20 +398,20 @@ def test_driver_never_repeats_a_design():
             log.append(p)
         return out
 
-    settings = SearchSettings(epsilon=0.05, budget_runs=12, initial_policies=2, initial_responses=2,
+    settings = SearchSettings(epsilon=0.05, budget_runs=10, initial_policies=2, initial_responses=2,
                               batch_policies=2, batch_responses=2, seed=2)
     result = SearchDriver(domains, settings, simulate, ["F1", "F2"], [], "tiny",
                           num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=64).run()
     keys = [SearchDriver._key(p) for p in log]
     assert len(keys) == len(set(keys))                 # no design twice
-    assert len(log) == 12 and len(result.evaluations) == 12   # 4 policies x 3 responses: all of them
+    assert len(log) == 10 and len(result.evaluations) == 10   # all of them
     # a design space smaller than the budget: the run stops when it is used up
     log.clear()
     settings = settings.model_copy(update={"budget_runs": 20})
     SearchDriver(domains, settings, simulate, ["F1", "F2"], [], "tiny",
                  num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=64).run()
     keys = [SearchDriver._key(p) for p in log]
-    assert len(keys) == len(set(keys)) == 12
+    assert len(keys) == len(set(keys)) == 10
 
 
 def test_driver_replaces_repeated_proposals():
@@ -521,7 +522,7 @@ def test_reserve_repeats_the_worst_responses_of_the_front():
     assert all(p.seed is None for p in log[:10])
     tail = log[10:]
     seeds = [p.seed for p in tail]
-    assert all(s is not None for s in seeds) and len(set(seeds)) == 4
+    assert seeds == [run_seed(1, f"reserve{n}") for n in (1, 2, 3, 4)]
     policies = [p.municipality for p in log[:10]]
     assert all(p.municipality in policies for p in tail)       # policies already evaluated
     assert result.method["reserve_runs"] == 4
@@ -1083,3 +1084,199 @@ def test_the_search_result_holds_the_level_and_the_probability_of_each_policy():
     free.evaluations = [e.model_copy(update={"constraints": []}) for e in result.evaluations]
     free._refit()
     assert all(pe.feasible and pe.feasible_probability is None for pe in free._result().policies)
+
+
+# ----- all constraints together -----
+
+def draws_players(k: int, h: int, level: float, g_max: torch.Tensor) -> tuple[Municipality, torch.Tensor]:
+    """A municipality whose draws of G_max are the rows of `g_max`, shape (n, h)."""
+    mun, x = two_point_players(level=level)
+    mun.k, mun.h = k, h
+    mun.model = _Exact(lambda z: [0.0] * (k + h))
+    mun._g_max_draws = lambda x_m: g_max      # type: ignore[method-assign]
+    return mun, x
+
+
+def test_the_constraints_must_hold_together():
+    g_max = -torch.ones((100, 2), dtype=DTYPE)
+    g_max[0:4, 0] = 1.0                             # each constraint holds in 96 % of the draws,
+    g_max[4:8, 1] = 1.0                             # both together in 92 %
+    mun, x = draws_players(1, 2, 0.95, g_max)
+    a = mun.analyse(x)
+    assert not a.feasible and a.p_feasible == 0.92
+    assert bool((a.g_worst > 0.0).any())
+    mun, x = draws_players(1, 2, 0.92, g_max)
+    a = mun.analyse(x)
+    assert a.feasible and a.p_feasible == 0.92
+    assert bool((a.g_worst <= 0.0).all())           # 4 failures each are within the share (1 - 0.92) / 2
+
+
+@pytest.mark.parametrize("h", [1, 2, 3])
+def test_g_worst_at_most_zero_implies_feasible(h):
+    gen = torch.Generator().manual_seed(h)
+    met = 0
+    for n in (1, 7, 10, 64, 100, 1024):
+        for level in (0.05, 0.5, 0.7, 0.9, 0.95, 0.999):
+            for _ in range(20):
+                share = 2.0 * (1.0 - level) / h * torch.rand(1, generator=gen, dtype=DTYPE)
+                g_max = torch.where(torch.rand((n, h), generator=gen) < share, 1.0, -1.0).to(DTYPE)
+                mun, x = draws_players(1, h, level, g_max)
+                a = mun.analyse(x)
+                together = int((g_max <= 0.0).all(dim=1).sum())
+                assert a.p_feasible == together / n
+                assert a.feasible == (together >= math.ceil(level * n - 1e-9))
+                if bool((a.g_worst <= 0.0).all()):
+                    met += 1
+                    assert a.feasible, (n, level, g_max)
+                if h == 1:
+                    quantile = g_max.kthvalue(math.ceil(level * n - 1e-9), dim=0).values
+                    assert torch.equal(a.g_worst, quantile) and a.feasible == bool(quantile[0] <= 0.0)
+    assert met > 50
+
+
+@pytest.mark.parametrize("k", [1, 2])
+def test_propose_with_a_feasible_policy_whose_g_worst_is_positive(k):
+    """With two constraints a policy can be feasible although one of its g_worst is positive."""
+    sm, so, Xm, Xo, profit, F, G = training_data(20)
+    op = make_operator(sm, so, Xm, Xo, profit)
+    mun = Municipality(sm, so, op, k, 2, num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, seed=3)
+    mun.update(Xm, Xo, F[:, :k], torch.cat([G, G], dim=1))
+    analyse = mun.analyse
+
+    def positive(x, uncertainty=False):
+        a = analyse(x, uncertainty)
+        a.feasible, a.g_worst = True, torch.tensor([0.1, -0.1], dtype=DTYPE)
+        return a
+
+    mun.analyse = positive      # type: ignore[method-assign]
+    pol = mun.propose(2, Xm[:6])
+    assert pol.shape == (2, 2) and mun.rule == mun.objective_rule
+
+
+# ----- an empty service area -----
+
+def area_domains(fleet_lower: int = 0, area=None, max_fleet: int = 10) -> KnobDomains:
+    return KnobDomains(experiment="area", knobs=[
+        KnobDomain(knob="tax_rates", type="real", lower=0.0, upper=1.0),
+        KnobDomain(knob="service_area", type="zones", choices=["z1", "z2"], fixed_value=area),
+        KnobDomain(knob="fare", type="real", lower=1.0, upper=9.0, form="per_km"),
+        KnobDomain(knob="fleet_size", type="integer", lower=fleet_lower, upper=max_fleet),
+    ])
+
+
+def area_simulator():
+    log: list[Profile] = []
+
+    def simulate(profiles: list[Profile]) -> list[Evaluation]:
+        out = []
+        for p in profiles:
+            zones = len(p.municipality.knobs["service_area"])
+            u = p.operator.knobs["fleet_size"] / 10.0
+            t = float(p.municipality.knobs["tax_rates"])
+            out.append(Evaluation(run_id=f"area-r{len(log):04d}", profile=p, status="completed",
+                                  objectives=[t + 0.2 * zones + 0.1 * u, 1.0 - t + 0.3 * (2 - zones)],
+                                  constraints=[t - 0.95], profit=-(u - 0.3 * zones) ** 2))
+            log.append(p)
+        return out
+
+    return log, simulate
+
+
+def area_driver(domains: KnobDomains, simulate, budget: int = 20, reserve: int = 0) -> SearchDriver:
+    settings = SearchSettings(epsilon=0.02, budget_runs=budget, initial_policies=4, initial_responses=3,
+                              batch_policies=2, batch_responses=2, seed=1, reserve=reserve)
+    return SearchDriver(domains, settings, simulate, ["F1", "F2"], ["G1"], "area",
+                        num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=64)
+
+
+def assert_no_service_runs_once(log: list[Profile]) -> list[Profile]:
+    """The runs with no zone: a fleet of 0, the lowest fare, and one run per policy."""
+    empty = [p for p in log if not p.municipality.knobs["service_area"]]
+    assert all(p.operator.knobs == {"fare": 1.0, "fleet_size": 0} for p in empty)
+    policies = [str(p.municipality.knobs) for p in empty if p.seed is None]
+    assert len(policies) == len(set(policies))
+    return empty
+
+
+def test_every_response_at_an_empty_area_is_the_fleet_of_zero():
+    log, simulate = area_simulator()
+    driver = area_driver(area_domains(), simulate, budget=12)
+    driver.run()
+    op, sm, so = driver.operator, driver.space_m, driver.space_o
+    empty = sm.encode(Strategy(knobs={"tax_rates": 0.4, "service_area": []}))
+    served = sm.encode(Strategy(knobs={"tax_rates": 0.4, "service_area": ["z2"]}))
+    zero = torch.zeros((1, so.dim), dtype=DTYPE)
+    assert so.decode(zero[0]).knobs == {"fare": 1.0, "fleet_size": 0}
+    br, mu, std = op.best_responses(empty)
+    assert torch.equal(br, zero) and len(mu) == len(std) == 1
+    cand, _, within = op.best_response_draws(empty, 16, 0)
+    assert torch.equal(cand, zero) and bool(within.all())
+    assert op.best_response_probabilities(empty).tolist() == [1.0]
+    assert torch.equal(op.propose(empty, 3), zero.repeat(3, 1))
+    start = Profile(municipality=sm.decode(empty), operator=Strategy(knobs={"fare": 5.0, "fleet_size": 5}))
+    assert op.improve(start, torch.ones(so.dim, dtype=DTYPE)) is None
+    a = driver.municipality.analyse(empty, uncertainty=True)
+    assert torch.equal(a.best, zero) and a.worst == [0]
+    # a served area has all the strategies
+    assert op.only_response(served) is None
+    assert torch.equal(op._candidates_at(served), op._candidates()) and len(op._candidates()) > 1
+    assert op.propose(served, 2).shape == (2, so.dim)
+
+
+def test_driver_runs_an_empty_area_once_and_uses_the_whole_budget(caplog):
+    log, simulate = area_simulator()
+    with caplog.at_level("WARNING"):
+        result = area_driver(area_domains(), simulate, budget=24, reserve=4).run()
+    assert len(log) == len(result.evaluations) == 24
+    assert assert_no_service_runs_once(log)                    # the design has policies with an empty area
+    assert not any("new designs found" in r.getMessage() for r in caplog.records), caplog.text
+    keys = [SearchDriver._key(p) for p in log]
+    assert len(keys) == len(set(keys))
+    for pe in result.policies:
+        if not pe.policy.knobs["service_area"]:
+            assert [r.knobs["fleet_size"] for r in pe.best_responses] == [0]
+
+
+def test_driver_fills_a_batch_of_empty_areas_with_other_designs(caplog):
+    log, simulate = area_simulator()
+    driver = area_driver(area_domains(), simulate, budget=12)
+    driver.run()
+    empty = driver.space_m.encode(Strategy(knobs={"tax_rates": 0.123, "service_area": []}))
+    driver.municipality.propose = lambda q, seen: empty.reshape(1, -1).repeat(q, 1)  # type: ignore[method-assign]
+    with caplog.at_level("WARNING"):
+        new = driver._next_profiles(4)
+    assert len(new) == 4 and len({SearchDriver._key(p) for p in new}) == 4
+    assert sum(p.municipality == driver.space_m.decode(empty) for p in new) == 1
+    assert_no_service_runs_once(log + new)
+    assert not any("new designs found" in r.getMessage() for r in caplog.records), caplog.text
+
+
+def test_driver_stops_when_the_designs_with_an_area_are_used_up():
+    """1 design without a zone, and 3 zone sets x 3 fleet sizes x the fares of a fixed fare."""
+    domains = area_domains(max_fleet=2)
+    domains.knobs[0].fixed_value, domains.knobs[2].fixed_value = 0.5, 2.0
+    log, simulate = area_simulator()
+    area_driver(domains, simulate, budget=20).run()
+    keys = [SearchDriver._key(p) for p in log]
+    assert len(keys) == len(set(keys)) == 10
+    assert sum(not p.municipality.knobs["service_area"] for p in log) == 1
+
+
+def test_driver_with_a_fixed_empty_area_makes_one_run_per_policy():
+    log, simulate = area_simulator()
+    driver = area_driver(area_domains(area=[]), simulate, budget=12)
+    assert driver.space_m.dim == 1
+    driver.run()
+    assert len(assert_no_service_runs_once(log)) == len(log) == 12
+
+
+def test_fleet_size_must_allow_zero_if_the_area_can_be_empty():
+    simulate = area_simulator()[1]
+    for area in (None, []):
+        with pytest.raises(ValueError, match="domain of fleet_size must contain 0"):
+            area_driver(area_domains(fleet_lower=1, area=area), simulate)
+    served = area_driver(area_domains(fleet_lower=1, area=["z1"]), simulate)      # the area is never empty
+    assert served.operator.only_response(served.space_m.encode(Strategy(knobs={"tax_rates": 0.5}))) is None
+    no_fleet = area_domains().model_copy(update={"knobs": area_domains().knobs[:3]})
+    driver = area_driver(no_fleet, simulate)
+    assert driver.operator.only_response(torch.zeros(3, dtype=DTYPE)) is None

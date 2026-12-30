@@ -5,6 +5,7 @@ import logging
 import posixpath
 import re
 import shlex
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,16 +15,18 @@ import yaml
 from zrt.builder.appliers import load_overrides, load_runner_options
 from zrt.builder.builder import RunFolder
 from zrt.data import PersonalSettings, RunFile, RunRecord, from_yaml_text, to_yaml_text
-from zrt.hosts import Host
+from zrt.hosts import Host, HostError
 
 from .slurm import map_state, parse_sacct, render_job_script
 
 log = logging.getLogger(__name__)
 
 _JOB_ID = re.compile(r"\d+")
-# consecutive polling errors before a submitted run is recorded as failed: 24 hours at one poll per minute, so that a
-# network outage does not cancel healthy runs
+# polling errors in a row before a submitted run is recorded as failed. An error of the host (its connection, Slurm or
+# a file) can pass: 24 hours at one poll per minute, so that an outage does not cancel healthy runs. Any other error,
+# such as a run file that is not valid, stays.
 MAX_POLL_ERRORS = 1440
+MAX_OTHER_ERRORS = 10
 POLL_LOG_EVERY = 60  # of the errors in a row, the first and then every 60th are logged
 
 
@@ -36,6 +39,19 @@ class JobHandle:
 
 class ExecutorError(RuntimeError):
     """A job could not be submitted or read."""
+
+
+@dataclass
+class PollErrors:
+    """The polling errors in a row of one run. The errors of the host and the other errors count apart."""
+    count: int = 0
+    limit: int = 0      # with so many errors in a row, the run is given up
+
+    def add(self, exc: Exception, max_poll_errors: int) -> None:
+        of_host = isinstance(exc, (HostError, ExecutorError, OSError, subprocess.SubprocessError))
+        limit = max_poll_errors if of_host else min(max_poll_errors, MAX_OTHER_ERRORS)
+        self.count = self.count + 1 if limit == self.limit else 1
+        self.limit = limit
 
 
 def _repository_of(jar: str) -> str:
@@ -198,22 +214,23 @@ class RunExecutor:
     def wait(self, handle: JobHandle) -> RunRecord:
         """Poll the job until it ends, then write its record.
 
-        An error while polling is retried at the next poll; after MAX_POLL_ERRORS in a row the run fails.
+        An error while polling is retried at the next poll; after too many in a row (PollErrors) the run fails.
         """
-        errors = 0
+        errors = PollErrors()
         while True:
             try:
                 if self.state(handle) not in ("pending", "running"):
                     return self.finish(handle)
-                errors = 0
+                errors = PollErrors()
             except Exception as exc:
-                errors += 1
-                if errors == 1 or errors % POLL_LOG_EVERY == 0:
+                errors.add(exc, MAX_POLL_ERRORS)
+                if errors.count == 1 or errors.count % POLL_LOG_EVERY == 0:
                     log.warning("polling job %s of run %s failed (%d of %d): %s", handle.job_id, handle.run_id,
-                                errors, MAX_POLL_ERRORS, exc)
-                if errors >= MAX_POLL_ERRORS:
+                                errors.count, errors.limit, exc)
+                if errors.count >= errors.limit:
                     self.cancel_quietly(handle)
-                    return self.failure_record(handle.folder, f"polling failed {errors} times: {exc}", handle.job_id)
+                    return self.failure_record(
+                        handle.folder, f"polling failed {errors.count} times: {exc}", handle.job_id)
             self.sleep(self.poll_seconds)
 
     def run(self, folder: RunFolder) -> RunRecord:

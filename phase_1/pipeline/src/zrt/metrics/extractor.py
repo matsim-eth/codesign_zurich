@@ -86,21 +86,18 @@ class MetricExtractor:
             return None
         s = outputs.sample_size
         amounts = {name: 0.0 for name in _FLOWS}
+        # a reference run has no flow; without a robotaxi, only the incentives (also paid for public transport) remain
+        names = _FLOWS if run.has_robotaxi else () if run.is_reference else ("incentives",)
+        flows = {name: fd for name in names if (fd := getattr(mf, name)) is not None}
         absent: list[str] = []
-        for name in _FLOWS:
-            fd = getattr(mf, name)
-            if fd is None:
-                continue
+        for fd in flows.values():
             provider = self._provider(fd.provider)
             absent += outputs.missing(list(provider.needed_outputs))
         if absent:
             missing["money_flows"] = sorted(set(absent))
             return None
         failed: list[str] = []
-        for name in _FLOWS:
-            fd = getattr(mf, name)
-            if fd is None:
-                continue
+        for name, fd in flows.items():
             try:
                 amount = float(self._provider(fd.provider).amount(outputs, run, fd.form, dict(fd.params)))
                 if name == "revenue":

@@ -698,6 +698,20 @@ def test_ten_polling_errors_in_a_row_fail_the_run_and_try_to_cancel(monkeypatch)
     assert from_yaml_text(host.files[folder.record_file], RunRecord).slurm_job_id == "1001"
 
 
+def test_an_error_that_is_not_of_the_host_fails_the_run_after_ten_polls(caplog):
+    host = SlurmFakeHost(states={"e1-r0001": ["COMPLETED"]})
+    folder = prepare(host, make_run())
+    ex, sleeps = make_executor(host)
+    handle = ex.submit(folder)
+    host.sacct_errors = [HostError("ssh failed")] * 20        # an outage first: its errors count apart
+    host.files[folder.build_info_file] = "model_version: [not closed"
+    record = ex.wait(handle)
+    assert record.status == "failed" and record.message.startswith("polling failed 10 times")
+    assert len(sleeps) == 29
+    logged = [r.getMessage() for r in caplog.records if "polling job" in r.getMessage()]
+    assert len(logged) == 2 and "(1 of 1440)" in logged[0] and "(1 of 10)" in logged[1]
+
+
 def test_unknown_slurm_state_counts_as_running():
     host = SlurmFakeHost(states={"e1-r0001": ["REVOKED", "REVOKED", "COMPLETED"]})
     folder = prepare(host, make_run())

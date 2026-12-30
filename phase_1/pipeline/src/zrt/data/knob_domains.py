@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import Field, model_validator
 
 from .common import KnobValue, Model
-from .knobs import KNOBS, KnobKind, Owner
+from .knobs import KNOBS, SERVICE_AREA_FORMS, KnobKind, Owner, normal_form
 from .run_file import Strategy
 
 
@@ -99,6 +99,10 @@ class KnobDomain(Model):
             raise ValueError(f"knob '{name}': fixed_value {self.fixed_value!r} is outside the domain")
         if self.form is not None and not info.has_form:
             raise ValueError(f"knob '{name}' has no form")
+        if name == "service_area" and self.form not in (None, *SERVICE_AREA_FORMS):
+            raise ValueError(f"knob '{name}' has the unknown form '{self.form}': use "
+                             f"{' or '.join(SERVICE_AREA_FORMS)}")
+        self.form = normal_form(name, self.form)
         if self.fixed_value is None:
             self._check_free()
         return self
@@ -169,7 +173,7 @@ class KnobDomains(Model):
                     problems.append(f"knob '{name}' is fixed to {d.fixed_value!r}, but the strategy has {value!r}")
             elif not d.contains(value):
                 problems.append(f"knob '{name}': value {value!r} is outside the domain")
-            if forms.get(name) != d.form:
+            if normal_form(name, forms.get(name)) != d.form:
                 problems.append(f"knob '{name}': form {forms.get(name)!r} differs from the domain's form {d.form!r}")
         return problems
 

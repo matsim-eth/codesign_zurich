@@ -53,7 +53,8 @@ experiments need them.
 same library versions and the same operating system. The number of threads and the processor also change the last
 digits. So `zrt` fixes what depends on them: one thread, the oldest instruction set of the libraries on x86-64
 processors, and numpy and SciPy for 15 functions of PyTorch whose last digit differs between processors of Intel and of
-AMD. It overrides the settings of your shell. In your own script, import `zrt`
+AMD. It overrides the settings of your shell. The settings hold for the whole program that imports `zrt` and for the
+programs that it starts: their numerical libraries use one thread too. In your own script, import `zrt`
 before numpy, SciPy and PyTorch. The search result records everything that decides the arithmetic, in its fields
 `versions` and `platform`. Check: `platform` has `numerical_settings: one thread, baseline instruction set`.
 A computer with another operating system gives other last digits. The container of section 3.6 gives every computer the
@@ -199,6 +200,13 @@ name to see progress messages. A command that fails prints `error: ...` and exit
   `zrt validate experiment FILE` prints `OK`.
 - A run whose submission fails also leaves a run record with the status `failed`, with `zrt run`,
   `zrt submit --wait` and `zrt experiment`.
+- The iterations: `iterations` of the run settings is the number of iterations of a run. Without it, a run has 41
+  iterations, 0 to 40, like the supplier's stored run.
+- The seed: `seed` of the run settings of an experiment is the base seed. Each run of the experiment, the reference
+  run included, has a seed of its own, made from the base seed and the number of the run. So the random numbers of two
+  runs are unrelated. The run file of a run gives its seed (`settings.seed`). A profile of a pilot can set the seed of
+  its run: write `seed: <number>` beside `municipality` and `operator`. `zrt build` and `zrt run` use the seed of the
+  run file as it is.
 - `--domains` needs a run file that sets every free knob of the domains. The example run files set no knobs, so
   build them without `--domains`.
 - Rules of the knob domains. A knob without `fixed_value` is free.
@@ -206,8 +214,21 @@ name to see progress messages. A command that fails prints `error: ...` and exit
   - A free knob has at least two values. A knob with equal bounds, or a categorical knob with one choice, is a fixed
     knob: give it `fixed_value`.
   - Each component of a free integer knob has two values or more.
+  - The knob `service_area` has two forms: `zones` (the default), a set of zones, and `streets`, a list of links of the
+    road network. The program does not implement `streets` yet: `zrt experiment` stops with a message.
   - Check: `zrt validate domains examples/knob_domains.yaml` prints `OK`. A file that breaks a rule gives an error
     that names the knob.
+- The zones: the choices of `service_area` are names of zones. The key `zones` of the experiment file gives the file of
+  their shapes (GeoJSON). The 12 districts of the city are in `phase_1/geodata/city_districts/`:
+
+  ```yaml
+  zones:
+    file: ../../geodata/city_districts/Stadtkreise.geojson   # relative to the folder of the experiment file
+    name_property: bezeichnung                               # the property that holds the name of a zone: "Kreis 1"
+  ```
+
+  Each zone needs its own name and a polygon. The flow copies the file into the results folder, for the maps of the
+  report. An experiment without shapes leaves the key out, as the test game does.
 
 ### 3.1 What `zrt experiment` does
 
@@ -223,6 +244,12 @@ name to see progress messages. A command that fails prints `error: ...` and exit
      of its experiment. The message names the fields that differ;
    - an output that a metric provider needs is not matched by `outputs_to_keep` (bash globs relative to the output
      folder, as the job uses them: `*` does not cross `/`, so `*.csv` does not match `ITERS/it.1/x.csv`);
+   - the zones file is missing or broken, or a choice of `service_area` is not the name of one of its zones; or the
+     form of `service_area` is `streets`;
+   - the service area of a search can be empty, and the domain of `fleet_size` does not contain 0: with an empty
+     service area there is no robotaxi service, so the only fleet is 0. The search then makes one run for this policy;
+   - a profile of a pilot makes no valid run file, for example an empty service area with a positive fleet. The
+     message names the number of the profile;
    - a search has no objective metric, or no `money_flows` in the metric definitions (the profit would be
      undefined);
    - the `money_flows` of a search lack the entry of one of the five money flows (section 4.3);
@@ -265,10 +292,10 @@ required.
 | `hv_alpha` | none | the level of this approximation, 0 or more; without it, BoTorch's value, at least 1e-3 |
 
 **The verdict on the constraints.** The search setting `feasibility_level` (in the key `search` of the experiment
-file; between 0 and 1, default 0.95) is the probability with which a policy must respect each constraint at every
-ε-best response of the operator, under the search's models. A higher level gives safer and fewer feasible
-policies. In `search_result.yaml`, each policy also has `feasible_probability`: the estimated probability that it
-respects all the constraints together at every ε-best response (empty without constraints).
+file; between 0 and 1, default 0.95) is the probability with which a policy must respect all the constraints together,
+at every ε-best response of the operator, under the search's models. A higher level gives safer and fewer feasible
+policies. In `search_result.yaml`, each policy also has `feasible_probability`, the estimate of this probability
+(empty without constraints).
 
 The results folder holds:
 
@@ -278,6 +305,7 @@ The results folder holds:
 | `inputs/experiment.yaml`, `inputs/knob_domains.yaml`, `inputs/metric_definitions.yaml` | byte-for-byte copies of the experiment file, the knob domains and the metric definitions, made before the first run |
 | `evaluations.yaml` | every evaluation so far |
 | `pending.yaml` | the batch being run: its runs, profiles and job identifiers |
+| `inputs/zones.geojson` | the copy of the zones file, if the experiment file names one |
 | `inputs/game.yaml` | with `--host game` only: the copy of the game file |
 | `flow.lock` | exists only while the command runs: its process id and start time (UTC) |
 | `reference_job.yaml` | the last job submitted for the reference run, and whether its record is in the results folder |
@@ -306,7 +334,8 @@ message that names the run. Run the same command again: it goes on without a new
 run does not exist, the run counts as failed.
 
 **A lost connection.** A command that waits for a job asks Slurm for its state once a minute. A poll that fails is
-repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed.
+repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed. An error that does not come
+from the host, such as a run file that is not valid, ends the run after 10 failures in a row.
 
 **The lock.** Only one command runs on a results folder at a time. At its start, `zrt experiment` creates the file
 `flow.lock` in the results folder. It removes the file at its end, also after an error or Ctrl-C. If the file exists,
@@ -451,10 +480,14 @@ zrt experiment examples/game/experiment.yaml --host game
   `inputs/game.yaml` or `inputs/metric_definitions.yaml` of the results folder differ from those of the true answer.
   In the metric definitions, it compares the names, providers and senses of the objectives, the names of the
   constraints and the bound. It names a copy that is not there, and does not check it. A true answer without the
-  bound of the constraint must be computed again. Only the front policies in the true Q_ε count for the hypervolume
-  ratio, whose denominator is the hypervolume of the true P_{ε,δ}. The grid of these commands takes about 10 minutes.
+  bound of the constraint must be computed again. The hypervolume ratio takes one point for each policy, the largest
+  value of each objective over its true worst outcomes. Only the front policies in the true Q_ε count, and the
+  denominator is the hypervolume of the points of the true P_{ε,δ}. `worst case found` is the share of the evaluated
+  policies whose estimated ε-best responses show the true worst case. `missed break of the bound` counts the policies
+  outside Q_ε where no estimated response shows a broken bound. The grid of these commands takes about 10 minutes.
   Check: `zrt.game.truth` prints the numbers of policies in Q, P and P_delta; `zrt.game.compare` prints the
-  best-response share, `front in Q` and the hypervolume ratio, and writes `report.yaml` into its output folder.
+  best-response share, `front in Q`, the hypervolume ratio, `worst case found` and `missed break of the bound`, and
+  writes `report.yaml` into its output folder.
 - The figure of `python -m zrt.game.compare` needs the extra `game` (it installs matplotlib). Place: Git Bash, in the
   folder `phase_1/pipeline`, with the virtual environment active. Command:
   `pip install -c constraints.txt -e ".[search,game,dev]"`.
@@ -507,10 +540,13 @@ zrt experiment examples/game/experiment.yaml --host game --container
   entry `container` with the identity of the image.
 - The program in the container gets no key and needs no network; Docker switches its network off. The program outside
   makes the calls to Euler for it, with your SSH agent, as without a container.
-- The container sees these folders of your computer, and nothing else: the code of `zrt`, the folders of `PYTHONPATH`,
-  and the folders of the experiment file, of the knob domains and of the metric definitions, all read-only; with
+- These folders of your computer are visible in the container: the code of `zrt`, the folders of `PYTHONPATH`,
+  and the folders of the experiment file, of the knob domains, of the metric definitions and of the zones file, all
+  read-only; with
   `--host local`, the root folder of the runs, read-only; the cache folder and the results folder, to write. A provider
   or an applier that reads a file of its own must find it in one of them.
+- The container is there for the equal result. It is no protection against wrong or harmful code: through the program
+  outside, the code inside can still run commands on the host and read files there, as without a container.
 - The packages in the container are those of `container/requirements.lock`. Your providers and appliers can import
   only these. The report builder runs outside the container, with the packages of your own environment.
 - The messages show the paths as the container sees them. On Windows, `/c/Users/...` is `C:\Users\...`.
@@ -556,6 +592,8 @@ and they can change the digits: `zrt container check --store` then replaces the 
 You add a file of your own. You never edit `flow.py`, `builder/` or `metrics/`. The core finds your object by its
 import path, written `package.module:Name`. A class is created without arguments. Your module must be importable:
 put it in the package folder `src/zrt/...` of your own branch, or in a folder on `PYTHONPATH`.
+**The code of the experiments of the report is in the package**, merged into `cmdp_codesign`
+(`phase_1/collaboration_protocol.md`, section 6). A trial can use a folder on `PYTHONPATH`.
 A file that names an import path is code: the core imports and runs it. Use only paths that you trust.
 
 ### 4.1 A knob applier (builder)
@@ -621,10 +659,23 @@ Rules of the core for the elements:
 - The provider returns the values of the simulated run, not divided by the sample size. For an extensive metric (a
   count, a mass, vehicle-hours) set `extensive: true`; the default is `false`, unlike for a money flow.
 - `element_difference` refuses an element id that appears twice in one run.
+- The order of the elements does not matter. Two equal runs write the same lines, but some files hold them in another
+  order: `output_events.xml.gz`, `eqasim_drt_vehicle_movements.csv`, `eqasim_drt_vehicle_activities.csv`,
+  `output_detailed_link_statistics.csv.gz` and `pt_link_volumes.csv.gz`. A sum of decimal numbers in another order can
+  change its last digit, and a search would then choose other runs. If your provider adds decimal numbers of several
+  lines, for example the distances of one vehicle, sort the lines first, or add the numbers with `math.fsum`.
 - The `sum` of no element is 0; every other aggregator of no element gives no value.
+- The definition fixes the parts of a metric, so they are the same in every run and in the reference run. A part
+  without an element has the value 0 for `sum`; for another inner aggregator it is left out.
+  - With `partition_key: time_bin`, the core makes the parts: every time bin of `filter.time_window`. Example: a window
+    from 6:00 to 9:00 with bins of one hour has three parts, also when no vehicle drives between 6:00 and 7:00.
+  - With another partition key, your provider returns at least one element for every part, with the value 0 where
+    nothing happens. Example: a metric by district needs an element for each district, also for a district without a
+    robotaxi trip.
 - With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
   that column can exclude them.
-- `time_bins` needs `partition_key: time_bin`.
+- `time_bins` needs `partition_key: time_bin` and a `filter.time_window` that ends with a time bin: its length is the
+  width of a bin plus a whole number of steps.
 - A part whose weights are all 0 is left out, together with its outer weight. This holds for the inner
   aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
   `kolm_pollak`. If every part is left out, the metric has no value.
@@ -675,6 +726,12 @@ The field `extensive` of a money flow says if the core divides the amount by the
 `true`. Set `extensive: false` for a lump sum, such as a fixed fee per day: it keeps its amount. The core divides
 the revenue by 1 + `vat_rate` in both cases. In a flow that has a lump sum and other terms, keep `extensive: true`
 and multiply the lump sum by the sample size in the provider.
+
+The order of the lines of a file must not change the amount (section 4.2): sort the lines, or add with `math.fsum`.
+
+In a run without a robotaxi (the reference run, or `fleet_size: 0`), the core sets the tax, the subsidy, the revenue
+and the operating cost to 0, and does not call their providers. Such a run still pays the incentives for public
+transport, except the reference run, whose flows are all 0.
 
 A search needs an entry for each of the five money flows. A flow that is always 0 has the entry `null`. The
 pre-flight check stops the search otherwise.

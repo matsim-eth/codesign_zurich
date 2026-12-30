@@ -73,15 +73,17 @@ def test_the_settings_of_the_shell_are_overwritten():
 
 
 FUNCTIONS = """
-import json, warnings
+import json, os, warnings
 import zrt
 import numpy as np, torch
+if "WITHOUT_MKL" in os.environ:
+    torch.backends.mkl.is_available = lambda: False
 warnings.simplefilter("error")
 import zrt.search
 rp = zrt.reproducibility
 x = torch.linspace(0.01, 0.99, 600, dtype=torch.float64).reshape(20, 30)
 wrong = []
-for name, function in rp._vector_functions().items():
+for name, function in (rp._vector_functions() if rp._replaced else {}).items():
     f, exact = getattr(torch, name), torch.from_numpy(function(x.numpy()))
     y = x.clone()
     getattr(y, name + "_")()
@@ -105,10 +107,10 @@ print(json.dumps({"mkl": torch.backends.mkl.is_available(), "replaced": len(rp._
 
 def test_the_vector_functions_of_pytorch_are_those_of_numpy_and_scipy():
     pytest.importorskip("botorch")
-    got = _output(_start(FUNCTIONS))
-    assert got["log"] == ["nan", "-inf"]
-    if got["mkl"]:
-        assert got["replaced"] == 1 and got["wrong"] == []
+    here, without_mkl = (_output(p) for p in [_start(FUNCTIONS), _start(FUNCTIONS, WITHOUT_MKL="1")])
+    assert here["log"] == without_mkl["log"] == ["nan", "-inf"]
+    assert here["replaced"] == (1 if here["mkl"] else 0) and here["wrong"] == []
+    assert without_mkl["replaced"] == 0      # as on a computer with an Apple processor: nothing to replace
 
 
 def test_a_library_loaded_before_zrt_is_recorded():
@@ -172,6 +174,25 @@ def test_the_digest_ignores_line_ends_and_sees_a_change(tmp_path):
     assert len(first) == 12 and first == rp._digest(tmp_path / "crlf")
     (tmp_path / "lf" / "sub" / "b.py").write_bytes(b"y = 3\nz = 3\n")
     assert rp._digest(tmp_path / "lf") != first
+
+
+def test_the_digest_leaves_out_the_parts_that_compute_nothing_of_a_search(tmp_path):
+    outside = ["__main__.py", "cli.py", "report.py", "container/outside.py"]
+    inside = ["flow.py", "search/driver.py", "metrics/core.py"]
+    for name in outside + inside:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("x = 1\n")
+    first = rp._digest(tmp_path)
+    for name in outside:
+        (tmp_path / name).write_text("x = 2\n")
+        assert rp._digest(tmp_path) == first, name
+    seen = {first}
+    for name in inside:
+        (tmp_path / name).write_text("x = 2\n")
+        seen.add(rp._digest(tmp_path))
+    assert len(seen) == 1 + len(inside)
+    package = Path(rp.__file__).parent
+    assert all((package / name).exists() for name in rp._NOT_IN_DIGEST)
 
 
 def test_the_commit_is_unknown_outside_a_checkout(tmp_path, monkeypatch):

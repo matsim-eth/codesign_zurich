@@ -38,7 +38,7 @@
 \begin{document}
 \maketitle
 
-Status (29 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
+Status (30 Dec 2026): agreed. This file gives the framework, that is, the templates of the target, the knobs
 and the metrics. A template is a definition whose parameter values stay open. A knob is an input of the
 simulation that the municipality, the operator or the scenario sets. The file fixes no parameter value and no
 implementation. The person who designs an experiment chooses the parameter values. The person in charge of a
@@ -64,15 +64,15 @@ O_\varepsilon(x_M) &= F(x_M, W_\varepsilon(x_M)), \\
 Q_\varepsilon &= \{x_M \in X_M : G(x_M, x_O) \le 0\ \forall x_O \in \mathrm{BR}_\varepsilon(x_M)\}, \\
 P_\varepsilon &= \{x_M \in Q_\varepsilon : \nexists\, x'_M \in Q_\varepsilon,\ O_\varepsilon(x'_M) \sqsubset O_\varepsilon(x_M)\}.
 \end{align*}
-Let $\delta \in \mathbb{R}^k$ with $\delta_i > 0$ for every $i$, and $e_i$ the $i$-th unit vector. For
+Let $\delta \in \mathbb{R}^k$ with $\delta_i > 0$ for every $i$. For
 $\mathcal{A}, \mathcal{B} \subseteq \mathbb{R}^k$, let $\mathcal{A} \sqsubset_\delta \mathcal{B}$ if
-$\exists\, i : \mathcal{A} + \delta_i e_i \sqsubseteq \mathcal{B}$, with
-$\mathcal{A} + v = \{a + v : a \in \mathcal{A}\}$. Then
+$\mathcal{A} \sqsubseteq \mathcal{B}$ and $\exists\, i\ \exists b \in \mathcal{B}\ \forall a \in \mathcal{A} :
+a_i + \delta_i \le b_i$. Then
 \begin{equation*}
 P_{\varepsilon,\delta} = \{x_M \in Q_\varepsilon : \nexists\, x'_M \in Q_\varepsilon,\ O_\varepsilon(x'_M) \sqsubset_\delta O_\varepsilon(x_M)\}.
 \end{equation*}
 The target is $P_{\varepsilon,\delta}$, the Pareto front of policies under the pessimistic $\varepsilon$-rule with the
-tolerance $\delta$ on the objectives (Lorenzo, 11 and 22 Dec 2026).
+tolerance $\delta$ on the objectives (Lorenzo, 11, 22 and 30 Dec 2026).
 
 \begin{itemize}
   \item $F$ holds the metrics $F_m$ with the role \emph{objective} (section \emph{Metrics}), and $k$ is their
@@ -85,20 +85,27 @@ tolerance $\delta$ on the objectives (Lorenzo, 11 and 22 Dec 2026).
   \item $G$ holds $F_m - \bar F_m$ for the metrics with the role \emph{constraint} (section \emph{Metrics}). With
   $h = 0$, $Q_\varepsilon = X_M$.
   \item $\varepsilon = 0$ gives the exact pessimistic rule. The person who designs an experiment chooses $\varepsilon$.
-  \item $X_O(x_M) = X_O$ unless the policy restricts the operator, for example through the service area.
+  \item $X_O(x_M) = X_O$ unless the policy restricts the operator, for example through the service area. With an empty
+  service area, $X_O(x_M)$ holds only the strategies with $N = 0$ (section \emph{Knobs}).
   \item The municipality chooses first; the operator replies with an $\varepsilon$-best response; people react
   through the mode choice of MATSim, the agent-based transport simulator of the study.
-  \item $\Pi$, $F$ and $G$ are expected values over the random seed of a run. One MATSim run at $(x_M, x_O)$, with
-  its reference run, gives one noisy sample of them: the money flows and the metrics below.
-  \item A policy $x'_M$ beats $x_M$ if $O_\varepsilon(x'_M) \sqsubset_\delta O_\varepsilon(x_M)$, that is, if, for
-  one $i$, every worst outcome of $x'_M$ is better than some worst outcome of $x_M$ by at least $\delta_i$ in $F_i$,
-  and not worse in the other objectives. The person who designs an experiment chooses $\delta$, for example from
-  the spread of $F_i$ across seeds.
+  \item $\Pi$, $F$ and $G$ are expected values over the random seed of a run, and each run has its own seed. One MATSim
+  run at $(x_M, x_O)$, with its reference run, gives one noisy sample of them: the money flows and the metrics below.
+  \item The random numbers of the people's mode choice do not depend on the seed: they are the same in every run.
+  $\Pi$, $F$ and $G$ hold for these numbers (Lorenzo, 30 Dec 2026).
+  \item All the runs of an experiment share one reference run. $F$ and $G$ hold for this run (Lorenzo, 30 Dec 2026).
+  \item A policy $x'_M$ beats $x_M$ if $O_\varepsilon(x'_M) \sqsubset_\delta O_\varepsilon(x_M)$, that is, if every
+  worst outcome of $x'_M$ is at most some worst outcome of $x_M$ and, for one $i$, the largest $F_i$ of the worst
+  outcomes of $x'_M$ is smaller than that of $x_M$ by at least $\delta_i$ (Lorenzo, 30 Dec 2026). The person who
+  designs an experiment chooses $\delta$, for example from the spread of $F_i$ across seeds.
+  \item $\sqsubset_\delta$ is a strict partial order: no set beats itself, and if $\mathcal{A}$ beats $\mathcal{B}$ and
+  $\mathcal{B}$ beats $\mathcal{C}$, then $\mathcal{A}$ beats $\mathcal{C}$. ``Neither set beats the other'' is not
+  transitive.
   \item $P_\varepsilon \subseteq P_{\varepsilon,\delta}$, and $P_\varepsilon$ can be empty under the assumption above. If
   $Q_\varepsilon \ne \emptyset$ and every $F_j$ is bounded below on $\mathcal{D}$, then
-  $P_{\varepsilon,\delta} \ne \emptyset$, and a policy of $P_{\varepsilon,\delta}$ beats every policy of
-  $Q_\varepsilon \setminus P_{\varepsilon,\delta}$. The proofs are checked in Lean, a program that checks proofs
-  (\path{phase_1/lean-audit/target-existence/}).
+  $P_{\varepsilon,\delta} \ne \emptyset$, and some policy of $P_{\varepsilon,\delta}$ beats each policy of
+  $Q_\varepsilon \setminus P_{\varepsilon,\delta}$. The proofs of this item and of the item above are checked in Lean, a
+  program that checks proofs (\path{phase_1/lean-audit/target-existence/}).
   \item The method that estimates $P_{\varepsilon,\delta}$ is in \texttt{spec.tex}, section \emph{Search driver}.
 \end{itemize}
 
@@ -118,7 +125,7 @@ for all runs; $f$ and $d$ hold the values of the parameters of these forms (Lore
 Municipality & Tax rates $\gamma$ on the operator for the use of public ground & real vector, $\gamma \ge 0$ & money flows: $T$ \\
 Municipality & Subsidy rates $\psi$ to the operator & real vector, $\psi \ge 0$ & money flows: $S$ \\
 Municipality & Incentives $d$ to people for using PT or the robotaxi & real vector, $d \ge 0$ & prices seen by people; money flows: $I$ \\
-Municipality & Service area $Z \subseteq \mathcal{Z}$ & subset of a set $\mathcal{Z}$ of zones & $X_O(x_M)$; robotaxi trips available to people \\
+Municipality & Service area $Z \subseteq \mathcal{Z}$ & subset of a set $\mathcal{Z}$ of zones, or of a set $\mathcal{Z}$ of streets & $X_O(x_M)$; robotaxi trips available to people \\
 Operator & Number of vehicles $N$ & integer, $N \ge 0$ & fleet \\
 Operator & Start points of the vehicles & placement rule with parameters & fleet \\
 Operator & Vehicle type: capacity, cost, emissions & categorical, from a catalogue & fleet; costs; emissions \\
@@ -137,12 +144,19 @@ People & Added demand: tourists, users of on-demand services & categorical: adde
   \item No player decides the people's knobs: they are scenario parameters $\omega$. $\Pi$, $F$, $G$ and
   $P_{\varepsilon,\delta}$ depend on $\omega$.
   \item With $0$ in the domain of $N$, the operator may run no vehicle.
+  \item $Z = \emptyset$ means no robotaxi service: the operator can only choose $N = 0$. If the domain of $Z$ holds
+  $\emptyset$, the domain of $N$ holds $0$ (Lorenzo, 30 Dec 2026).
+  \item A set $\mathcal{Z}$ of streets comes from another study, which gives the streets one by one (Lorenzo,
+  30 Dec 2026).
   \item The sample size $s$ is the share of the real population that a run simulates. $N$ counts the real fleet: a
   run simulates $s \cdot N$ vehicles, rounded to the nearest integer.
   \item The service type (door-to-door or door-to-station) and the rebalancing of idle vehicles are settings that
   each experiment fixes, not knobs (Lorenzo, 12 Dec 2026). So are the sample size $s$, the number of iterations
   and the limit on the predicted wait for a robotaxi. $\Pi$, $F$, $G$ and $P_{\varepsilon,\delta}$ depend on all of
   them, as on $\omega$.
+  \item In each iteration of a run, a share of the persons chooses again. The digital twin computes this share from the
+  iteration and from the number of iterations, by the rule of its supplier. Another rule is an open option (Lorenzo,
+  30 Dec 2026).
 \end{itemize}
 
 \subsection*{Money flows}
@@ -170,6 +184,7 @@ The operator's profit $\Pi$ and the net budget $B$ of the municipality for the r
 \begin{equation*}
 \Pi = R - C - T + S, \qquad B = T - S - I.
 \end{equation*}
+With $N = 0$, $R = C = T = S = 0$: no fixed fee is due, and $\Pi = 0$ (Lorenzo, 30 Dec 2026).
 The form of $C$ and the source of its values are in \texttt{spec.tex}, section \emph{Robotaxi behaviour and costs}. The parameter values of the flows
 may change from one experiment to another, for example in a sensitivity analysis (Lorenzo, 21 Dec 2026).
 
@@ -186,16 +201,19 @@ tax, the subsidy and the service area concern the robotaxi only, so $r_0$ has no
 $r_0$ are zero. Let $E(r)$ be the elements of a quantity
 (link-bins: a link, that is, a road segment of the network, in a time bin; vehicle passages; persons; PT
 link-bins), each with a value $y_e(r)$ and attributes. Let $E'(r) = \{e \in E(r) : \varphi(e)\}$ be the elements
-that the filter $\varphi$ keeps. Let $\{E'_j(r)\}_{j \in J(r)}$ be the non-empty parts of $E'(r)$ that the key
-$\kappa$ sets.
+that the filter $\varphi$ keeps. Let $\{E'_j(r)\}_{j \in J}$ be the parts of $E'(r)$ that the key $\kappa$ sets. The
+definition of the metric fixes $J$: every time window, every link of the area, every group. So $J$ does not depend on
+$r$, and a part can be empty (Lorenzo, 30 Dec 2026).
 
-The time of a link-bin or of a stop-bin is the start of its bin. The windows of the key time bin are
-$[j\,\Delta_{\mathrm{step}},\ j\,\Delta_{\mathrm{step}} + \Delta)$, $j = 0, 1, \dots$, with $\Delta$ and
-$\Delta_{\mathrm{step}}$ multiples of $\Delta_0$, the width of the bins of the outputs. An element of $E'(r)$ enters
+The time of a link-bin or of a stop-bin is the start of its bin. A metric with the key time bin has a time window
+$[a, b)$ in its filter. Its parts are the windows
+$[a + j\,\Delta_{\mathrm{step}},\ a + j\,\Delta_{\mathrm{step}} + \Delta)$, $j = 0, \dots, j_{\max}$, with
+$a + j_{\max}\,\Delta_{\mathrm{step}} + \Delta = b$ and $a$, $\Delta$ and $\Delta_{\mathrm{step}}$ multiples of
+$\Delta_0$, the width of the bins of the outputs. An element of $E'(r)$ enters
 every window that contains its time. So the parts are disjoint, except for sliding windows
 ($\Delta_{\mathrm{step}} < \Delta$): a sum over them counts an element once in every window that holds its time. Then:
 \begin{gather*}
-m(r) = A_{\mathrm{out}}\Big(\big(A_{\mathrm{in}}\big((y_e(r), w^{\mathrm{in}}_e(r))_{e \in E'_j(r)}\big),\ w^{\mathrm{out}}_j(r)\big)_{j \in J(r)}\Big), \\[1ex]
+m(r) = A_{\mathrm{out}}\Big(\big(A_{\mathrm{in}}\big((y_e(r), w^{\mathrm{in}}_e(r))_{e \in E'_j(r)}\big),\ w^{\mathrm{out}}_j(r)\big)_{j \in J}\Big), \\[1ex]
 F_m = \sigma \cdot \begin{cases}
 m(r) & c = \text{none},\\
 m(r) - m(r_0) & c = \text{difference},\\
@@ -252,9 +270,10 @@ Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\a
   \item $M_1 = \lim_{\alpha \to 0} K_\alpha$ = mean. $M_\rho \to \min$ as $\rho \to -\infty$, $M_\rho \to \max$ as
   $\rho \to +\infty$. $K_\alpha \to \min$ as $\alpha \to +\infty$, $K_\alpha \to \max$ as $\alpha \to -\infty$.
   The limits hold when every $w_i > 0$; otherwise min and max run over the $i$ with $w_i > 0$.
+  \item The sum over an empty part is $0$. The other aggregators have no value on an empty part.
   \item Every aggregator but sum, max and min divides by the total weight $\sum_i w_i$. A part with total weight
-  $0$ has no value of these aggregators (for example no mean): it is left out of $A_{\mathrm{out}}$. If every part
-  is left out, the metric is missing.
+  $0$ has no value of these aggregators (for example no mean).
+  \item A part without a value is left out of $A_{\mathrm{out}}$. If every part is left out, the metric is missing.
   \item $K_\alpha(y + \lambda\mathbf{1}) = K_\alpha(y) + \lambda$ for $\lambda \in \mathbb{R}$; mean, quantile, min
   and max have the same property. The utility of a person is defined up to an additive constant of that person:
   compare utilities by the element difference, or by the difference of means or sums. Use $M_\rho$ only for
@@ -265,6 +284,7 @@ Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\a
   aggregation; the finished metric is not divided. A metric is extensive if its elements are link-bins or stop-bins
   and their values are counts or sums over the sample (vehicles, vehicle-hours, passenger-km, boardings); the tables below
   show this division. A metric of persons, vehicle passages, rides or trips is extensive if $A_{\mathrm{in}}$ is the sum.
+  Every other metric is not extensive, for example the share of each mode.
   \item The element difference matches elements by identifier (a person; a link and its bin) in $r$ and $r_0$, keeps only
   the elements present in both runs, and takes their attributes, parts and weights from $r$. A quantity of counts
   lists every element, also those with value $0$.
@@ -312,6 +332,12 @@ share of congested link-hours & travel-time index & share above $\theta$ & mean 
 \bottomrule
 \end{longtable}
 \endgroup
+
+\begin{itemize}
+  \item Open (Stef): the count of the buses. A run has the full timetable of the buses, but only the share $s$ of the
+  persons. Either a passage of a bus has the weight $s$ in $n$ and $n_{\mathrm{pcu}}$, and the emissions of a bus are
+  not divided by $s$; or the metrics of congestion and of emissions leave the buses out.
+\end{itemize}
 
 \needspace{12\baselineskip}
 \subsection*{Emissions}
@@ -361,9 +387,13 @@ waiting time & the sum of the waiting times in PT legs and robotaxi rides & h & 
 \endgroup
 
 \begin{itemize}
+  \item Open (Ilia): the quantity of a welfare metric with the role objective or constraint, \emph{utility} or
+  \emph{logsum}. The expected value of \emph{utility} over the choice is the logsum minus the entropy of the choice
+  probabilities, so it can fall when an option gets better. The logsum cannot.
   \item Money: a difference $\Delta u(p)$ of the utility of one person $p$ is $\Delta u(p)/|\beta_c(p)|$ in CHF,
-  with $\beta_c(p)$ the person's cost coefficient in the mode-choice model. A level of utility has no value in
-  money.
+  with $\beta_c(p)$ the person's cost coefficient in the mode-choice model. This coefficient depends on the distance of
+  the trip. Open (Ilia): the coefficient of a trip of a reference distance, a parameter of the metric, or one
+  coefficient for each trip. A level of utility has no value in money.
   \item Partition key $\kappa$: groups by one attribute or by a product of attributes: income (quantiles), age
   (bands), sex, employment, home district, PT quality class of the home, PT subscriptions; or none.
   \item Example: $c$ = element difference (the change of each person), $A_{\mathrm{in}}$ = mean,
@@ -392,6 +422,8 @@ revenue & the fare of the PT trip & CHF \\
 
 \begin{itemize}
   \item Filters: area (links or stops in the polygon), lines or PT modes, time window.
+  \item Open (Stef): the source of the fare of a PT trip, the price tool of the digital twin after the run or the code of
+  the incentives during the run.
   \item Example: $\kappa$ = time bin with $\Delta_{\mathrm{step}} = \Delta$, $A_{\mathrm{in}}$ = sum,
   $A_{\mathrm{out}}$ = sum, $c$ = difference, $\sigma$ = maximise. The rebound effect (the change of PT
   use) is $m(r) - m(r_0)$.

@@ -1,6 +1,9 @@
 """Tests of the data objects: validators, YAML round trips, error messages."""
 from __future__ import annotations
 
+import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -28,11 +31,14 @@ from zrt.data import (
     Strategy,
     TimeBins,
     TimeWindow,
+    ZonesFile,
     dump_yaml,
     from_yaml_text,
     knob_info,
     load_yaml,
     to_yaml_text,
+    write_text_atomic,
+    zone_problems,
 )
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
@@ -426,7 +432,8 @@ def test_metric_definition_rules():
         MetricDefinition(**metric(bound=1.0))
     with pytest.raises(ValidationError, match="time_bins"):
         MetricDefinition(**metric(partition_key="time_bin"))
-    MetricDefinition(**metric(partition_key="time_bin", time_bins={"width_s": 3600}))
+    MetricDefinition(**metric(partition_key="time_bin", time_bins={"width_s": 3600},
+                              filter={"time_window": {"start_s": 0, "end_s": 86400}}))
     MetricDefinition(**metric(partition_key="mode"))
     with pytest.raises(ValidationError):
         MetricDefinition(**metric(name="bad name"))
@@ -565,9 +572,35 @@ def test_dump_yaml_creates_parent_and_keeps_order(tmp_path):
         from_yaml_text("run_id: x\n", RunFile)
 
 
-def test_atomic_write_leaves_the_old_file_when_the_replace_fails(tmp_path, monkeypatch):
-    import os
+def test_an_atomic_write_waits_while_another_process_has_the_file_open(tmp_path):
+    p = tmp_path / "run.yaml"
+    write_text_atomic(p, "old\n")
+    reader = p.open(encoding="utf-8")               # on Windows, an open file cannot be replaced
+    closer = threading.Timer(0.3, reader.close)
+    closer.start()
+    write_text_atomic(p, "new\n")
+    closer.join()
+    assert p.read_text(encoding="utf-8") == "new\n" and [q.name for q in tmp_path.iterdir()] == ["run.yaml"]
 
+
+def test_an_atomic_write_gives_up_when_the_replace_stays_refused(tmp_path, monkeypatch):
+    p = tmp_path / "run.yaml"
+    write_text_atomic(p, "old\n")
+    tries, waits = [], []
+
+    def refused(src, dst):
+        tries.append(dst)
+        raise PermissionError("access is denied")
+
+    monkeypatch.setattr(os, "replace", refused)
+    monkeypatch.setattr(time, "sleep", waits.append)
+    with pytest.raises(PermissionError, match="denied"):
+        write_text_atomic(p, "new\n")
+    assert len(tries) == len(waits) + 1 and 5 <= sum(waits) <= 10
+    assert p.read_text(encoding="utf-8") == "old\n" and [q.name for q in tmp_path.iterdir()] == ["run.yaml"]
+
+
+def test_atomic_write_leaves_the_old_file_when_the_replace_fails(tmp_path, monkeypatch):
     run = RunFile(**run_dict())
     p = tmp_path / "run.yaml"
     dump_yaml(run, p)
@@ -622,3 +655,66 @@ def test_domains_with_two_values_or_a_fixed_value_are_accepted():
     KnobDomain(knob="tax_rates", type="real", dimension=2, lower=0.0, upper=[0.0, 1.0])    # continuous coordinates
     KnobDomain(knob="vehicle_type", type="categorical", choices=["small"], fixed_value="small")
     KnobDomain(knob="service_area", type="zones", choices=["z1"])                          # in or out: two values
+
+
+# ---------------------------------------------------------------- iterations, service area, zones
+
+
+def test_the_default_number_of_iterations_is_41():
+    base = settings()
+    del base["iterations"]
+    assert RunSettings(**base).iterations == 41
+
+
+@pytest.mark.parametrize("fleet", [1, None])
+def test_an_empty_service_area_needs_a_fleet_of_0(fleet):
+    knobs = dict(municipality={"knobs": {"service_area": []}}, operator={"knobs": {"fleet_size": fleet}})
+    with pytest.raises(ValidationError, match="the service area is empty.*set fleet_size to 0"):
+        RunFile(**run_dict(**knobs))
+
+
+@pytest.mark.parametrize("area, operator, service", [
+    ([], {"fleet_size": 0}, False), ([], {}, False), (["z1"], {"fleet_size": 0}, False), (["z1"], {"fleet_size": 3}, True)])
+def test_a_fleet_of_0_or_an_area_with_a_zone_is_accepted(area, operator, service):
+    run = RunFile(**run_dict(municipality={"knobs": {"service_area": area}}, operator={"knobs": operator}))
+    assert run.has_robotaxi is service
+
+
+def area_domain(**kw) -> KnobDomain:
+    return KnobDomain(**{"knob": "service_area", "type": "zones", "choices": ["z1", "z2"], **kw})
+
+
+def test_the_form_zones_of_the_service_area_is_no_form():
+    assert area_domain(form="zones") == area_domain()
+    domains = KnobDomains(experiment="e", knobs=[area_domain()])
+    for forms in ({}, {"service_area": "zones"}):
+        assert domains.check_strategy("municipality", Strategy(knobs={"service_area": ["z1"]}, forms=forms)) == []
+    problems = domains.check_strategy("municipality", Strategy(knobs={"service_area": ["z1"]},
+                                                               forms={"service_area": "streets"}))
+    assert problems and "form 'streets' differs" in problems[0]
+
+
+def test_the_form_streets_keeps_link_ids_and_other_forms_are_errors():
+    domain = area_domain(form="streets", choices=["101", "102"])
+    assert domain.form == "streets" and domain.contains(["102"])
+    with pytest.raises(ValidationError, match="unknown form 'blocks': use zones or streets"):
+        area_domain(form="blocks")
+    with pytest.raises(ValidationError, match="unknown form 'blocks'"):
+        RunFile(**run_dict(municipality={"knobs": {"service_area": ["z1"]}, "forms": {"service_area": "blocks"}}))
+    for form in ("zones", "streets"):
+        RunFile(**run_dict(municipality={"knobs": {"service_area": ["z1"]}, "forms": {"service_area": form}}))
+
+
+def test_the_zones_entry_needs_its_two_keys():
+    assert ZonesFile(file="a.geojson", name_property="bezeichnung").file == "a.geojson"
+    for bad in ({"file": "a.geojson"}, {"name_property": "x"}, {"file": "a.geojson", "name_property": ""}):
+        with pytest.raises(ValidationError):
+            ZonesFile(**bad)
+
+
+def test_the_12_city_districts_are_read_from_their_file():
+    path = EXAMPLES.parents[1] / "geodata" / "city_districts" / "Stadtkreise.geojson"
+    names = [f"Kreis {n}" for n in range(1, 13)]
+    assert zone_problems(path, "bezeichnung", names) == []
+    problems = zone_problems(path, "bezeichnung", ["Kreis 13"])
+    assert len(problems) == 1 and "Kreis 13; known names:" in problems[0] and "Kreis 12" in problems[0]

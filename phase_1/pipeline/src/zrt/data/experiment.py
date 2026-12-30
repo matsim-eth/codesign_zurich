@@ -33,6 +33,13 @@ class SearchSettings(Model):
         return v
 
 
+class ZonesFile(Model):
+    """The shapes of the zones: a GeoJSON file, and the property of its features that holds the name of a zone."""
+
+    file: str                                 # resolved like knob_domains, from the folder of the experiment file
+    name_property: str = Field(min_length=1)
+
+
 class Experiment(Model):
     experiment_id: str = Field(pattern=ID)
     purpose: str
@@ -40,7 +47,8 @@ class Experiment(Model):
     reference_scenario: ScenarioRef
     knob_domains: str
     metric_definitions: str
-    run_settings: RunSettings
+    zones: ZonesFile | None = None
+    run_settings: RunSettings      # its seed is the base seed: each run has a seed of its own, made from it
     search: SearchSettings | None = None
     profiles: list[Profile] = []
     max_parallel: int = Field(1, ge=1)

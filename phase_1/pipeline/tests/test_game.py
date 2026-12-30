@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,15 @@ POLICY = dict(tax=0.15, d_pt=0.5, d_rt=1.0, zones=frozenset({"centre", "inner"})
 
 def game_run(seed: int = 0, s: float = 1.0, **kw) -> GameRun:
     return GameRun(sample_size=s, seed=seed, **{**POLICY, **kw})
+
+
+def test_a_fleet_of_0_vehicles_has_no_money_flow_of_the_operator_whatever_the_rates():
+    run = game_run(fleet=0, tax=5.0, d_pt=2.0, d_rt=2.0, f1=9.0, f2=9.0)
+    flows = expected(GAME, run).flows
+    assert [flows[k] for k in ("R", "C", "T", "S")] == [0.0, 0.0, 0.0, 0.0]
+    fleet = simulate(GAME, run).fleet.iloc[0]
+    assert fleet["fleet_size"] == 0
+    assert fleet["rides"] == 0 and fleet["ride_km"] == 0.0 and fleet["empty_km"] == 0.0
 
 
 # -- the game file and the sampling ---------------------------------------------------------------------------
@@ -305,16 +315,29 @@ def make_flow(tmp_path: Path, host: GameHost, **kw) -> ExperimentFlow:
                           results_dir=tmp_path / "results", **kw)
 
 
+def simulated_car_km(run: GameRun) -> float:
+    """The car vehicle-km of one run, divided by the sample size."""
+    persons = simulate(GAME, run).persons
+    return float(persons.loc[persons["mode"] == "car", "length_km"].sum()) / run.sample_size
+
+
 def test_flow_metrics_are_close_to_the_closed_form(tmp_path):
     flow = make_flow(tmp_path, GameHost())
     flow.check()
     profiles = [pilot_profile(20), pilot_profile(60, 1.0)]
     evs = flow.simulate(profiles)
     ref = expected(GAME, GameRun(sample_size=1.0, reference=True))
-    for ev, p in zip(evs, profiles):
+    # each run, the reference run too, has noise of its own: the metric is exactly the difference of the two runs,
+    # and the mean difference over 50 seeds is close to the closed form
+    ref_run = GameRun.from_run_file(flow.reference_run_file())
+    for number, (ev, p) in enumerate(zip(evs, profiles)):
         assert ev.status == "completed"
-        e = expected(GAME, GameRun.from_run_file(flow.run_file_for(p, 0)))
-        assert ev.objectives[0] == pytest.approx(e.car_km_total - ref.car_km_total, abs=0.03 * ref.car_km_total)
+        run = GameRun.from_run_file(flow.run_file_for(p, number))
+        e = expected(GAME, run)
+        assert ev.objectives[0] == pytest.approx(simulated_car_km(run) - simulated_car_km(ref_run))
+        differences = [simulated_car_km(replace(run, seed=s)) - simulated_car_km(replace(ref_run, seed=s))
+                       for s in range(50)]
+        assert np.mean(differences) == pytest.approx(e.car_km_total - ref.car_km_total, abs=0.01 * ref.car_km_total)
         assert ev.objectives[1] == pytest.approx(-(e.mean_utility("low") - ref.mean_utility("low")), abs=0.4)
         assert ev.profit == pytest.approx(e.money_flows()["Pi"], abs=0.15 * abs(e.money_flows()["Pi"]) + 50)
         bound = flow.definitions.constraints()[0].bound

@@ -41,6 +41,7 @@ package "zrt.search.players" as PP {
     +model: SingleTaskGP
     +begin_round(seed) : None
     +update(X_m, X_o, profit) : None
+    +only_response(x_m) : Tensor | None
     +best_responses(x_m) : tuple[Tensor, Tensor, Tensor]
     +best_response_draws(x_m, n_draws, seed) : tuple[Tensor, Tensor, Tensor]
     +best_response_probabilities(x_m) : Tensor
@@ -84,6 +85,9 @@ package "zrt.search.players" as PP {
 class "StrategySpace\n<size:11>zrt.search.space</size>" as StrategySpace {
   +domains: list[KnobDomain]
   +dim: int
+  +area_can_be_empty: bool
+  +empty_area(x) : bool
+  +no_fleet_point() : Tensor | None
   +snap(x) : Tensor
   +discrete_dims() : dict[int, list[float]]
   +cat_dims() : dict[int, list[float]]
@@ -434,6 +438,7 @@ package "zrt.game.truth" as P_gt {
     +vtype: list[str]
     +f1: ndarray
     +f2: ndarray
+    +take(mask) : Operators
   }
   class Outcomes << (D,#C7E3F0) >> {
     +car_km: ndarray
@@ -476,6 +481,7 @@ package "zrt.game.truth" as P_gt {
     +knob_grid(domains, owner, points, int_step) : list[dict]
     +policy_from_knobs(knobs, domains, game) : Policy
     +operators_from_knobs(knob_list, domains, game) : Operators
+    +strategies_at(policy, ops) : Operators
   }
   class "truth functions: the true front" as F_gf << (M,#FFF3B0) >> {
     +set_order_matrix(sets) : ndarray

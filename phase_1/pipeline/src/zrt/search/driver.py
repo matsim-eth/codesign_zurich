@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 from zrt.data import (Evaluation, KnobDomains, PolicyEstimate, Profile, SearchResult, SearchSettings, Strategy)
-from zrt.reproducibility import library_versions, platform_record
+from zrt.reproducibility import library_versions, platform_record, run_seed
 
 from .players import Municipality, Operator
 from .setorder import front_indices, front_indices_delta
@@ -25,12 +25,15 @@ _MIN_COMPLETED = 3        # evaluations needed before the models are used
 _MIN_POLICIES = 3         # distinct policies needed before the policy optimisation is used
 _SPARE = 2                # extra response candidates asked for, to replace repeated designs
 _FILL_TRIES = 20          # draws of space-filling points to find unused designs
-_SEED_BASE = 1_000_000    # the seeds of the repeated runs start here
 _FIT, _PROPOSE, _ANALYSE = 0, 1, 2      # the steps of a round that draw random numbers
 
 
 class SearchDriver:
-    """Chooses the profiles to simulate and estimates the Pareto front of policies under the eps-rule."""
+    """Chooses the profiles to simulate and estimates the Pareto front of policies under the eps-rule.
+
+    A policy with an empty service area has one strategy of the operator, a fleet of 0 vehicles, so it needs one
+    run. A policy is feasible if all constraints hold together with the probability `feasibility_level`.
+    """
 
     def __init__(self, domains: KnobDomains, settings: SearchSettings, simulator: Simulator,
                  objective_names: list[str], constraint_names: list[str], experiment: str, *,
@@ -161,8 +164,15 @@ class SearchDriver:
         return out
 
     def _fill(self, n: int, policy: torch.Tensor | None = None) -> list[Profile]:
-        """Up to `n` unused space-filling profiles (at the policy `policy` if given)."""
+        """Up to `n` unused space-filling profiles (at the policy `policy` if given).
+
+        A policy with an empty service area has at most one.
+        """
         out: list[Profile] = []
+        if policy is not None:
+            only = self.operator.only_response(policy)
+            if only is not None:
+                return self._take([self._profile(policy, only)], n)
         for _ in range(_FILL_TRIES):
             if len(out) >= n:
                 break
@@ -177,7 +187,10 @@ class SearchDriver:
         return out
 
     def _profile(self, xm: torch.Tensor, xo: torch.Tensor, seed: int | None = None) -> Profile:
-        return Profile(municipality=self.space_m.decode(xm), operator=self.space_o.decode(xo), seed=seed)
+        """The profile of (xm, xo). With an empty service area, the only strategy of the operator replaces xo."""
+        only = self.operator.only_response(xm)
+        return Profile(municipality=self.space_m.decode(xm),
+                       operator=self.space_o.decode(xo if only is None else only), seed=seed)
 
     def _initial_profiles(self, limit: int) -> list[Profile]:
         s = self.settings
@@ -228,7 +241,10 @@ class SearchDriver:
         """`n` repeats, with new seeds, of the worst eps-best responses of the policies of the current front.
 
         The targets go round the policies of the front; without a front the runs are ordinary proposals.
-        `position` is the number of reserve runs already made: the seed of a repeat depends on its position.
+        `position` is the number of reserve runs already made: the seed of a repeat is a function of the settings'
+        seed and of its position (`run_seed`). The seeds are far from each other, because MATSim starts the random
+        numbers of iteration i from seed + i, so that close seeds would share random numbers. Other runs have no seed
+        of their own: the flow gives each of them one, from the seed of the run settings and the number of the run.
         """
         self._begin_round()
         if not self._ready:
@@ -243,7 +259,7 @@ class SearchDriver:
         for t in range(n):
             pol, resp = targets[(position + t) % len(targets)]
             out += self._take([Profile(municipality=pol, operator=resp,
-                                       seed=_SEED_BASE + 1000 * self.settings.seed + position + t + 1)], 1)
+                                       seed=run_seed(self.settings.seed, f"reserve{position + t + 1}"))], 1)
         return out
 
     # ----- main loop -----

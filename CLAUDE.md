@@ -44,6 +44,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `phase_1/pipeline/` | The study's Python package `zrt`: the data objects, the run builder, the run executor, the metric extraction core, the search, the flow and the command line, with their tests; its README gives the set-up | the Python code changes |
 | `phase_1/pipeline/container/` | The container image of the package: its definition, its fixed packages, and the stored result of the check `zrt container check` | a library version changes; a search changes on purpose |
 | `.github/workflows/zrt-container.yml` | The check that GitHub makes for a pull request that changes the package | the check changes |
+| `phase_1/geodata/` | The region of the digital twin, and the 12 districts of the city: the zones of the service area and of the maps; its README gives the sources | the region or the zones change |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions, the old instructions file | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
@@ -62,6 +63,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Framework, not implementation.** `phase_1/scoping.tex` has no parameter value and no implementation
   choice; the person in charge of a task records its implementation in `phase_1/spec.tex` (Lorenzo, 10 Dec 2026).
 - **One run file per run** (Lorenzo, 10 Dec 2026): all parameters of a run are read from one YAML file.
+- **A wrapper around the digital twin** (Lorenzo, 30 Dec 2026). We build the program around the digital twin. We change
+  the digital twin where the study needs it: to model the robotaxi, for a sensitivity analysis, or for another study.
+  Do not spend effort on changes of its core that have a large effect and little evidence behind them.
 - **No personal or sensitive data in git** (Lorenzo, 10 Dec 2026). Personal settings live in
   `phase_1/settings.local.yaml`, a copy of `phase_1/settings.template.yaml` (Lorenzo, 14 Dec 2026); credentials,
   keys, run folders, outputs and scenario data are never committed.
