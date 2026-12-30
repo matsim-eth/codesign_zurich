@@ -516,10 +516,19 @@ test the interfaces only; how a component meets them is the choice of its owner.
     performance levels of Paulson, Shao and Mesbah 2021 (Definition 1, p.~3636). No published rule for the estimated
     $\varepsilon$-best responses of a second player was found
     (\path{phase_1/literature/read_D3_feasibility_margin.md}).
+    \item \textbf{Unit of an outcome} (Jira task \emph{Random draws of constraints with small values}). The verdict on a
+    policy does not depend on the unit of the profit or of a constraint, for example CHF or a share. The covariance
+    matrix of the draws is almost singular, because many candidate points lie near each other. If its factorisation
+    fails, the library adds a constant to the diagonal. The search sets this constant to $10^{-8}$ times the variance
+    of the outcome. The default of the library is $10^{-8}$ in the squared unit of the outcome: too much for small
+    values, too little for large ones (\path{phase_1/literature/read_A6_bo_congestion_pricing.md}). A constraint with
+    the same value in every run has a certain verdict.
     \item \textbf{Constraints of the acquisition} (Lorenzo, 30 Dec 2026). The choice of the next policies needs one
     number for each constraint. Let $h$ be the number of constraints, and $q_j(x_M)$ the quantile of
     $G_j^{\max}(x_M)$ of level $1 - (1 - p)/h$ over the draws. If $q_j(x_M) \le 0\ \forall j$, each constraint fails in at
     most the share $(1 - p)/h$ of the draws, so the policy counts as feasible. The converse holds for $h = 1$ only.
+    BoTorch smooths each constraint over a width of $10^{-3}$ in the unit of the constraint. So state a constraint in a
+    unit in which its values vary by 0.01 or more between policies, for example a small share in per cent.
     \item \texttt{SearchDriver} chooses the policies with qLogNEHVI on the componentwise maximum of
     $O_\varepsilon(x_M)$, under the constraints $q_j(x_M) \le 0$, and the operator's responses with qLogNEI (the
     logarithm of the noisy expected improvement) on $\Pi$ at fixed $x_M$.
@@ -1878,6 +1887,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The failing tests of the original code (Jira task \emph{Upstream test failures at 6e20d2348}; sections \emph{Code base} and \emph{Data available for the metrics}): ten tests repaired, and three small repairs in \texttt{core}: the VDF engine moves drivers who are not in the population; the traffic module does not add the group of the intersection delays to a config; the standalone mode choice closes its statistics files and its log files, and a simulation that it starts next writes its own log. The table of the available data says that the link flows and the delays at intersections leave out the robotaxis. No test fails: 301 in \texttt{core} and 235 in \texttt{switzerland}, of which 8 are skipped}{\path{core/}, \path{switzerland/}, \path{docs/vdf.md}}{\texttt{b5e255e09}, \texttt{8c3227740}, \texttt{760d5f5da}, \texttt{cf03dd599}, \texttt{79fcb2754}, \texttt{79904317d}}
 \quadrow{30 Dec 2026}{The last round of reading for the search (Jira task \emph{Literature: multi-objective bilevel optimisation with expensive simulations}; section \emph{Search driver}): nineteen works read in full, on the pessimistic rule, on the uncertainty about the follower, on the safety margin, on the noise of a run and on congestion pricing; eight new reading records, and one with two more works; the source of the general form of the safety margin. The code does not change}{\path{phase_1/literature/}}{\texttt{de169b8d0}, \texttt{45c2980a2}, \texttt{4571d260a}}
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#20 to \#25 (Jira task \emph{Fixes from Ilia's notes on the pull requests 20 to 25}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Experiment flow} and \emph{Metric definitions}): the pre-flight check compares the profiles of a pilot with the knob domains and calls the checks of the appliers; the copies of the inputs and of the definitions are written whole or not at all; a table of the parts keeps whole-number keys, and the old table of a diagnostic that fails is removed; a failed \texttt{sbatch} is recorded with its real error; the host expands a variable with \texttt{bash}; 1008 tests}{\path{phase_1/pipeline/}}{\texttt{5c6f19b77}}
+\quadrow{30 Dec 2026}{The unit of an outcome in the search (Jira task \emph{Random draws of constraints with small values}; section \emph{Search driver}): the verdict on a policy does not depend on the unit of the profit or of a constraint; a constraint with the same value in every run has a certain verdict; the stored result of \texttt{zrt container check} is new; 1016 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{e868e6fbe}}
 \tabend
 
 \Needspace*{0.4\textheight}
