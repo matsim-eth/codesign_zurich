@@ -177,6 +177,7 @@ package "zrt.data" as P_in {
   class MetricDefinition {
     +name: str
     +provider: str
+    +money_flow: str
     +quantity_params: dict[str, KnobValue]
     +filter: MetricFilter
     +time_bins: TimeBins
