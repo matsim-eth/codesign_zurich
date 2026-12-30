@@ -117,18 +117,13 @@ class RunBuilder:
         if s.network_calibration:
             draft.set("eqasim:networkCalibration.calibrate", ",".join(s.network_calibration),
                       "network_calibration")
-        if run.is_reference:  # a reference run has no robotaxi: the two settings below do not apply
+        if run.is_reference:  # a reference run has no robotaxi: its settings do not apply
             return
-        optional: list[tuple[str, object]] = []
-        if s.robotaxi_predictions:
-            optional.append(("robotaxi_predictions", s.robotaxi_predictions))
-        if s.predicted_wait_limit_s is not None:
-            optional.append(("predicted_wait_limit_s", s.predicted_wait_limit_s))
-        for name, value in optional:
+        for name, value in s.robotaxi_settings().items():
             applier = self.registry.get(name)
             if applier is None:
                 raise BuildError(f"no applier for setting '{name}'")
-            applier.apply(value, draft, context)  # type: ignore[arg-type]
+            applier.apply(value, draft, context)
 
     def _variant(self, run: RunFile, draft: RunFolderDraft, context: BuildContext) -> None:
         variant = run.scenario.variant

@@ -14,7 +14,7 @@ from .metric_definitions import (
     TimeWindow,
 )
 from .records import MetricRecord, MetricValue, MoneyFlows, Role, RunRecord, RunStatus
-from .run_file import Resources, RunFile, RunSettings, ScenarioRef, Strategy
+from .run_file import Rebalancing, Resources, RunFile, RunSettings, ScenarioRef, ServiceType, Strategy
 from .search_result import Evaluation, PolicyEstimate, Profile, SearchResult
 from .settings import PersonalSettings
 from .zones import zone_problems
@@ -26,7 +26,7 @@ __all__ = [
     "AggregatorSpec", "MetricDefinition", "MetricDefinitions", "MetricFilter", "MoneyFlowDefinition",
     "MoneyFlowsDefinition", "TimeBins", "TimeWindow",
     "MetricRecord", "MetricValue", "MoneyFlows", "Role", "RunRecord", "RunStatus",
-    "Resources", "RunFile", "RunSettings", "ScenarioRef", "Strategy",
+    "Rebalancing", "Resources", "RunFile", "RunSettings", "ScenarioRef", "ServiceType", "Strategy",
     "Evaluation", "PolicyEstimate", "Profile", "SearchResult", "PersonalSettings",
     "ZonesFile", "SERVICE_AREA_FORMS", "zone_problems",
 ]

@@ -237,8 +237,8 @@ name to see progress messages. A command that fails prints `error: ...` and exit
    - a knob that reaches a run has no applier: a knob of a pilot profile, or any knob of the domains of the
      municipality or of the operator, fixed knobs included (a pilot profile that leaves out a fixed knob receives
      its fixed value). `tax_rates` and `subsidy_rates` need none (section 4.1). Or the run setting
-     `robotaxi_predictions` or `predicted_wait_limit_s` is set and no applier of that name is given. The message
-     names the knob or the setting;
+     `robotaxi_predictions`, `predicted_wait_limit_s`, `service_type` or `rebalancing` is set and no applier of that
+     name is given. The message names the knob or the setting;
    - the `people_knobs` of the scenario do not agree with the knob domains: a value that the domain does not allow,
      or a fixed knob that the scenario leaves out;
    - `scenario` and `reference_scenario` of the experiment differ: a reference run has the scenario of the runs
@@ -656,8 +656,12 @@ An applier can also pass an option to the Java runner: `draft.add_option(name, v
 same name replaces the earlier one. `draft.file_path(relative_path)` gives the path on the host of a file added with
 `add_file`. The options are written to `<run folder>/runner_options.yaml`, and the job script adds one line
 `--<name> <value>` for each. A reference run has no robotaxi: it takes no knob of the municipality or of the
-operator, and the builder does not call the appliers of the settings `robotaxi_predictions` and
-`predicted_wait_limit_s` for it. For example, the robotaxi of a run comes from its fleet file (made-up content):
+operator, and the builder does not call the appliers of the settings `robotaxi_predictions`,
+`predicted_wait_limit_s`, `service_type` and `rebalancing` for it. The applier of a setting has the name of the
+setting and receives its value as plain data (a dictionary for `service_type` and `rebalancing`). The package checks
+only the form of the settings: the meaning of their names and parameters is the applier's.
+
+For example, the robotaxi of a run comes from its fleet file (made-up content):
 
 ```python
 class FleetSize:
@@ -671,8 +675,9 @@ class FleetSize:
 The knobs `tax_rates` and `subsidy_rates` act on the money flows only: they need no applier.
 
 An applier can have a method `check(run) -> list[str]`, for a rule across knobs (for example, start points of the
-robotaxi outside the service area). The builder calls it for every run that has the knob of the applier's name, with
-or without `--domains`. Each message names the knob. The builder stops and prints the messages. In Python,
+robotaxi outside the service area). The builder calls it for every run that has the knob or sets the setting of the
+applier's name (a setting: not in a reference run), with or without `--domains`. Each message names the knob or
+setting. The builder stops and prints the messages. In Python,
 `registry.add_check(check)` also adds such a function.
 
 Check: build a run file that sets the knob, then read the overrides. Place: `phase_1/pipeline`, with
