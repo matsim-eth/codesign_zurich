@@ -195,6 +195,16 @@ def evaluate_metric(
     return m if defn.sense == "minimise" else -m
 
 
+def _whole(keys: pd.Series) -> pd.Series:
+    """Whole-number keys that pandas holds as decimal numbers, as `Int64`; any other keys unchanged."""
+    # pandas turns a column of whole numbers into decimal numbers when a value is missing
+    if pd.api.types.is_float_dtype(keys):
+        known = keys.dropna()
+        if ((known % 1 == 0) & (known.abs() < 2**53)).all():
+            return keys.astype("Int64")
+    return keys
+
+
 def evaluate_parts(
     defn: MetricDefinition,
     elements: pd.DataFrame,
@@ -204,8 +214,9 @@ def evaluate_parts(
     """Return the table of the parts of a metric with `keep_parts`, one row per part.
 
     The columns are `start_s` and `end_s` for time bins, otherwise the partition key; then `value`, and
-    `elements`, the number of elements of the part in run r. The rows follow the time bins or the sorted key; the
-    elements without a value of the key form the last row. The rules of `evaluate_metric` hold, except:
+    `elements`, the number of elements of the part in run r (with `element_difference`, of those that both runs
+    have). The rows follow the time bins or the sorted key; the elements without a value of the key form the last
+    row. The rules of `evaluate_metric` hold, except:
     - `difference` and `ratio` compare each part of run r with the same part of the reference run. The parts are
       those of both runs; a part that one run does not have has no value (nan).
     - `ratio`: a part without a positive value in the reference run has no value.
@@ -228,7 +239,7 @@ def evaluate_parts(
         parts = [{None if pd.isna(k) else k: g for k, g in _parts(defn, f)} for f in frames]
         keys = pd.concat([f[key] for f in frames]).drop_duplicates().sort_values(na_position="last")
         labels = [None if pd.isna(k) else k for k in keys]
-        columns = {key: keys.to_numpy()}
+        columns = {key: _whole(keys).array}
     values, counts = [], []
     one_run = not_positive = 0
     for label in labels:

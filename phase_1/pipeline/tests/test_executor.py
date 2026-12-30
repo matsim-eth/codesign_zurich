@@ -770,17 +770,25 @@ def test_sbatch_and_sacct_have_a_time_out():
     assert host.timeouts["sbatch"] == [300] and set(host.timeouts["sacct"]) == {120}
 
 
-@pytest.mark.parametrize("error", [
-    subprocess.TimeoutExpired("ssh", 300),
-    HostError("Command 'ssh' timed out after 300 seconds"),  # as the host of the container passes it on
-])
-def test_sbatch_without_an_answer_gives_a_failed_record_and_no_second_submission(error):
-    host = TimedHost(sbatch_error=error)
+def test_sbatch_without_an_answer_gives_a_failed_record_and_no_second_submission():
+    host = TimedHost(sbatch_error=subprocess.TimeoutExpired("ssh", 300))
     folder = prepare(host, make_run())
     ex, _ = make_executor(host)
     record = ex.run(folder)
     assert record.status == "failed" and record.slurm_job_id is None
     assert "did not come" in record.message and "job may run" in record.message
+    assert "squeue -u $USER -n zrt-e1-r0001" in record.message
+    assert len([c for c, _ in host.commands if c.startswith("sbatch")]) == 1
+
+
+def test_sbatch_with_an_error_of_the_host_names_it_in_the_failed_record():
+    host = TimedHost(sbatch_error=HostError("the connection was closed"))
+    folder = prepare(host, make_run())
+    ex, _ = make_executor(host)
+    record = ex.run(folder)
+    assert record.status == "failed" and record.slurm_job_id is None
+    assert "failed on the host: the connection was closed." in record.message and "job may run" in record.message
+    assert "time-out" not in record.message and "did not come" not in record.message
     assert "squeue -u $USER -n zrt-e1-r0001" in record.message
     assert len([c for c, _ in host.commands if c.startswith("sbatch")]) == 1
 

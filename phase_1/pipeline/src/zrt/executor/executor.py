@@ -140,11 +140,14 @@ class RunExecutor:
         try:
             result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True,
                                    check=False, timeout=_SBATCH_TIMEOUT)
-        except (subprocess.TimeoutExpired, HostError) as exc:  # the host of the container gives a HostError
+        except (subprocess.TimeoutExpired, HostError) as exc:
+            if isinstance(exc, HostError):
+                problem = f"the call of sbatch for run '{folder.run_id}' failed on the host: {exc}."
+            else:
+                problem = f"the answer of sbatch for run '{folder.run_id}' did not come (time-out {_SBATCH_TIMEOUT} s)."
             raise ExecutorError(
-                f"the answer of sbatch for run '{folder.run_id}' did not come (time-out {_SBATCH_TIMEOUT} s). The "
-                f"run is recorded as failed and is not submitted again, but its job may run: look for it on the "
-                f"cluster with 'squeue -u $USER -n {_job_name(folder.run_id)}'"
+                f"{problem} The run is recorded as failed and is not submitted again, but its job may run: look for "
+                f"it on the cluster with 'squeue -u $USER -n {_job_name(folder.run_id)}'"
             ) from exc
         if result.returncode != 0:
             raise ExecutorError(f"sbatch failed for run '{folder.run_id}': {result.stderr.strip() or result.stdout.strip()}")

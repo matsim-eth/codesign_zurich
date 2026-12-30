@@ -44,10 +44,10 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from .builder import BuildError, RunBuilder, RunFolder
+from .builder import ApplierRegistry, BuildError, RunBuilder, RunFolder
 from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings,
-                   Profile, RunFile, RunRecord, RunSettings, SearchResult, dump_yaml, from_yaml_text, load_yaml,
-                   write_text_atomic, zone_problems)
+                   Profile, RunFile, RunRecord, RunSettings, SearchResult, Strategy, dump_yaml, from_yaml_text,
+                   load_yaml, write_text_atomic, zone_problems)
 from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
 from .hosts import Host, files_are_here
 from .metrics import MetricExtractor, RunOutputs
@@ -365,8 +365,7 @@ class ExperimentFlow:
                 if copy.is_file():
                     log.warning("the input %s differs from its stored copy and the copy is replaced; the "
                                 "evaluations already stored were computed with the old inputs", sources[key].name)
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                copy.write_bytes(data[key])
+                write_text_atomic(copy, data[key].decode("utf-8"))
         self._stored_inputs = {key: copy.relative_to(self.results_dir).as_posix() for key, copy in copies.items()}
         return self._stored_inputs
 
@@ -434,7 +433,9 @@ class ExperimentFlow:
                             f"the scenario of the runs of its experiment")
         problems += self.domains.check_people(exp.scenario.people_knobs)
         problems += self._service_area_problems()
-        problems += self._profile_problems()
+        problems += self._profile_problems(registry)
+        if registry is not None and exp.search is not None:
+            problems += self._shared_problems(registry)
         defs = self.definitions
         keep = exp.run_settings.outputs_to_keep
         for path in self._provider_paths():
@@ -493,15 +494,46 @@ class ExperimentFlow:
                             "set with a zone")
         return problems
 
-    def _profile_problems(self) -> list[str]:
-        """The profiles of a pilot that make no valid run file with the fixed knobs of the domains, with the reasons."""
+    def _profile_problems(self, registry: ApplierRegistry | None) -> list[str]:
+        """The profiles of a pilot that make no valid run file with the fixed knobs of the domains, with the reasons.
+
+        A valid run file gets the checks that the builder would make after the reference run: the knobs against their
+        domains, then the checks of the appliers. Each of their messages is one line.
+        """
         problems = []
+        refused: dict[str, list[int]] = {}     # message of a check: the numbers of its profiles
         for i, profile in enumerate(self.experiment.profiles):
             try:
-                self.run_file_for(profile, i)
+                run = self.run_file_for(profile, i)
             except ValidationError as exc:
                 problems.append(f"profile {i + 1} of the experiment file makes no valid run: {_reasons(exc)}")
-        return problems
+                continue
+            messages = (self.domains.check_strategy("municipality", run.municipality)
+                        + self.domains.check_strategy("operator", run.operator))
+            if registry is not None:
+                try:
+                    messages += registry.run_checks(run)
+                except Exception as exc:  # the code of an owner: its error is a problem of this profile
+                    messages.append(f"the checks of the appliers fail: {type(exc).__name__}: {exc}")
+            for message in dict.fromkeys(messages):
+                refused.setdefault(message, []).append(i + 1)
+        return problems + [f"{message} (profile{'s' if len(numbers) > 1 else ''} {', '.join(map(str, numbers))} "
+                           f"of the experiment file)" for message, numbers in refused.items()]
+
+    def _shared_problems(self, registry: ApplierRegistry) -> list[str]:
+        """The checks of the appliers on what every run of a search has: the scenario, the settings, the fixed knobs."""
+        try:
+            run = self.run_file_for(Profile(municipality=Strategy(), operator=Strategy()), 0)
+        except ValidationError as exc:
+            if self._service_area_problems():     # already named
+                return []
+            return [f"the fixed knobs of the knob domains make no valid run: {_reasons(exc)}"]
+        try:
+            return registry.run_checks(run)
+        except Exception as exc:  # a check that needs a knob of the search
+            log.warning("the checks of the appliers cannot run before the search (%s: %s); the builder calls them "
+                        "for every run", type(exc).__name__, exc)
+            return []
 
     def check(self) -> None:
         """Raise ValueError with one message that lists every problem of the pre-flight."""
@@ -1037,7 +1069,7 @@ class ExperimentFlow:
     def _keep_definitions(self, version: str) -> None:
         copy = self._definitions_copy(version)
         if not copy.is_file():
-            copy.write_bytes(self._input_sources()["metric_definitions"].read_bytes())
+            write_text_atomic(copy, self._input_sources()["metric_definitions"].read_bytes().decode("utf-8"))
 
     def _warn_unfinished(self, evaluations: list[Evaluation]) -> None:
         """Warn of the runs of an unfinished batch: they have no evaluation yet, so they get no record."""

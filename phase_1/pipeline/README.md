@@ -253,8 +253,10 @@ Write it after the command name. Add `-v` before the command name to see progres
      form of `service_area` is `streets`;
    - the service area of a search can be empty, and the domain of `fleet_size` does not contain 0: with an empty
      service area there is no robotaxi service, so the only fleet is 0. The search then makes one run for this policy;
-   - a profile of a pilot makes no valid run file, for example an empty service area with a positive fleet. The
-     message names the number of the profile;
+   - a profile of a pilot makes no valid run file, for example an empty service area with a positive fleet, or has a
+     knob outside its domain. The message names the number of the profile;
+   - the check of an applier (section 4.1) refuses a value, for example a wrong name in `service_type`. For a pilot,
+     the flow calls the checks on each profile; for a search, on the run settings and the fixed knobs;
    - a search has no objective metric, or no `money_flows` in the metric definitions (the profit would be
      undefined);
    - the `money_flows` of a search lack the entry of one of the five money flows (section 4.3);
@@ -340,6 +342,11 @@ a failed run, not a crash.
 **Outputs that cannot be read.** When the outputs of a completed run cannot be copied or read, the flow stops with a
 message that names the run. Run the same command again: it goes on without a new run. When the output folder of a
 run does not exist, the run counts as failed.
+
+**A new version of `zrt`.** Finish an experiment with the version of the package that started it: do not update your
+branch (`git pull`) before its last run has ended. A new version can give the runs other seeds or other run files, and
+the flow then submits the reference run and the open runs again. A search stops by itself in this case (see *Another
+platform* below); a pilot does not.
 
 **A lost connection.** A command that waits for a job asks Slurm for its state once a minute. A poll that fails is
 repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed. An error that does not come
@@ -687,6 +694,18 @@ applier's name (a setting: not in a reference run), with or without `--domains`.
 setting. The builder stops and prints the messages. In Python,
 `registry.add_check(check)` also adds such a function.
 
+The pre-flight check of `zrt experiment` calls these checks too, before the first run. For a pilot, it calls them on
+each profile. For a search, it calls them on a run that has only the run settings and the fixed knobs, because the
+search has not chosen the other knobs yet. So a rule on a knob that the run does not have must give no message. Example,
+in the applier of `service_type`, with a table of your own that gives the zone of each station:
+
+```python
+    def check(self, run):
+        area = run.municipality.knobs.get("service_area")       # None: this run does not have the knob
+        return [f"service_type: the station '{s}' lies outside the service area"
+                for s in run.settings.service_type.stations if area is not None and ZONE_OF_STATION[s] not in area]
+```
+
 Check: build a run file that sets the knob, then read the overrides. Place: `phase_1/pipeline`, with
 `my_appliers.py` on `PYTHONPATH`. `zrt build` prints `built <folder>`, and the file `<folder>/overrides.yaml` on
 the host lists `robotaxi.fleetSize` with the source `fleet_size`.
@@ -718,7 +737,7 @@ Rules of the core for the elements:
 - With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
   that column can exclude them.
 - `time_bins` needs `partition_key: time_bin` and a `filter.time_window` that ends with a time bin: its length is the
-  width of a bin plus a whole number of steps.
+  width of a bin plus a whole number of steps. The first bin starts at `start_s` of the window, not at midnight.
 - A part whose weights are all 0 is left out, together with its outer weight. This holds for the inner
   aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
   `kolm_pollak`. If every part is left out, the metric has no value.
@@ -763,7 +782,9 @@ prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` 
 
 A diagnostic can keep its parts, one value per part: set `keep_parts: true` and a `partition_key`, and leave out
 `outer_aggregator` and `outer_weights`. The table is `runs/<run id>/diagnostics/<metric>.csv`; the metric record names
-it under `diagnostics`, not under `values`. Example, the delay per link:
+it under `diagnostics`, not under `values`. It has one row per part: the key of the part (for a time bin, `start_s` and
+`end_s`), its `value`, and `elements`, the number of its elements in the run. With `element_difference`, `elements`
+counts the elements that both runs have. Example, the delay per link:
 
 ```yaml
   - {name: delay_per_link, provider: "my_metrics:Delay", partition_key: link, keep_parts: true,
@@ -777,6 +798,9 @@ scheme. The bound applies after the sense. "B is at least -5 million CHF per day
 ```yaml
   - {name: budget, money_flow: B, sense: maximise, role: constraint, bound: 5000000, unit: CHF}
 ```
+
+The search needs a constraint whose values vary by 0.01 or more between policies. For a constraint on a small share,
+let the provider return per cent, and give the bound in per cent.
 
 ### 4.3 A money-flow provider (metrics)
 

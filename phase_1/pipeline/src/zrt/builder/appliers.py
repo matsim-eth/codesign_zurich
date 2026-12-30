@@ -89,6 +89,10 @@ class Applier(Protocol):
     each, naming the knob or setting. The builder calls it for every run that has the knob of the applier's name,
     and for every run, other than a reference run, that sets the robotaxi setting of that name
     (`RunSettings.robotaxi_settings`).
+
+    The pre-flight check of an experiment calls it too, before the first run: for each profile of a pilot, and for a
+    search with a run that has only the settings and the fixed knobs. So a rule on a knob that the run does not have
+    must give no message.
     """
 
     name: str

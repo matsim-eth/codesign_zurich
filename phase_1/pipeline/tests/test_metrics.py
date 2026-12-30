@@ -838,6 +838,33 @@ def test_elements_without_a_key_are_the_last_part(caplog):
     assert "1 elements have no value of the partition key 'link'" in caplog.text
 
 
+def csv_of(t):
+    return t.to_csv(index=False, lineterminator="\n")
+
+
+def test_whole_number_keys_stay_whole_with_a_missing_key():
+    df = table([1.0, 2.0, 4.0], link=[102, None, 101])
+    t = evaluate_parts(parts_defn(), df, None, 1.0)
+    assert csv_of(t) == "link,value,elements\n101,4.0,1\n102,1.0,1\n,2.0,1\n"
+
+
+def test_whole_number_keys_stay_whole_with_a_missing_key_in_the_reference_run():
+    run = table([10.0, 30.0], link=[102, 101])
+    ref = table([1.0, 5.0, 2.0], link=[102, None, 101])
+    t = evaluate_parts(parts_defn(comparison="difference"), run, ref, 1.0)
+    assert csv_of(t) == "link,value,elements\n101,28.0,1\n102,9.0,1\n,,0\n"
+
+
+@pytest.mark.parametrize("keys, written", [
+    ([1.0, 0.5, None], ["0.5", "1.0", ""]),
+    (["b", "a", None], ["a", "b", ""]),
+    ([102, 101, 103], ["101", "102", "103"]),
+])
+def test_other_keys_are_written_as_they_are(keys, written):
+    t = evaluate_parts(parts_defn(), table([1.0, 2.0, 4.0], link=keys), None, 1.0)
+    assert [row.split(",")[0] for row in csv_of(t).splitlines()[1:]] == written
+
+
 def test_parts_follow_the_sense_without_a_negative_zero():
     df = table([2.0, 0.0], link=["a", "b"])
     t = evaluate_parts(parts_defn(sense="maximise"), df, None, 1.0)
@@ -897,6 +924,18 @@ def test_extractor_table_that_fails_is_missing(tmp_path, values, provider, kw, w
     assert reason in rec.missing["per_element"][0]
     assert rec.diagnostics == {} and rec.values == {}
     assert not (tmp_path / "diagnostics").exists()
+
+
+@pytest.mark.parametrize("values, provider", [([1.0], Broken()), (None, ToyQuantity())])
+def test_extractor_removes_the_old_table_of_a_missing_metric(tmp_path, values, provider):
+    tables = tmp_path / "diagnostics"
+    good = MetricExtractor(parts_definitions(), lambda p: ToyQuantity())
+    good.extract(make_run(), make_outputs(tmp_path, "r", [1.0]), None, tables)
+    (tables / "notes.csv").write_text("mine\n")
+    r2 = make_outputs(tmp_path, "r2", values)
+    rec = MetricExtractor(parts_definitions(), lambda p: provider).extract(make_run(), r2, None, tables)
+    assert "per_element" in rec.missing and rec.diagnostics == {}
+    assert [f.name for f in tables.iterdir()] == ["notes.csv"]
 
 
 def test_extractor_warns_of_a_table_without_any_value(tmp_path, caplog):

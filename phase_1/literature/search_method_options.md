@@ -216,10 +216,11 @@ Records D4, D5 and A6 (30 Dec 2026). They bear on the noise pilot and on the mod
   follows this advice. One choice is open: whether the reserve also repeats the policies just behind the front.
 - **The noise term of the models also protects the arithmetic.** Without it, a Gaussian process gives wrong estimates
   when points lie very near each other (Huo et al. 2023, §4, pp. 6–9: A6). The models of the search have a noise term of
-  at least 10⁻⁴, so they do not have this problem (own check). One weak place has the same cause: the joint draws behind
-  the verdict on a constraint. They are too wide if the values of the constraint vary by less than about 0.01 in its own
-  unit, which can happen for a share between 0 and 1. A feasible policy can then count as infeasible (own check; A6,
-  *Answer*, items 4 and 5, with two remedies).
+  at least 10⁻⁴, so they do not have this problem (own check). The joint draws behind the verdict on a constraint have no
+  noise term. The library adds a constant to their matrix. Its default depends on the unit of the constraint: the draws
+  of a share with small values are too wide, and a feasible policy can count as infeasible. The search sets the constant
+  to 10⁻⁸ times the variance of the outcome, so the verdict does not depend on the unit (own checks; A6, *Answer*,
+  items 4 and 5).
 - **Advice for the noise pilot** (own judgement; D4, *Answer*, (c); D5, *Answer*, (d)): 6 strategies with 5 seeds each,
   three with spare and three with scarce capacity. In each group, one strategy looks good or lies near a limit. Add 10
   runs with other random numbers in the mode choice and 5 more reference runs: 45 runs in all, at least 70 hours on 48

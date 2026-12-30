@@ -191,6 +191,16 @@ def test_errors_of_the_host_have_the_same_class(tmp_path):
         host.run("false")
 
 
+def test_a_time_out_of_the_host_stays_a_time_out():
+    class Slow(LocalHost):
+        def run(self, command, *, login_shell=False, check=True, timeout=None):
+            raise subprocess.TimeoutExpired(command, timeout)
+
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        relay(Slow()).run("sbatch x", timeout=5)
+    assert e.value.cmd == "sbatch x" and e.value.timeout == 5
+
+
 def test_an_old_answer_is_skipped(tmp_path):
     assert relay(LocalHost(), stale=True).exists(tmp_path.as_posix()) is True
 

@@ -199,7 +199,7 @@ largest error of the posterior mean against 60 digits. In the last row, it is th
   protection. It blurs the outcome by about 1 % of its spread, the standard deviation of the outcome over the data.
 - The container and the fixed arithmetic repeat a result to the last digit. They do not make an unstable result right.
 
-**One weak place: the joint draws** (`players.py`, `_joint_draws`, lines 39–44; my reading and my checks).
+**The joint draws** (`players.py`, `_joint_draws`; my reading and my checks).
 
 - The verdict on the constraints draws random curves of the profit and of each constraint. A draw covers all the
   candidate answers at once: 512 evenly spread points and the evaluated ones (`best_response_draws`, line 156;
@@ -207,11 +207,13 @@ largest error of the posterior mean against 60 digits. In the last row, it is th
 - The covariance matrix of a draw has no noise term. It is almost singular, as in the paper. In all my tests its first
   Cholesky factorisation failed. The library then adds a constant to the diagonal, first 10⁻⁸. It calls the constant
   *jitter*. This is the paper's regularisation.
-- This constant counts in the squared unit of the outcome, not on the standardised scale. So the draws are too wide by
-  the factor √(1 + (10⁻⁴/s)²), where s is the posterior standard deviation at the candidate, in the unit of the outcome.
+- By default, this constant counts in the squared unit of the outcome, not on the standardised scale. The draws are then
+  too wide by the factor √(1 + (10⁻⁴/s)²), where s is the posterior standard deviation at the candidate, in the unit of
+  the outcome.
 - A constraint enters in the unit of its metric (`flow.py`, line 914). The share of congested link-hours is a metric of
   `scoping.tex`. Such a share may have a small spread between runs (my assumption).
-- *My check*: 150 runs of a test function, 512 candidates, 1024 draws. The last column stands for the test of a policy.
+- *My check* of the default: 150 runs of a test function, 512 candidates, 1024 draws. The last column stands for the
+  test of a policy.
 
 | Spread of the outcome, in its unit | Factor of the width of the draws | Share of draws with all values below a bound |
 |---|---|---|
@@ -224,11 +226,14 @@ largest error of the posterior mean against 60 digits. In the last row, it is th
   fixed set of answers whose means all meet the constraint, if no two of their values have a negative correlation
   (Slepian's inequality; my derivation). An answer whose mean breaks the constraint works the other way: wider draws
   meet the bound more often. If such an answer is only rarely ε-best, the probability of feasibility can also rise.
-- Totals in CHF or in km have a large spread, so they are safe.
-- *Remedies*: state shares in per cent, or multiply the library's constant by the variance of the outcome. With the
-  second one, the factor is 0.99 to 1.01 and the share 0.91 for the three smallest spreads (my check).
-- The rule for the next policy did not depend on the unit (my check, with two objectives and 40 policies). This rule is
-  qLogNEHVI, the logarithm of the noisy expected hypervolume improvement.
+- Totals in CHF or in km have a large spread. The default is right for them up to a spread of 10⁵. At 10⁶, it is too
+  small: the factorisation fails at every try, and the library changes to another method (check of the main session).
+- **The search multiplies the constant by the variance of the outcome** (Jira task *Random draws of constraints with
+  small values*). The factor is then 0.99 to 1.01, and the share of draws below a bound is the same, for every spread
+  from 0.0001 to 10⁶ (check of the main session).
+- The rule for the next policy is qLogNEHVI, the logarithm of the noisy expected hypervolume improvement. It smooths a
+  constraint over a width of 10⁻³ in the unit of the constraint. Two objectives alone gave the same policies in every
+  unit (my check, 40 policies). With a constraint, the unit matters below a spread of 0.003 (check of the main session).
 
 ### What our records say about this paper
 
@@ -248,13 +253,29 @@ The three files of the first two rows were brought up to date on the same day.
   *multi-objective* occur in the reference list only.
 - The bound on the condition number was derived again by hand: the kernel has variance 1, so the largest eigenvalue of
   K_n is at most n. Correct.
-- The weak place of `_joint_draws` was tested with a separate script: `fit_gp` and `_joint_draws` unchanged, another
+- The default constant in `_joint_draws` was tested with a separate script: `fit_gp` and `_joint_draws` unchanged, another
   test function, 150 runs with noise, 512 candidates, 1,024 draws. The draws were at most 1 % too wide for a spread of
   0.05 or more, at most 6 % for 0.01, up to 1.4 times too wide for 0.003, up to 2.9 times for 0.001 and up to 9 times
   for 0.0003. A share of 0.92 of the draws below a bound became 0.91, 0.89, 0.58 and 0.00 for the last four spreads.
   This confirms the entry.
 - What counts is the posterior standard deviation s of the constraint at the candidates, in the unit of the constraint.
-  The draws are right to 6 % for s ≥ 3·10⁻⁴.
+  With the default constant, the draws are right to 6 % for s ≥ 3·10⁻⁴.
+- The two constants, compared on one test function with 662 candidates, for spreads of the outcome from 0.0001 to 10⁶.
+  The width is the standard deviation of the draws over the right one. The right share of draws below the bound is 0.92.
+
+  | Spread of the outcome | Default constant: width of the draws, share | Constant times the variance: width, share |
+  |---|---|---|
+  | 0.0001 | 2.8 to 9.6, 0.02 | 0.99 to 1.01, 0.92 |
+  | 0.001 | 1.03 to 1.39, 0.90 | 0.99 to 1.01, 0.92 |
+  | 0.01 | 0.99 to 1.02, 0.91 | 0.99 to 1.01, 0.92 |
+  | 1 to 10⁵ | 0.99 to 1.01, 0.92 | 0.99 to 1.01, 0.92 |
+  | 10⁶ | 0.95 to 1.06, 0.91; all tries fail | 0.99 to 1.01, 0.92 |
+
+- With the constant times the variance, an outcome in another unit gives the same draws in this unit, to the last digit,
+  if the factor between the units is a power of two (tests of the package, `tests/test_search.py`).
+- The rule for the next policy, with two objectives and one constraint, 40 policies in each of 12 data sets, 4 proposals
+  each: 1 of 48 proposals broke the bound for a constraint with a spread of 1, none for 0.05, 0.01 and 0.003, and 21 for
+  0.001.
 
 ## Answer for the main agent
 
@@ -265,14 +286,13 @@ The three files of the first two rows were brought up to date on the same day.
 3. **Our models do not have it.** The decisive protection is the noise term of at least 10⁻⁴ (`models.py`, `fit_gp`,
    line 15). It keeps the condition number below about 6·10⁶ for 600 runs. On the paper's own points, the rounding error
    of our posterior mean is at most 2·10⁻¹⁴ (my check). We do not need the authors' improved GP.
-4. **One weak place has the same cause: the joint draws behind the verdict on the constraints** (`players.py`,
-   `_joint_draws`, lines 39–44). The library repairs their matrix with a constant that depends on the unit (my check).
+4. **The joint draws behind the verdict on the constraints need the constant of the paper, in the right unit**
+   (`players.py`, `_joint_draws`). The default constant of the library depends on the unit of the outcome (my check).
    - A constraint with a spread of 0.01 or more in its own unit: the draws were at most 5 % too wide.
    - A spread of 0.001: 1.2 to 2.9 times too wide. A probability of 0.91 became 0.66.
    - The error mostly goes to the safe side: it rejects feasible policies. The entry gives the exact condition.
-   - The test game is not affected: its constraint is a total in CHF.
-5. **Proposal.** Before the first constraint on a share: state shares in per cent in the metric definitions, or scale
-   the constant in `_joint_draws` with the variance of the outcome, with a test. I tried the second remedy: it works.
+5. **The search multiplies the constant by the variance of the outcome.** The verdict does not depend on the unit. For
+   the rule that chooses the next policy, state a small share in per cent.
 6. **If the models later receive the measured noise of a run** (`train_Yvar`), the floor becomes 10⁻⁶, GPyTorch's
    default. The condition number is then at most 6·10⁸ for 600 runs. This is still safe (my reading).
 7. **Do not use its evaluation count for our budget.** The 34 evaluations in 6 dimensions (p. 18) are for one
