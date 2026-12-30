@@ -191,13 +191,24 @@ class "ModeShares\n<size:11>zrt.metrics.examples</size>" as MS {
 }
 
 class "Quantity providers\nIlia: social\nStef: congestion,\nemissions, PT" as OQ <<other>>
-class "Money-flow providers\nKimia: revenue,\noperating cost\nIlia: tax, subsidy,\nincentives" as OM <<other>>
+class "Money-flow providers\nKimia: revenue,\noperating cost\nIlia: incentives" as OM <<other>>
+
+class "Tax, Subsidy\n<size:11>zrt.municipality.money_flows</size>" as MT <<Ilia>> {
+  +needed_outputs: list[str]
+  +amount(outputs, run, form, params) : float
+}
+class "check functions\n<size:11>zrt.municipality</size>" as MC << (M,#FFF3B0) Ilia >> {
+  +TAX_COMPONENTS: dict
+  +check_definitions(definitions, domains) : list[str]
+  +main(argv) : int
+}
 
 ExperimentFlow --> ME
 ME .up.> XM
+RunOutputs -[hidden]right- XM
 XM -[hidden]right- ExperimentFlow
 ME .right.> SF
-ME .left.> RunOutputs
+ME .up.> RunOutputs
 ME .down.> QuantityProvider
 ME .right.> MoneyFlowProvider
 ME ..> PF
@@ -205,10 +216,11 @@ SF ..> AF
 QuantityProvider <|.. MS
 QuantityProvider <|.. OQ
 MoneyFlowProvider <|.. OM
+MoneyFlowProvider <|.. MT
+MC .up.> MT
 MS -[hidden]right- OQ
-OQ -[hidden]right- OM
-PF -[hidden]right- RunOutputs
-RunOutputs -[hidden]right- QuantityProvider
+OQ -[hidden]right- MT
+MT -[hidden]right- OM
 QuantityProvider -[hidden]right- MoneyFlowProvider
 
 legend bottom left
@@ -217,6 +229,7 @@ legend bottom left
 <back:#FFF3B0> M </back> the functions of a module
 <back:#DDDDDD> X </back> classes that another view draws
 <$sym_fill,color=#EEEEEE> classes of several owners
+<$sym_fill,color=#FCE4D6> classes of Ilia
 <$sym_holds> holds (an attribute)
 <$sym_uses> creates, calls or reads
 <$sym_offers> implements a Protocol
