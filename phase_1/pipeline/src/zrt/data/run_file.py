@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -48,6 +49,51 @@ class Resources(Model):
         return self
 
 
+def _check_names(names: list[str], key: str) -> None:
+    if "" in names:
+        raise ValueError(f"{key} has an empty name: give each entry a name or remove it")
+    repeated = sorted({n for n in names if names.count(n) > 1})
+    if repeated:
+        raise ValueError(f"{key} repeats {', '.join(repr(n) for n in repeated)}: give each name once")
+
+
+class ServiceType(Model):
+    """The service type of the robotaxi, a setting of an experiment and not a knob.
+
+    The meaning of the names of the stations belongs to the applier of the owner.
+    """
+
+    form: Literal["door-to-door", "door-to-station"]
+    stations: list[str] = []
+
+    @model_validator(mode="after")
+    def _check(self) -> ServiceType:
+        _check_names(self.stations, "service_type.stations")
+        if self.form == "door-to-station" and not self.stations:
+            raise ValueError("service_type.form 'door-to-station' needs at least one station in "
+                             "service_type.stations")
+        if self.form == "door-to-door" and self.stations:
+            raise ValueError(f"service_type.form 'door-to-door' takes no stations, but service_type.stations is "
+                             f"{self.stations}: remove them or use 'door-to-station'")
+        return self
+
+
+class Rebalancing(Model):
+    """The rebalancing of idle vehicles, a setting of an experiment and not a knob.
+
+    The meaning of `strategy`, `params` and the names of the depots belongs to the applier of the owner.
+    """
+
+    strategy: str = Field(pattern=ID)
+    params: dict[str, KnobValue] = {}
+    depots: list[str] = []
+
+    @model_validator(mode="after")
+    def _check(self) -> Rebalancing:
+        _check_names(self.depots, "rebalancing.depots")
+        return self
+
+
 class RunSettings(Model):
     sample_size: float = Field(gt=0, le=1)
     iterations: int = Field(41, ge=1)     # the iterations 0 to 40 of the supplier's stored run
@@ -60,6 +106,21 @@ class RunSettings(Model):
     network_calibration: list[str] = []
     robotaxi_predictions: dict[str, float] = {}
     predicted_wait_limit_s: float | None = None
+    service_type: ServiceType | None = None      # None: the run keeps what the scenario has
+    rebalancing: Rebalancing | None = None       # None: the run keeps what the scenario has
+
+    def robotaxi_settings(self) -> dict[str, KnobValue]:
+        """The settings of the robotaxi service that this run sets, by name, as JSON values for their appliers."""
+        found: dict[str, KnobValue] = {}
+        if self.robotaxi_predictions:
+            found["robotaxi_predictions"] = dict(self.robotaxi_predictions)
+        if self.predicted_wait_limit_s is not None:
+            found["predicted_wait_limit_s"] = self.predicted_wait_limit_s
+        if self.service_type is not None:
+            found["service_type"] = self.service_type.model_dump(mode="json")
+        if self.rebalancing is not None:
+            found["rebalancing"] = self.rebalancing.model_dump(mode="json")
+        return found
 
     @field_validator("code_version")
     @classmethod

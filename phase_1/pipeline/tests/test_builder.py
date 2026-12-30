@@ -404,6 +404,62 @@ def test_reference_run_skips_the_appliers_of_the_robotaxi_settings(host):
     assert [o.source for o in load_runner_options(host.files[folder.runner_options_file])] == names
 
 
+SERVICE_SETTINGS = {
+    "service_type": {"form": "door-to-station", "stations": ["s1"]},
+    "rebalancing": {"strategy": "grid", "params": {"interval_s": 1800}, "depots": ["d1"]},
+}
+
+
+class Recorder:
+    """A toy applier of a setting: it records each value, and its `check` reports the given problems."""
+
+    def __init__(self, name: str, problems: tuple[str, ...] = ()):
+        self.name, self.problems = name, list(problems)
+        self.values: list[object] = []
+        self.checked: list[str] = []
+
+    def check(self, run):
+        self.checked.append(run.run_id)
+        return self.problems
+
+    def apply(self, value, draft, context):
+        self.values.append(value)
+
+
+def service_runs() -> tuple[RunFile, RunFile]:
+    """A robotaxi run and a reference run that both set the service type and the rebalancing."""
+    settings = {**run_file().settings.model_dump(), **SERVICE_SETTINGS}
+    ref = run_file(run_id="ref", is_reference=True, reference_run=None, municipality={"knobs": {}},
+                   operator={"knobs": {}}, settings=settings)
+    return run_file(settings=settings), ref
+
+
+def test_service_settings_reach_their_appliers_once_and_not_in_a_reference_run(host):
+    appliers = [Recorder(name) for name in SERVICE_SETTINGS]
+    run, ref = service_runs()
+    b = builder(host, registry(*appliers))
+    b.build(ref)
+    assert [a.values for a in appliers] == [[], []]
+    assert [a.checked for a in appliers] == [[], []]
+    b.build(run)
+    assert [a.values for a in appliers] == [[value] for value in SERVICE_SETTINGS.values()]
+    assert [a.checked for a in appliers] == [["r1"], ["r1"]]
+
+
+@pytest.mark.parametrize("name", list(SERVICE_SETTINGS))
+def test_a_service_setting_without_applier_stops_the_build(host, name):
+    run = run_file(settings={**run_file().settings.model_dump(), name: SERVICE_SETTINGS[name]})
+    with pytest.raises(BuildError, match=f"no applier for setting '{name}'"):
+        builder(host).build(run)
+
+
+@pytest.mark.parametrize("name", list(SERVICE_SETTINGS))
+def test_the_check_of_a_setting_applier_stops_the_build(host, name):
+    run = run_file(settings={**run_file().settings.model_dump(), name: SERVICE_SETTINGS[name]})
+    with pytest.raises(BuildError, match=f"setting '{name}' is not possible"):
+        builder(host, registry(Recorder(name, (f"setting '{name}' is not possible",)))).build(run)
+
+
 def test_existing_folder_and_overwrite(host):
     b = builder(host)
     b.build(run_file())

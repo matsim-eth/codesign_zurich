@@ -21,6 +21,7 @@ from zrt.data import (
     MoneyFlows,
     PersonalSettings,
     Profile,
+    Rebalancing,
     Resources,
     RunFile,
     RunRecord,
@@ -28,6 +29,7 @@ from zrt.data import (
     ScenarioRef,
     SearchResult,
     SearchSettings,
+    ServiceType,
     Strategy,
     TimeBins,
     TimeWindow,
@@ -118,6 +120,50 @@ def test_sample_size_rejected(s):
 
 def test_sample_size_one_ok():
     RunSettings(**settings(sample_size=1))
+
+
+@pytest.mark.parametrize("data, message", [
+    ({"form": "door-to-station"}, "needs at least one station"),
+    ({"form": "door-to-door", "stations": ["a"]}, "takes no stations"),
+    ({"form": "door-to-station", "stations": ["a", ""]}, "empty name"),
+    ({"form": "door-to-station", "stations": ["a", "a"]}, "repeats 'a'"),
+    ({"form": "kerb"}, "form"),
+])
+def test_service_type_rejected(data, message):
+    with pytest.raises(ValidationError, match=message):
+        ServiceType(**data)
+
+
+@pytest.mark.parametrize("data, message", [
+    ({"strategy": "grid", "depots": [""]}, "empty name"),
+    ({"strategy": "grid", "depots": ["d", "d"]}, "repeats 'd'"),
+    ({"strategy": "no spaces"}, "strategy"),
+    ({}, "strategy"),
+])
+def test_rebalancing_rejected(data, message):
+    with pytest.raises(ValidationError, match=message):
+        Rebalancing(**data)
+
+
+def test_service_settings_survive_a_yaml_round_trip():
+    run = RunFile(**run_dict(settings=settings(
+        service_type={"form": "door-to-station", "stations": ["s1", "s2"]},
+        rebalancing={"strategy": "grid", "params": {"interval_s": 1800, "zones": ["z"]}, "depots": ["d1"]})))
+    assert from_yaml_text(to_yaml_text(run), RunFile) == run
+    assert ServiceType(form="door-to-door").stations == []
+    plain = RunSettings(**settings())
+    assert plain.service_type is None and plain.rebalancing is None
+
+
+def test_robotaxi_settings_lists_what_the_run_sets_in_order():
+    assert RunSettings(**settings()).robotaxi_settings() == {}
+    found = RunSettings(**settings(rebalancing={"strategy": "grid"}, predicted_wait_limit_s=0.0,
+                                   service_type={"form": "door-to-door"},
+                                   robotaxi_predictions={"wait": 300.0})).robotaxi_settings()
+    assert list(found) == ["robotaxi_predictions", "predicted_wait_limit_s", "service_type", "rebalancing"]
+    assert found["predicted_wait_limit_s"] == 0.0
+    assert found["service_type"] == {"form": "door-to-door", "stations": []}
+    assert found["rebalancing"] == {"strategy": "grid", "params": {}, "depots": []}
 
 
 def test_run_id_pattern():

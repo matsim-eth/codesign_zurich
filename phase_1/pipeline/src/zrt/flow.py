@@ -419,9 +419,8 @@ class ExperimentFlow:
         if registry is not None:
             problems += [f"no applier for knob '{n}'" for n in self._needed_knobs()
                          if n not in MONEY_KNOBS and registry.get(n) is None]
-            for name in ("robotaxi_predictions", "predicted_wait_limit_s"):
-                if getattr(exp.run_settings, name) and registry.get(name) is None:
-                    problems.append(f"no applier for setting '{name}'")
+            problems += [f"no applier for setting '{name}'" for name in exp.run_settings.robotaxi_settings()
+                         if registry.get(name) is None]
         fields = [f for f in type(exp.scenario).model_fields
                   if getattr(exp.scenario, f) != getattr(exp.reference_scenario, f)]
         if fields:

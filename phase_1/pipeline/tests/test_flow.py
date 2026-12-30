@@ -577,6 +577,21 @@ def test_preflight_names_the_uncovered_output(tmp_path):
     assert covered.preflight() == []                           # fnmatch patterns count
 
 
+def test_preflight_names_each_setting_without_applier(tmp_path):
+    host, _ = make_host(tmp_path)
+    run_settings = {**SETTINGS, "predicted_wait_limit_s": 0.0,
+                    "service_type": {"form": "door-to-door"}, "rebalancing": {"strategy": "grid"}}
+    flow = make_flow(tmp_path, host, {"run_settings": run_settings})
+    assert flow.preflight() == [f"no applier for setting '{name}'"
+                                for name in ("predicted_wait_limit_s", "service_type", "rebalancing")]
+
+
+def test_preflight_counts_a_wait_limit_of_0_as_set(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, "predicted_wait_limit_s": 0.0}})
+    assert flow.preflight() == ["no applier for setting 'predicted_wait_limit_s'"]
+
+
 @pytest.mark.parametrize("change, fields", [
     ({"config": "other_config.xml"}, "config"),
     ({"model_tag": "model-v3", "variant": "v1"}, "model_tag, variant"),

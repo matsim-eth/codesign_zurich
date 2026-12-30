@@ -30,6 +30,15 @@ run_settings:
   code_version: 96250dfae
   outputs_to_keep:
     - modestats.csv
+  # Settings of the robotaxi service, not knobs (made-up names). Without them, a run keeps what the scenario has.
+  # Each needs the applier of its owner (README, section 4.1).
+  # service_type:
+  #   form: door-to-station          # or door-to-door, without stations
+  #   stations: [station-a, station-b]
+  # rebalancing:
+  #   strategy: my-strategy
+  #   params: {interval_s: 1800}
+  #   depots: [depot-a]
 search: null
 profiles:
   - municipality:
