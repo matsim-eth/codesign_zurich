@@ -1,6 +1,9 @@
 """Tests of the data objects: validators, YAML round trips, error messages."""
 from __future__ import annotations
 
+import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -34,6 +37,7 @@ from zrt.data import (
     knob_info,
     load_yaml,
     to_yaml_text,
+    write_text_atomic,
     zone_problems,
 )
 
@@ -568,9 +572,35 @@ def test_dump_yaml_creates_parent_and_keeps_order(tmp_path):
         from_yaml_text("run_id: x\n", RunFile)
 
 
-def test_atomic_write_leaves_the_old_file_when_the_replace_fails(tmp_path, monkeypatch):
-    import os
+def test_an_atomic_write_waits_while_another_process_has_the_file_open(tmp_path):
+    p = tmp_path / "run.yaml"
+    write_text_atomic(p, "old\n")
+    reader = p.open(encoding="utf-8")               # on Windows, an open file cannot be replaced
+    closer = threading.Timer(0.3, reader.close)
+    closer.start()
+    write_text_atomic(p, "new\n")
+    closer.join()
+    assert p.read_text(encoding="utf-8") == "new\n" and [q.name for q in tmp_path.iterdir()] == ["run.yaml"]
 
+
+def test_an_atomic_write_gives_up_when_the_replace_stays_refused(tmp_path, monkeypatch):
+    p = tmp_path / "run.yaml"
+    write_text_atomic(p, "old\n")
+    tries, waits = [], []
+
+    def refused(src, dst):
+        tries.append(dst)
+        raise PermissionError("access is denied")
+
+    monkeypatch.setattr(os, "replace", refused)
+    monkeypatch.setattr(time, "sleep", waits.append)
+    with pytest.raises(PermissionError, match="denied"):
+        write_text_atomic(p, "new\n")
+    assert len(tries) == len(waits) + 1 and 5 <= sum(waits) <= 10
+    assert p.read_text(encoding="utf-8") == "old\n" and [q.name for q in tmp_path.iterdir()] == ["run.yaml"]
+
+
+def test_atomic_write_leaves_the_old_file_when_the_replace_fails(tmp_path, monkeypatch):
     run = RunFile(**run_dict())
     p = tmp_path / "run.yaml"
     dump_yaml(run, p)
