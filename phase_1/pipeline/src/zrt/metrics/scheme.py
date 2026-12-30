@@ -128,6 +128,9 @@ def _element_differences(defn: MetricDefinition, elements: pd.DataFrame, referen
     ref = reference[["element", "value"]].rename(columns={"value": "_value_ref"})
     merged = elements.merge(ref, on="element", how="inner", validate="one_to_one")
     matched = merged["element"].nunique()
+    if not matched and (len(elements) or len(reference)):      # 0 would read as "no change"
+        raise ValueError(f"metric '{defn.name}': element_difference found no element of the run "
+                         f"({len(elements)} elements) in the reference run ({len(reference)} elements)")
     lost_r = elements["element"].nunique() - matched
     lost_0 = reference["element"].nunique() - matched
     if lost_r or lost_0:
@@ -162,11 +165,13 @@ def evaluate_metric(
       their number. A filter on that column can exclude them.
     - Outer weights: see `MetricDefinition.outer_weights`.
     - Zero weight: a part whose weights are all 0 has no value when the inner aggregator divides by the total
-      weight (every aggregator but `sum`, `max` and `min`). It is left out of the outer aggregation, with its
-      outer weight. If every part is left out, the metric is nan. A part with a nan value still gives nan.
+      weight (every aggregator but `sum`, `max` and `min`, which take no weights). It is left out of the outer
+      aggregation, with its outer weight. If every part is left out, the metric is nan. A part with a nan value
+      still gives nan.
     - `ratio` needs m(r0) > 0 and raises otherwise.
     - `element_difference` compares the elements present in both runs; elements found in one run only are
-      dropped, and a warning gives their numbers. An element id repeated within one run is an error.
+      dropped, and a warning gives their numbers. An element id repeated within one run is an error, and so is
+      a pair of runs without a common element, unless neither run has an element.
     """
     _check_inputs(defn, elements, reference)
     c = defn.comparison

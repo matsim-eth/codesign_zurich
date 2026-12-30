@@ -10,7 +10,7 @@ from zrt.data import (AggregatorSpec, MetricDefinition, MetricDefinitions, RunFi
                       Strategy)
 from zrt.metrics import MetricExtractor, RunOutputs, evaluate_metric, load_object
 from zrt.metrics.examples import ModeShares
-from zrt.metrics.scheme import evaluate_parts
+from zrt.metrics.scheme import _windows, evaluate_parts
 
 
 def agg(name, **params):
@@ -193,6 +193,39 @@ def test_a_run_and_its_reference_run_have_the_same_windows():
     assert evaluate_metric(d, run, ref, 1.0) == pytest.approx(3.0 - 3.0)
 
 
+@pytest.mark.parametrize("width", [0.1, 0.7, 900.0])
+def test_disjoint_time_bins_hold_every_time_of_the_window_once(width):
+    edges = np.arange(61) * width
+    times = np.concatenate([edges, np.nextafter(edges, -np.inf), np.nextafter(edges, np.inf)])
+    times = times[(times >= 0) & (times < 60 * width)]
+    d = binned(0, 60 * width, width, width, inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    parts = _windows(d, table(np.ones(len(times)), time=times))
+    assert sorted(e for _, p in parts for e in p["element"]) == sorted(f"e{i}" for i in range(len(times)))
+
+
+@pytest.mark.parametrize("key, aggregator", [("weights", "inner_aggregator"), ("outer_weights", "outer_aggregator")])
+@pytest.mark.parametrize("name", ["sum", "max", "min"])
+def test_weights_that_the_aggregator_ignores_are_refused(key, aggregator, name):
+    with pytest.raises(ValueError, match=rf"metric 'm': {key} 'w' has no effect with {aggregator} '{name}'.*"
+                                         rf"leave {key} out.*filter"):
+        defn(partition_key="g", **{key: "w", aggregator: agg(name)})
+
+
+@pytest.mark.parametrize("run, ref", [(["a", "b"], ["c"]), (["a"], []), ([], ["c"])])
+def test_element_difference_without_a_match_is_an_error(run, ref):
+    frames = [pd.DataFrame({"element": pd.Series(e, dtype=object), "value": [1.0] * len(e)}) for e in (run, ref)]
+    d = defn(comparison="element_difference", inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    with pytest.raises(ValueError, match=rf"metric 'm': element_difference found no element of the run \({len(run)} "
+                                         rf"elements\) in the reference run \({len(ref)} elements\)"):
+        evaluate_metric(d, frames[0], frames[1], 1.0)
+
+
+def test_element_difference_of_two_runs_without_elements():
+    d = defn(comparison="element_difference", inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    empty = table([1.0]).iloc[0:0]
+    assert evaluate_metric(d, empty, empty, 1.0) == 0.0
+
+
 def test_time_bins_need_a_time_window():
     with pytest.raises(ValueError, match="metric 'm': time_bins needs filter.time_window; add"):
         defn(time_bins={"width_s": HOUR}, partition_key="time_bin")
@@ -268,11 +301,11 @@ def test_parts_of_no_element():
     df = table([1.0], mode=["car"], g=["a"], time=[0.0]).iloc[0:0]
     assert np.isnan(evaluate_metric(defn(partition_key="g", outer_aggregator=agg("mean")), df, None, 1.0))
     assert evaluate_metric(defn(partition_key="g", outer_aggregator=agg("sum")), df, None, 1.0) == 0.0
-    d = defn(partition_key="g", outer_aggregator=agg("sum"), outer_weights="count")
-    assert evaluate_metric(d, df, None, 1.0) == 0.0
+    d = defn(partition_key="g", outer_aggregator=agg("mean"), outer_weights="count")
+    assert np.isnan(evaluate_metric(d, df, None, 1.0))
     # time bins exist without elements: their means are missing, so their sum is missing too
-    for kw in (dict(), dict(outer_weights="count")):
-        d = binned(0, 3600, 3600, outer_aggregator=agg("sum"), **kw)
+    for kw in (dict(outer_aggregator=agg("sum")), dict(outer_aggregator=agg("mean"), outer_weights="count")):
+        d = binned(0, 3600, 3600, **kw)
         assert np.isnan(evaluate_metric(d, df, None, 1.0))
     # with no partition key the whole set is one part: its mean is missing, whatever the outer aggregator
     for outer in (agg("sum"), agg("share_above", theta=0.0)):
@@ -324,8 +357,8 @@ def test_part_of_zero_weight_leaves_out_its_outer_weight():
     df = table([1.0, 5.0, 100.0], g=["a", "b", "c"], w=[1.0, 1.0, 0.0], n=[1.0, 3.0, 50.0])
     d = defn(partition_key="g", weights="w", outer_weights="n")
     assert evaluate_metric(d, df, None, 1.0) == pytest.approx(4.0)  # (1 * 1 + 5 * 3) / 4
-    d = defn(partition_key="g", weights="w", outer_weights="count", outer_aggregator=agg("sum"))
-    assert evaluate_metric(d, df, None, 1.0) == 6.0
+    d = defn(partition_key="g", weights="w", outer_weights="count")
+    assert evaluate_metric(d, df, None, 1.0) == 3.0  # (1 + 5) / 2
 
 
 @pytest.mark.parametrize("outer", ["mean", "sum"])
@@ -339,12 +372,6 @@ def test_all_parts_of_zero_weight_is_nan(outer):
 def test_part_of_zero_weight_with_a_nan_value_is_nan():
     df = table([2.0, float("nan")], g=["a", "b"], w=[1.0, 0.0])
     assert np.isnan(evaluate_metric(defn(partition_key="g", weights="w"), df, None, 1.0))
-
-
-def test_zero_weight_part_is_kept_by_an_aggregator_without_weights():
-    df = table([2.0, 4.0], g=["a", "b"], w=[1.0, 0.0])
-    d = defn(partition_key="g", weights="w", inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
-    assert evaluate_metric(d, df, None, 1.0) == 6.0
 
 
 # ---- load_object ----
@@ -480,8 +507,8 @@ def test_extractor_money_flows(tmp_path):
     f = rec.money_flows
     assert (f.T, f.S, f.I, f.C) == pytest.approx((20.0, 8.0, 4.0, 100.0))
     assert f.R == pytest.approx(200.0)  # 110 / 1.1 / 0.5
-    assert f.Pi == pytest.approx(f.R - f.C - f.T + f.S) == pytest.approx(88.0)
-    assert f.B == pytest.approx(f.T - f.S - f.I) == pytest.approx(8.0)
+    assert f.Pi == pytest.approx(88.0)
+    assert f.B == pytest.approx(8.0)
 
 
 def test_extractor_money_flow_without_definition_counts_zero(tmp_path):

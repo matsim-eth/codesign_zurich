@@ -331,7 +331,10 @@ class SearchDriver:
         method = {"name": "nested BO, shared profit GP", "acquisition_policies": self.municipality.acquisition,
                   "acquisition_responses": "qLogNEI", "epsilon": s.epsilon, "budget_runs": s.budget_runs,
                   "reserve_runs": s.reserve, "policy_rule": rule, "hypervolume_alpha": self.municipality.alpha(),
-                  "feasibility_level": s.feasibility_level}
+                  "feasibility_level": s.feasibility_level, "initial_policies": s.initial_policies,
+                  "initial_responses": s.initial_responses, "batch_policies": s.batch_policies,
+                  "batch_responses": s.batch_responses, "seed": s.seed,
+                  "hv_approx_min_objectives": s.hv_approx_min_objectives}
         if not policies:
             method["note"] = self._note or "no policy estimate: no model could be fitted"
         return SearchResult(
