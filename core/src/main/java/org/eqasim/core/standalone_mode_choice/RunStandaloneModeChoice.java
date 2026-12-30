@@ -51,6 +51,7 @@ import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.AbstractModule;
 import org.matsim.core.controler.OutputDirectoryHierarchy;
+import org.matsim.core.controler.OutputDirectoryLogging;
 import org.matsim.core.controler.events.ShutdownEvent;
 import org.matsim.core.router.util.TravelTime;
 import org.matsim.core.scenario.ScenarioUtils;
@@ -276,6 +277,11 @@ public class RunStandaloneModeChoice {
                 writeLegsCsv(population, outputDirectoryHierarchy.getOutputFilename("output_legs.csv"), legReader);
             }
         });
+
+        // The log files of the mode choice end here. A simulation that runs next opens its own log files under the same
+        // two names, and log4j uses them only if no log file is registered under these names
+        OutputDirectoryLogging.closeOutputDirLogging();
+
         if(cmd.hasOption(CMD_SIMULATE_AFTER)) {
             try {
                 Class<?> runClass = Class.forName(cmd.getOptionStrict(CMD_SIMULATE_AFTER));
