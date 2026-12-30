@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import yaml
 from zrt.builder import (ApplierRegistry, BuildError, MatsimConfig, RunBuilder, RunFolder, default_registry,
                          load_overrides, load_runner_options)
 from zrt.builder.matsim_config import NestedFileParam
+from zrt.cli import main
 from zrt.data import KnobDomain, KnobDomains, RunFile, Strategy
 from zrt.hosts import CommandResult
 
@@ -251,6 +253,84 @@ def test_registry_check_runs_and_names_knob(host):
         builder(host, reg).build(run_file(), domains())
 
 
+class CheckedFleet(Setter):
+    """A toy applier with a check of its own: it rejects every run that has its knob."""
+
+    def __init__(self, name: str = "fleet_size", key: str = "toymodule.fleet"):
+        super().__init__(name, key)
+
+    def check(self, run):
+        return [f"knob '{self.name}': start points outside the service area"]
+
+
+def test_applier_checks_run_in_the_order_of_the_names_and_only_for_knobs_of_the_run():
+    reg = ApplierRegistry([CheckedFleet("tax_rates"), CheckedFleet("fleet_size"), CheckedFleet("fare"),
+                           Setter("subsidy_rates", "x.y")])
+    reg.add_check(lambda run: ["added"])
+    problems = reg.run_checks(run_file(municipality={"knobs": {"tax_rates": 0.1, "subsidy_rates": 0.2}}))
+    assert problems[0] == "added" and [p.split("'")[1] for p in problems[1:]] == ["fleet_size", "tax_rates"]
+    ref = run_file(is_reference=True, reference_run=None, municipality={"knobs": {}}, operator={"knobs": {}})
+    assert reg.run_checks(ref) == ["added"]
+
+
+def test_checks_run_without_knob_domains(host):
+    reg = registry()
+    reg.add_check(lambda run: ["knob 'fleet_size': not allowed"])
+    with pytest.raises(BuildError, match="not allowed"):
+        builder(host, reg).build(run_file())
+
+
+def test_applier_check_stops_the_build_from_the_command_line(host, tmp_path, capsys):
+    settings = tmp_path / "settings.local.yaml"
+    settings.write_text(yaml.safe_dump(fake_settings().model_dump(mode="json", exclude_none=True)))
+    path = tmp_path / "run.yaml"
+    path.write_text(yaml.safe_dump(run_file(municipality={"knobs": {}}).model_dump(mode="json", exclude_none=True)))
+    code = main(["--settings", str(settings), "build", str(path), "--applier", "test_builder:CheckedFleet"],
+                host_factory=lambda name, s: host)
+    assert code == 1 and "outside the service area" in capsys.readouterr().err
+    assert not any(f.startswith("/home/u/zrt_runs") for f in host.files)
+
+
+def sampled_config(value: str) -> str:
+    return CONFIG.replace("</config>", f'<module name="eqasim"><param name="sampleSize" value="{value}" />'
+                                       f'</module></config>')
+
+
+@pytest.mark.parametrize("reference", [False, True])
+def test_sample_size_must_be_the_one_of_the_scenario(host, reference):
+    over = {"is_reference": True, "reference_run": None, "municipality": {"knobs": {}},
+            "operator": {"knobs": {}}} if reference else {}
+    host.files[f"{SCEN}/toy_config.xml"] = sampled_config("1.0")
+    with pytest.raises(BuildError, match=r"sample_size is 0\.01.*sampleSize.*1\.0.*belongs to the scenario"):
+        builder(host).build(run_file(**over))
+    host.files[f"{SCEN}/toy_config.xml"] = sampled_config("1e-2")
+    builder(host).build(run_file(**over))
+
+
+def test_sample_size_of_the_config_that_is_not_a_number(host):
+    host.files[f"{SCEN}/toy_config.xml"] = sampled_config("all")
+    with pytest.raises(BuildError, match=r"eqasim\.sampleSize.*not a number.*'all'"):
+        builder(host).build(run_file())
+
+
+def test_fixed_people_knob_must_be_in_the_scenario(host):
+    people = KnobDomains(experiment="exp1", knobs=[
+        *domains().knobs,
+        KnobDomain(knob="utility_weights", type="real", lower=0.0, upper=1.0, fixed_value=0.5)])
+    assert "add it to people_knobs" in people.check_people({})[0]
+    assert people.check_people({"utility_weights": 0.5}) == []
+    with pytest.raises(BuildError, match=r"utility_weights.*0\.5.*leaves it out"):
+        builder(host).build(run_file(), people)
+
+
+@pytest.mark.parametrize("knob", ["tax_rates", "subsidy_rates"])
+def test_money_knob_needs_no_applier(host, knob):
+    reg = ApplierRegistry([Setter("fleet_size", "toymodule.fleet")])
+    folder = builder(host, reg).build(run_file(municipality={"knobs": {knob: 0.1}}))
+    assert list(overrides(host, folder))[-1] == "toymodule.fleet"
+    assert knob not in {source for _, source in overrides(host, folder).values()}
+
+
 def test_valid_domains_pass(host):
     builder(host).build(run_file(), domains())
 
@@ -469,6 +549,23 @@ def test_override_value_with_a_line_break_is_refused(host):
 
 
 # -- variants ----------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("listing, named", [("netwrok.xml.gz\nreadme.md\n", "netwrok.xml.gz"), ("", "empty")])
+def test_variant_that_changes_nothing_is_refused(host, listing, named):
+    host.respond(r"ls -1 .*variants/v1", CommandResult(0, listing, ""))
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml", "variant": "v1"})
+    with pytest.raises(BuildError, match=f"variant 'v1' changes nothing.*{named}"):
+        builder(host).build(run)
+
+
+def test_variant_file_that_replaces_nothing_is_warned_about(host, caplog):
+    host.respond(r"ls -1 .*variants/v1", CommandResult(0, "network.xml.gz\nother.txt\nReadMe.md\n", ""))
+    run = run_file(scenario={"model_tag": "model-v2", "config": "toy_config.xml", "variant": "v1"})
+    with caplog.at_level(logging.WARNING, logger="zrt.builder.builder"):
+        builder(host).build(run)
+    [message] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "other.txt" in message and "ReadMe" not in message and "network.xml.gz" not in message
+
 
 def test_variant_overrides_file_params(host):
     host.respond(r"ls -1 .*variants/v1", CommandResult(0, "network.xml.gz\nother.txt\n", ""))

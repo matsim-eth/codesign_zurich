@@ -21,7 +21,10 @@ from .slurm import map_state, parse_sacct, render_job_script
 log = logging.getLogger(__name__)
 
 _JOB_ID = re.compile(r"\d+")
-MAX_POLL_ERRORS = 10  # consecutive polling errors before a submitted run is recorded as failed
+# consecutive polling errors before a submitted run is recorded as failed: 24 hours at one poll per minute, so that a
+# network outage does not cancel healthy runs
+MAX_POLL_ERRORS = 1440
+POLL_LOG_EVERY = 60  # of the errors in a row, the first and then every 60th are logged
 
 
 @dataclass
@@ -33,6 +36,35 @@ class JobHandle:
 
 class ExecutorError(RuntimeError):
     """A job could not be submitted or read."""
+
+
+def _repository_of(jar: str) -> str:
+    """The clone that holds the jar <repository>/switzerland/target/x.jar."""
+    return posixpath.dirname(posixpath.dirname(posixpath.dirname(jar)))
+
+
+def clean_message(message: str, host: Host, settings: PersonalSettings) -> str:
+    """The message without personal paths.
+
+    The root folder of the runs, the home and the scratch folder of the host become <runs_root>, $HOME and $SCRATCH.
+    Then the other folders of the settings, when they lie elsewhere (for example in the storage of a group), become
+    <scenario_dir>, <model clone> and <jar repository>.
+    """
+    def expand(path: str | None) -> str:
+        try:
+            return host.expand(path).rstrip("/") if path else ""
+        except Exception:  # a host that cannot expand: keep the message as it is
+            return ""
+
+    scenario_dir = expand(settings.scenario_dir)
+    first = {"<runs_root>": expand(settings.runs_root), "$HOME": expand("$HOME"), "$SCRATCH": expand("$SCRATCH")}
+    then = {"<scenario_dir>": scenario_dir, "<model clone>": posixpath.dirname(scenario_dir),
+            "<jar repository>": _repository_of(expand(settings.jar_path))}
+    for names in (first, then):
+        for name, path in sorted(names.items(), key=lambda p: -len(p[1])):  # the longest first
+            if len(path) > 1:
+                message = message.replace(path, name)
+    return message
 
 
 class RunExecutor:
@@ -48,8 +80,7 @@ class RunExecutor:
 
     def _check_sources(self, run: RunFile, scenario_dir: str) -> None:
         """The jar's repository must be at the run's code version, and the model clone at its tag."""
-        jar = self.host.expand(self.settings.jar_path)
-        repo = posixpath.dirname(posixpath.dirname(posixpath.dirname(jar)))  # <repo>/switzerland/target/x.jar
+        repo = _repository_of(self.host.expand(self.settings.jar_path))
         head = self.host.run(f"git -C {shlex.quote(repo)} rev-parse HEAD", check=False)
         found = head.stdout.strip()
         wanted = run.settings.code_version
@@ -66,20 +97,6 @@ class RunExecutor:
                 f"the model clone {clone} is at '{found_tag or tag.stderr.strip() or 'no tag'}' but run "
                 f"'{run.run_id}' has model_tag '{run.scenario.model_tag}'"
             )
-
-    def _clean(self, message: str) -> str:
-        """Replace the expanded home and scratch folders of the host by $HOME and $SCRATCH."""
-        pairs = []
-        for var in ("$HOME", "$SCRATCH"):
-            try:
-                value = self.host.expand(var).rstrip("/")
-            except Exception:  # a host that cannot expand: keep the message as it is
-                continue
-            if len(value) > 1:
-                pairs.append((value, var))
-        for value, var in sorted(pairs, key=lambda p: -len(p[0])):
-            message = message.replace(value, var)
-        return message
 
     def submit(self, folder: RunFolder) -> JobHandle:
         """Render the job script of the folder, write it, and submit it with sbatch."""
@@ -137,7 +154,8 @@ class RunExecutor:
             model_version = info.get("model_version")
         message = None
         if status == "failed":
-            message = self._clean(self._error_tail(folder, handle.job_id) or f"Slurm state {slurm_state}")
+            message = self._error_tail(folder, handle.job_id) or f"Slurm state {slurm_state}"
+            message = clean_message(message, self.host, self.settings)
         elif status == "cancelled":
             message = f"Slurm state {slurm_state}"
         record = RunRecord(
@@ -156,14 +174,14 @@ class RunExecutor:
         text = self.host.read_text(path).strip()
         return "\n".join(text.splitlines()[-lines:])
 
-    def failure_record(self, folder: RunFolder, message: str) -> RunRecord:
-        """Write and return a failed record for a run that never reached the queue."""
+    def failure_record(self, folder: RunFolder, message: str, job_id: str | None = None) -> RunRecord:
+        """Write and return a failed record for a run that never reached the queue, or whose job `job_id` is given up."""
         try:
             code_version = self._read_run(folder).settings.code_version
         except Exception:  # the run file itself may be the problem
             code_version = "unknown"
-        record = RunRecord(run_id=folder.run_id, status="failed", code_version=code_version,
-                           message=self._clean(message or "submission failed"))
+        record = RunRecord(run_id=folder.run_id, status="failed", code_version=code_version, slurm_job_id=job_id,
+                           message=clean_message(message or "submission failed", self.host, self.settings))
         try:
             self.host.write_text(folder.record_file, to_yaml_text(record))
         except Exception as exc:  # the record is still returned
@@ -190,13 +208,24 @@ class RunExecutor:
                 errors = 0
             except Exception as exc:
                 errors += 1
-                log.warning("polling job %s of run %s failed (%d of %d): %s", handle.job_id, handle.run_id,
-                            errors, MAX_POLL_ERRORS, exc)
+                if errors == 1 or errors % POLL_LOG_EVERY == 0:
+                    log.warning("polling job %s of run %s failed (%d of %d): %s", handle.job_id, handle.run_id,
+                                errors, MAX_POLL_ERRORS, exc)
                 if errors >= MAX_POLL_ERRORS:
                     self.cancel_quietly(handle)
-                    return self.failure_record(handle.folder, f"polling failed {errors} times: {exc}")
+                    return self.failure_record(handle.folder, f"polling failed {errors} times: {exc}", handle.job_id)
             self.sleep(self.poll_seconds)
 
     def run(self, folder: RunFolder) -> RunRecord:
-        """Submit the folder's job and wait for its record."""
-        return self.wait(self.submit(folder))
+        """Submit the folder's job and wait for its record.
+
+        A job that cannot be submitted gives a failed record. If the folder already holds the record of an earlier
+        job, that record stays and the error goes up.
+        """
+        try:
+            handle = self.submit(folder)
+        except Exception as exc:
+            if self.host.exists(folder.record_file):
+                raise
+            return self.failure_record(folder, str(exc))
+        return self.wait(handle)

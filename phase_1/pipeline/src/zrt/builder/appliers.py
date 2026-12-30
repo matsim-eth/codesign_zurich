@@ -83,6 +83,12 @@ class RunFolderDraft:
 
 
 class Applier(Protocol):
+    """Turns the value of one knob or setting into inputs of a run.
+
+    An applier may also have a method `check(run) -> list[str]`: the problems of the run across knobs, one message
+    each, naming the knob. The builder calls it for every run that has the knob of the applier's name.
+    """
+
     name: str
 
     def apply(self, value: KnobValue, draft: RunFolderDraft, context: BuildContext) -> None: ...
@@ -118,9 +124,15 @@ class ApplierRegistry:
         return list(self._by_name)
 
     def run_checks(self, run: RunFile) -> list[str]:
+        """The problems of the added checks, then of the `check` of every applier whose knob the run has."""
         problems: list[str] = []
         for c in self._checks:
             problems += c(run)
+        knobs = {*run.scenario.people_knobs, *run.municipality.knobs, *run.operator.knobs}
+        for name in sorted(knobs & set(self._by_name)):
+            check = getattr(self._by_name[name], "check", None)
+            if check is not None:
+                problems += check(run)
         return problems
 
     @staticmethod

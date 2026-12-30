@@ -112,8 +112,26 @@ def test_polling_errors_are_retried_and_the_run_completes():
     assert not any(c == "scancel 1001" for c, _ in host.commands)
 
 
+def test_an_outage_of_an_hour_does_not_cancel_the_run_and_logs_little(caplog):
+    host, folders, ex, orch, ids = setup(n=1)
+    submit = ex.submit
+
+    def submit_then_break(folder):
+        handle = submit(folder)
+        host.sacct_errors = [HostError("ssh: connection timed out")] * 61
+        return handle
+
+    ex.submit = submit_then_break
+    records = orch.run_all(folders)
+    assert records[0].status == "completed"
+    assert not any(c == "scancel 1001" for c, _ in host.commands)
+    logged = [r.getMessage() for r in caplog.records if "polling run" in r.getMessage()]
+    assert len(logged) == 2 and "(1 of 1440)" in logged[0] and "(60 of 1440)" in logged[1]
+
+
 def test_ten_polling_errors_in_a_row_give_a_failed_record():
     host, folders, ex, orch, ids = setup(n=2, max_parallel=2)
+    orch = Orchestrator(ex, 2, poll_seconds=3.0, sleep=lambda s: None, max_poll_errors=10)
     submit = ex.submit
 
     def submit_then_break(folder):
@@ -127,6 +145,8 @@ def test_ten_polling_errors_in_a_row_give_a_failed_record():
     assert records[0].status == "failed" and "connection timed out" in records[0].message
     assert records[1].status == "completed"
     assert any(c == "scancel 1001" for c, _ in host.commands)
+    assert records[0].slurm_job_id == "1001"
+    assert from_yaml_text(host.files[folders[0].record_file], RunRecord).slurm_job_id == "1001"
 
 
 def test_unknown_slurm_state_is_not_a_failure():

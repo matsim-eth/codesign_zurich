@@ -10,12 +10,12 @@ import pytest
 import yaml
 
 from zrt import flow as flow_module
-from zrt.builder import ApplierRegistry, RunBuilder
+from zrt.builder import ApplierRegistry, BuildError, RunBuilder
 from zrt.data import (Experiment, KnobDomains, MetricDefinitions, MetricRecord, Profile, RunFile, RunRecord,
                       SearchResult, Strategy, dump_yaml, from_yaml_text, load_yaml)
 from zrt.executor import Orchestrator, RunExecutor
-from zrt.flow import EvaluationFile, ExperimentFlow, PlatformFile
-from zrt.hosts import CommandResult, LocalHost
+from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch, PlatformFile
+from zrt.hosts import CommandResult, HostError, LocalHost
 from zrt.metrics import MetricExtractor, RunOutputs
 
 from fakes import FakeHost, fake_settings
@@ -167,7 +167,11 @@ def make_flow(tmp_path: Path, host: FakeHost, experiment_extra: dict, *, metrics
         "max_parallel": 2,
     }
     data.update(experiment_extra)
-    experiment = Experiment.model_validate(data)
+    bare = "search" not in data and not data.get("profiles")    # a flow that a test drives with simulate
+    experiment = Experiment.model_validate({**data, "profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+                                           if bare else data)
+    if bare:
+        experiment = experiment.model_copy(update={"profiles": []})
     dump_yaml(experiment, folder / "experiment.yaml")
     settings = fake_settings()
     registry = registry if registry is not None else ApplierRegistry([Setter(k) for k in KNOBS])
@@ -380,8 +384,6 @@ def test_reference_is_reused_only_when_completed_with_its_outputs(tmp_path):
 
 
 def test_build_exception_gives_a_failed_evaluation(tmp_path):
-    from zrt.hosts import HostError
-
     host, submitted = make_host(tmp_path)
     flow = make_flow(tmp_path, host, {})
     real = flow.builder.build
@@ -607,7 +609,8 @@ def test_example_experiment_fails_the_preflight_only_for_missing_appliers(tmp_pa
     problems = flow.preflight()
     assert problems and all(p.startswith("no applier for knob") for p in problems)
     names = {p.split("'")[1] for p in problems}
-    assert {"tax_rates", "fare", "fleet_size"} <= names
+    assert {"fare", "fleet_size"} <= names
+    assert not names & {"tax_rates", "subsidy_rates"}          # money knobs need no applier
 
 
 def test_example_experiment_has_one_scenario_on_the_supplied_config():
@@ -624,7 +627,8 @@ def test_default_results_dir_comes_from_the_settings(tmp_path):
     path = tmp_path / "experiment.yaml"
     experiment = Experiment.model_validate({
         "experiment_id": "toy", "purpose": "t", "scenario": {"model_tag": "m"}, "reference_scenario": {"model_tag": "m"},
-        "knob_domains": "d.yaml", "metric_definitions": "m.yaml", "run_settings": SETTINGS})
+        "knob_domains": "d.yaml", "metric_definitions": "m.yaml", "run_settings": SETTINGS,
+        "profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]})
     flow = ExperimentFlow(experiment, path, fake_settings(results_store_dir=str(tmp_path / "store")), FakeHost())
     assert flow.results_dir == tmp_path / "store" / "experiments" / "toy"
     with pytest.raises(ValueError, match="results_store_dir"):
@@ -1384,3 +1388,172 @@ def test_a_search_started_outside_the_container_does_not_go_on_inside_it(tmp_pat
     assert submitted == ["toy-ref", "toy-r0000"]
     make_flow(tmp_path, host, SEARCH, accept_platform=True).run()
     assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+
+
+# -- the reference run belongs to the present settings --------------------------------------------------
+
+@pytest.mark.parametrize("change, field", [({"sample_size": 0.2}, "settings.sample_size"),
+                                           ({"seed": 2}, "settings.seed"),
+                                           ({"resources": {**SETTINGS["resources"], "cpus": 6}},
+                                            "settings.resources.cpus")])
+def test_the_reference_runs_again_when_its_settings_changed(tmp_path, caplog, change, field):
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).run()
+    changed = make_flow(tmp_path, host, {"run_settings": {**SETTINGS, **change}}, overwrite_inputs=True)
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        changed.run()
+    assert submitted == ["toy-ref", "toy-ref"]
+    assert any(f"another {field}" in r.getMessage() for r in caplog.records)
+
+
+def test_the_reference_is_reused_when_only_the_time_changed(tmp_path):
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).run()
+    settings = {**SETTINGS, "resources": {**SETTINGS["resources"], "time": "08:00:00"}}
+    make_flow(tmp_path, host, {"run_settings": settings}, overwrite_inputs=True).run()
+    assert submitted == ["toy-ref"]
+
+
+# -- a copy that fails ----------------------------------------------------------------------------------
+
+def _break_get(host: FakeHost, run_id: str, times: int) -> None:
+    """Make the next `times` copies of an output of `run_id` fail as a lost connection does."""
+    real, left = host.get, [times]
+
+    def get(remote: str, local: Path) -> None:
+        if f"/{run_id}/" in remote and left[0]:
+            left[0] -= 1
+            raise HostError("connection lost")
+        real(remote, local)
+
+    host.get = get
+
+
+def _remote_host(tmp_path: Path) -> tuple[FakeHost, list[str]]:
+    host, submitted = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    return host, submitted
+
+
+def test_a_copy_that_fails_once_gives_a_completed_evaluation(tmp_path):
+    host, submitted = _remote_host(tmp_path)
+    _break_get(host, "toy-r0000", 1)
+    ev = make_flow(tmp_path, host, {}, outputs_for=None).simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    assert ev.status == "completed" and submitted == ["toy-ref", "toy-r0000"]
+
+
+def test_a_copy_that_always_fails_stops_and_the_next_call_evaluates_the_run(tmp_path):
+    host, submitted = _remote_host(tmp_path)
+    working = host.get
+    _break_get(host, "toy-r0000", 99)
+    profiles = [profile(0.2, 0.3, 4.0, 5), profile(0.3, 0.3, 4.0, 5)]
+    with pytest.raises(RuntimeError, match="toy-r0000.*start the same command again"):
+        make_flow(tmp_path, host, {}, outputs_for=None).simulate(profiles)
+    batch = load_yaml(tmp_path / "results" / "pending.yaml", PendingBatch)
+    assert not batch.done and batch.runs[0].evaluation is None and batch.runs[0].job_id is not None
+    assert batch.runs[1].evaluation.status == "completed"            # the other run is settled
+    with pytest.raises(RuntimeError, match="toy-r0000.*start the same command again"):    # the resume, still broken
+        flow = make_flow(tmp_path, host, {}, outputs_for=None)
+        flow._load_state()
+        flow._finish_pending(flow.ensure_reference())
+    host.get = working
+    flow = make_flow(tmp_path, host, {"profiles": [p.model_dump() for p in profiles]}, outputs_for=None,
+                     overwrite_inputs=True)
+    flow.run()
+    assert [e.status for e in flow.evaluations] == ["completed", "completed"]
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]        # no new job
+
+
+def test_a_reference_copy_that_fails_stops_and_the_next_call_submits_nothing(tmp_path):
+    host, submitted = _remote_host(tmp_path)
+    working = host.get
+    _break_get(host, "toy-ref", 99)
+    for _ in range(2):      # after the run, then on the reuse of its record
+        with pytest.raises(RuntimeError, match="reference run toy-ref.*start the same command again"):
+            make_flow(tmp_path, host, {}, outputs_for=None).simulate([profile(0.2, 0.3, 4.0, 5)])
+    host.get = working
+    ev = make_flow(tmp_path, host, {}, outputs_for=None).simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    assert ev.status == "completed" and submitted == ["toy-ref", "toy-r0000"]
+
+
+def test_a_missing_output_folder_gives_a_failed_evaluation(tmp_path, caplog):
+    host, submitted = _remote_host(tmp_path)
+    real = host.exists
+    host.exists = lambda path: False if path.endswith("/toy-r0000/outputs") else real(path)
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        ev = make_flow(tmp_path, host, {}, outputs_for=None).simulate([profile(0.2, 0.3, 4.0, 5)])[0]
+    assert ev.status == "failed"
+    assert any("toy-r0000" in r.getMessage() and "no outputs" in r.getMessage() for r in caplog.records)
+
+
+# -- pre-flight of a search and of the people's knobs ---------------------------------------------------
+
+def test_preflight_names_a_delta_of_another_length(tmp_path):
+    pytest.importorskip("torch")
+    pytest.importorskip("botorch")
+    host, submitted = make_host(tmp_path)
+    search = {"search": {**SEARCH["search"], "delta": [0.1]}}
+    flow = make_flow(tmp_path, host, search)
+    problems = flow.preflight()
+    assert len(problems) == 1 and "search.delta" in problems[0] and "2 objectives" in problems[0]
+    with pytest.raises(ValueError, match="search.delta"):
+        flow.run()
+    assert submitted == []
+
+
+def test_preflight_names_the_libraries_that_cannot_be_imported(tmp_path, monkeypatch):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, SEARCH)
+    monkeypatch.setattr(flow_module.importlib.util, "find_spec", lambda name: None)
+    problems = flow.preflight()
+    assert len(problems) == 1 and "torch and botorch" in problems[0] and ".[search]" in problems[0]
+    with pytest.raises(ValueError, match="botorch"):
+        flow.run()
+    assert submitted == []
+
+
+def test_preflight_names_the_money_flows_without_an_entry(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, SEARCH)
+    path = tmp_path / "exp" / "metrics.yaml"
+    path.write_text(yaml.safe_dump(METRICS), encoding="utf-8")      # as a person writes it: no null entries
+    problems = [p for p in flow.preflight() if "money_flows" in p]
+    assert len(problems) == 1 and "tax, subsidy, incentives" in problems[0] and "null" in problems[0]
+    assert "revenue" not in problems[0]
+    pilot = make_flow(tmp_path, host, {})
+    path.write_text(yaml.safe_dump(METRICS), encoding="utf-8")
+    assert pilot.preflight() == []                                  # a pilot needs none
+    nulls = {**METRICS, "money_flows": {**METRICS["money_flows"], "tax": None, "subsidy": None, "incentives": None}}
+    complete = make_flow(tmp_path, host, SEARCH, metrics=nulls)
+    assert not any("money_flows" in p for p in complete.preflight())
+    assert submitted == []
+
+
+def test_a_people_knob_outside_its_domain_stops_before_the_first_job(tmp_path):
+    domains = {**DOMAINS, "knobs": DOMAINS["knobs"] + [
+        {"knob": "utility_weights", "type": "real", "lower": 0.0, "upper": 1.0}]}
+    scenario = {"model_tag": "model-v2", "config": "toy_config.xml", "people_knobs": {"utility_weights": 2.0}}
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"scenario": scenario, "reference_scenario": scenario}, domains=domains,
+                     registry=ApplierRegistry([Setter(k) for k in (*KNOBS, "utility_weights")]))
+    with pytest.raises(ValueError, match="utility_weights"):
+        flow.run()
+    with pytest.raises(BuildError, match="utility_weights"):        # the reference run is built with the domains
+        flow.ensure_reference()
+    assert submitted == []
+
+
+def test_the_record_of_a_run_that_cannot_be_built_has_no_personal_path(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    real = flow.builder.build
+
+    def build(run, *args, **kwargs):
+        if run.run_id == "toy-r0000":
+            raise BuildError("cannot read /home/u/model/x and /scratch/u/y")
+        return real(run, *args, **kwargs)
+
+    flow.builder.build = build
+    flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    message = load_yaml(flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml", RunRecord).message
+    assert message == "cannot read $HOME/model/x and $SCRATCH/y"

@@ -15,7 +15,7 @@ reference_scenario:
 knob_domains: knob_domains.yaml
 metric_definitions: metric_definitions.yaml
 run_settings:
-  sample_size: 0.01
+  sample_size: 0.1
   iterations: 20
   seed: 1
   resources:

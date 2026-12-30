@@ -225,11 +225,10 @@ Sustainable Future Mobility (CSFM) of ETH Zurich. Only the people that CSFM has 
 1. Its row in the experiment register (`phase_1/spec.tex`, section *Experiments*) lists its parameter values
    before its first run.
 2. Each run has one run file, the only source of its parameters: nothing is set by hand. In the search campaign,
-   the search driver writes the run files.
+   the experiment flow writes the run files from the profiles that the search driver chooses.
 3. The run builder turns each run file into a run folder. The run executor runs it on Euler, with the personal
    settings of the person who starts it, and writes the run record with the code version.
-4. The orchestration of the runs (Jira task *Orchestration of the runs*) submits all runs of an experiment as
-   Slurm jobs. Until it exists, the owner of a pilot submits each run from its run file.
+4. The command `zrt experiment` submits all runs of an experiment as Slurm jobs and writes its results folder.
 5. The experiments of the report run in the container from start to end (`zrt experiment --container`;
    `phase_1/pipeline/README.md`, section 3.6), so that every computer can repeat their searches. Pilots, tests and
    trials may run without it. Whoever reviews the merge request of a search into the results store checks this: every

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import posixpath
 import re
 import shlex
@@ -10,7 +11,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from ..data import KnobDomains, PersonalSettings, RunFile, to_yaml_text
+from ..data import MONEY_KNOBS, KnobDomains, PersonalSettings, RunFile, to_yaml_text
 from ..hosts import Host, check_safe_path
 from .appliers import (RUNNER_OPTION_NAME, Applier, ApplierRegistry, BuildContext, Override,  # noqa: F401
                        RunFolderDraft, default_registry, load_overrides)
@@ -71,12 +72,13 @@ class RunBuilder:
 
     # -- steps -------------------------------------------------------------------------------------
 
-    def _check_domains(self, run: RunFile, domains: KnobDomains) -> None:
+    def _check_knobs(self, run: RunFile, domains: KnobDomains | None) -> None:
         problems = []
-        if not run.is_reference:  # a reference run has no knob of the municipality or of the operator
-            problems += domains.check_strategy("municipality", run.municipality)
-            problems += domains.check_strategy("operator", run.operator)
-        problems += domains.check_people(run.scenario.people_knobs)
+        if domains is not None:
+            if not run.is_reference:  # a reference run has no knob of the municipality or of the operator
+                problems += domains.check_strategy("municipality", run.municipality)
+                problems += domains.check_strategy("operator", run.operator)
+            problems += domains.check_people(run.scenario.people_knobs)
         problems += self.registry.run_checks(run)
         if problems:
             raise BuildError("; ".join(problems))
@@ -91,6 +93,21 @@ class RunBuilder:
                 f"found '{found or result.stderr.strip() or 'no tag'}'"
             )
         return tag
+
+    def _check_sample_size(self, run: RunFile, config: MatsimConfig) -> None:
+        """The population and the road capacities of a scenario fix its sample size; the run file must agree."""
+        value = config.get("eqasim", "sampleSize")
+        if value is None:  # a config without the parameter, as in the test game
+            return
+        try:
+            of_scenario = float(value)
+        except ValueError as e:
+            raise BuildError(f"the parameter eqasim.sampleSize of scenario.config '{run.scenario.config}' is not a "
+                             f"number: {value!r}") from e
+        if not math.isclose(of_scenario, run.settings.sample_size):
+            raise BuildError(f"settings.sample_size is {run.settings.sample_size}, but eqasim.sampleSize of "
+                             f"scenario.config '{run.scenario.config}' is {value}: the sample size belongs to the "
+                             f"scenario; set settings.sample_size to {value}")
 
     def _builtin_settings(self, run: RunFile, draft: RunFolderDraft, context: BuildContext) -> None:
         s = run.settings
@@ -130,10 +147,20 @@ class RunBuilder:
                     f"the parameter set '{'/'.join(nested.sets)}' of module '{nested.module}': an override cannot "
                     f"reach a parameter inside a parameter set"
                 )
+        replaced: set[str] = set()
         for module, param, value in context.config.file_params():
             base = posixpath.basename(value)
             if base in files:
                 draft.set(f"{module}.{param}", f"{folder}/{base}", f"variant:{variant}")
+                replaced.add(base)
+        if not replaced:
+            raise BuildError(f"scenario.variant '{variant}' changes nothing: no file of {folder} "
+                             f"({', '.join(sorted(files)) or 'empty'}) has the name of a file parameter of "
+                             f"'{run.scenario.config}'; give the files the names that the config uses")
+        unused = sorted(f for f in files - replaced if not f.lower().startswith("readme"))
+        if unused:
+            log.warning("scenario.variant '%s': no parameter of '%s' names these files, so they change nothing: %s",
+                        variant, run.scenario.config, ", ".join(unused))
 
     def _knobs(self, run: RunFile, draft: RunFolderDraft, context: BuildContext) -> None:
         groups = (run.scenario.people_knobs, run.municipality.knobs, run.operator.knobs)
@@ -141,6 +168,8 @@ class RunBuilder:
             for name in sorted(knobs):
                 applier: Applier | None = self.registry.get(name)
                 if applier is None:
+                    if name in MONEY_KNOBS:  # it changes no input of the simulation
+                        continue
                     raise BuildError(f"no applier for knob '{name}'")
                 applier.apply(knobs[name], draft, context)
 
@@ -197,8 +226,7 @@ class RunBuilder:
             if not _REL_PATH.fullmatch(value) or ".." in value.split("/"):
                 raise BuildError(f"{what} {value!r} is not allowed: use only A-Z a-z 0-9 _ . / - and no '..'")
 
-        if knob_domains is not None:
-            self._check_domains(run, knob_domains)
+        self._check_knobs(run, knob_domains)
         model_version = self._check_model_version(run, clone_dir)
 
         config_path = f"{scenario_dir}/{run.scenario.config}"
@@ -206,6 +234,7 @@ class RunBuilder:
             config = MatsimConfig.from_text(self.host.read_text(config_path))
         except (OSError, ValueError) as e:
             raise BuildError(f"scenario.config '{run.scenario.config}' cannot be read ({config_path}): {e}") from e
+        self._check_sample_size(run, config)
 
         context = BuildContext(self.settings, self.host, scenario_dir, clone_dir, config)
         folder = RunFolder(root=f"{runs_root.rstrip('/')}/{run.experiment}/{run.run_id}",

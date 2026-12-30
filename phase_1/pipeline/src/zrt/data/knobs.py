@@ -28,6 +28,7 @@ KNOBS: dict[str, KnobInfo] = {
     "utility_weights": KnobInfo("people", "", "real"),
     "added_demand": KnobInfo("people", "", "categorical"),
 }
+MONEY_KNOBS = ("tax_rates", "subsidy_rates")      # they act on the money flows only: no applier is needed
 
 
 def knob_info(name: str) -> KnobInfo:

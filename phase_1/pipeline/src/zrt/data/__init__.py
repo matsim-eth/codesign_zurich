@@ -2,7 +2,7 @@
 from .common import ID, KnobValue, Model, dump_yaml, from_yaml_text, load_yaml, to_yaml_text, write_text_atomic
 from .experiment import Experiment, SearchSettings
 from .knob_domains import KnobDomain, KnobDomains
-from .knobs import KNOBS, KnobInfo, KnobKind, Owner, knob_info
+from .knobs import KNOBS, MONEY_KNOBS, KnobInfo, KnobKind, Owner, knob_info
 from .metric_definitions import (
     AggregatorSpec,
     MetricDefinition,
@@ -21,7 +21,7 @@ from .settings import PersonalSettings
 __all__ = [
     "ID", "KnobValue", "Model", "dump_yaml", "from_yaml_text", "load_yaml", "to_yaml_text",
     "write_text_atomic", "Experiment", "SearchSettings", "KnobDomain", "KnobDomains",
-    "KNOBS", "KnobInfo", "KnobKind", "Owner", "knob_info",
+    "KNOBS", "MONEY_KNOBS", "KnobInfo", "KnobKind", "Owner", "knob_info",
     "AggregatorSpec", "MetricDefinition", "MetricDefinitions", "MetricFilter", "MoneyFlowDefinition",
     "MoneyFlowsDefinition", "TimeBins", "TimeWindow",
     "MetricRecord", "MetricValue", "MoneyFlows", "Role", "RunRecord", "RunStatus",

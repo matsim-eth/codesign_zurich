@@ -6,7 +6,7 @@ scenario:
   config: zurich_config.xml
 is_reference: true
 settings:
-  sample_size: 0.01
+  sample_size: 0.1
   iterations: 20
   seed: 1
   resources:
