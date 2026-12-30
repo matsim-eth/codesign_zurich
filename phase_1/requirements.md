@@ -170,7 +170,7 @@ On your work computer, write the location of the scenario into `scenario_dir` of
 `/cluster/home/<ETH user name>/nobackup/model/scenario`.
 
 If your clone is in `$HOME/model`, move it when none of your runs waits or runs, because a run reads the scenario there.
-On Euler:
+Type these commands in your SSH session on Euler, not in a terminal of your work computer:
 
 ```text
 mkdir -p $HOME/nobackup
