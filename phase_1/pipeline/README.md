@@ -314,6 +314,7 @@ The results folder holds:
 | `search_result.yaml` | the result of a search |
 | `runs/<run id>/run_record.yaml` | the record of a run |
 | `runs/<run id>/metric_record.yaml` | the metrics of a completed run |
+| `runs/<run id>/diagnostics/<metric>.csv` | the parts of a metric with `keep_parts: true` (section 4.2) |
 | `inputs/metric_definitions.<version>.yaml` | the changed definitions of a call of `zrt extract` (section 3.7) |
 | `runs/<run id>/metric_record.<version>.yaml` | the metrics of a completed run with these definitions |
 
@@ -606,7 +607,8 @@ the metrics and the money flows of every completed run again, from the outputs t
    Check: it prints `experiment <id>: <N> metric records of version v2 written in <results folder>/runs`.
 
 - The new records are `runs/<run id>/metric_record.<version>.yaml`, beside `metric_record.yaml`. The definitions are kept
-  as `inputs/metric_definitions.<version>.yaml`. Nothing else changes: `evaluations.yaml` and `search_result.yaml` keep the
+  as `inputs/metric_definitions.<version>.yaml`, and the tables of the parts go into
+  `runs/<run id>/diagnostics.<version>/`. Nothing else changes: `evaluations.yaml` and `search_result.yaml` keep the
   values that the search used.
 - The command replaces no record. When you correct the code of a provider, give the definitions a new version too.
 - Only the metric definitions may change. The command stops if another input file of the experiment differs from its copy
@@ -752,6 +754,15 @@ part: list the needed files themselves.
 
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_metrics:CarShare').needed_outputs)"`
 prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
+
+A diagnostic can keep its parts, one value per part: set `keep_parts: true` and a `partition_key`, and leave out
+`outer_aggregator` and `outer_weights`. The table is `runs/<run id>/diagnostics/<metric>.csv`; the metric record names
+it under `diagnostics`, not under `values`. Example, the delay per link:
+
+```yaml
+  - {name: delay_per_link, provider: "my_metrics:Delay", partition_key: link, keep_parts: true,
+     inner_aggregator: {name: sum}, sense: minimise, role: diagnostic, unit: s}
+```
 
 A metric can also be a money flow of the run, without a provider: `money_flow: Pi` (the operator's profit) or
 `money_flow: B` (the municipality's net budget), with `money_flows` in the same file and none of the keys of the

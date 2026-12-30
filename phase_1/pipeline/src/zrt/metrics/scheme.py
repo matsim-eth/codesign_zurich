@@ -40,8 +40,8 @@ def _prepare(defn: MetricDefinition, df: pd.DataFrame, sample_size: float) -> pd
     return df
 
 
-def _windows(defn: MetricDefinition, df: pd.DataFrame) -> list[pd.DataFrame]:
-    """The elements of every time bin of the time window, the bins without an element included."""
+def _windows(defn: MetricDefinition, df: pd.DataFrame) -> list[tuple[tuple[float, float], pd.DataFrame]]:
+    """Start, end and elements of every time bin of the time window, the bins without an element included."""
     window = defn.filter.time_window
     width = defn.time_bins.width_s
     step = defn.time_bins.step_s or width
@@ -50,40 +50,50 @@ def _windows(defn: MetricDefinition, df: pd.DataFrame) -> list[pd.DataFrame]:
     order = np.argsort(times, kind="stable")
     times = times[order]
     # with step == width, a bin ends exactly where the next one starts
-    first = np.searchsorted(times, window.start_s + k * step, side="left")
-    end = np.searchsorted(times, window.start_s + (k + width / step) * step, side="left")
-    return [df.iloc[np.sort(order[i:j])] for i, j in zip(first, end)]
+    starts, ends = window.start_s + k * step, window.start_s + (k + width / step) * step
+    first = np.searchsorted(times, starts, side="left")
+    end = np.searchsorted(times, ends, side="left")
+    return [((float(a), float(b)), df.iloc[np.sort(order[i:j])]) for a, b, i, j in zip(starts, ends, first, end)]
 
 
-def _parts(defn: MetricDefinition, df: pd.DataFrame) -> list[pd.DataFrame]:
-    """The parts of the prepared elements."""
+def _parts(defn: MetricDefinition, df: pd.DataFrame) -> list[tuple[object, pd.DataFrame]]:
+    """The parts of the prepared elements, each with its key: a time bin gives (start, end)."""
     key = defn.partition_key
     if key is None:
-        return [df]
+        return [(None, df)]
     if key == "time_bin":
         return _windows(defn, df)
     unkeyed = int(df[key].isna().sum())
     if unkeyed:
         log.warning("metric %s: %d elements have no value of the partition key '%s'; they form one more part",
                     defn.name, unkeyed, key)
-    return [g for _, g in df.groupby(key, sort=True, dropna=False, observed=True)]
+    # not list(...): pandas fails on the length of a groupby with a missing key
+    return [(k, g) for k, g in df.groupby(key, sort=True, dropna=False, observed=True)]
+
+
+def _inner(defn: MetricDefinition, part: pd.DataFrame) -> float | None:
+    """A_in of one part; None when its weights are all 0 and the inner aggregator divides by their sum."""
+    y = part["value"].to_numpy(dtype=float)
+    w = part[defn.weights].to_numpy(dtype=float) if defn.weights else None
+    if (w is not None and defn.inner_aggregator.name in DIVIDES_BY_WEIGHT
+            and y.size and not np.isnan(y).any() and np.all(w == 0)):
+        return None
+    return aggregate(defn.inner_aggregator, y, w)
 
 
 def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
     """m = A_out({A_in(part)}) on prepared elements."""
     parts, part_w = [], []
     left_out = empty = 0
-    for g in _parts(defn, df):
+    for _, g in _parts(defn, df):
         if defn.partition_key == "time_bin" and not len(g) and defn.inner_aggregator.name != "sum":
             empty += 1
             continue
-        y = g["value"].to_numpy(dtype=float)
-        w = g[defn.weights].to_numpy(dtype=float) if defn.weights else None
-        if (w is not None and defn.inner_aggregator.name in DIVIDES_BY_WEIGHT
-                and y.size and not np.isnan(y).any() and np.all(w == 0)):
+        a_in = _inner(defn, g)
+        if a_in is None:
             left_out += 1
             continue
-        parts.append(aggregate(defn.inner_aggregator, y, w))
+        parts.append(a_in)
         if defn.outer_weights == "count":
             part_w.append(float(len(g)))
         elif defn.outer_weights is not None:
@@ -96,6 +106,35 @@ def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
         return float("nan")
     outer_w = np.array(part_w, dtype=float) if defn.outer_weights is not None else None
     return aggregate(defn.outer_aggregator, np.array(parts, dtype=float), outer_w)
+
+
+def _check_inputs(defn: MetricDefinition, elements: pd.DataFrame, reference: pd.DataFrame | None) -> None:
+    """The columns of the elements, and the reference elements of a comparison."""
+    _check_columns(defn, elements, "run")
+    c = defn.comparison
+    if c != "none":
+        if reference is None:
+            raise ValueError(f"metric '{defn.name}': comparison '{c}' needs the reference elements")
+        _check_columns(defn, reference, "reference")
+
+
+def _element_differences(defn: MetricDefinition, elements: pd.DataFrame, reference: pd.DataFrame) -> pd.DataFrame:
+    """The elements of both runs matched by their id: the columns of the run, the value minus the reference value."""
+    rep_r, rep_0 = (int(t["element"][t["element"].duplicated()].nunique(dropna=False))
+                    for t in (elements, reference))
+    if rep_r or rep_0:
+        raise ValueError(f"metric '{defn.name}': element_difference needs unique element ids, but there are "
+                         f"{rep_r} repeated element ids in the run and {rep_0} in the reference run")
+    ref = reference[["element", "value"]].rename(columns={"value": "_value_ref"})
+    merged = elements.merge(ref, on="element", how="inner", validate="one_to_one")
+    matched = merged["element"].nunique()
+    lost_r = elements["element"].nunique() - matched
+    lost_0 = reference["element"].nunique() - matched
+    if lost_r or lost_0:
+        log.warning("metric %s: element_difference dropped %d elements of the run and %d of the reference "
+                    "run that found no match", defn.name, lost_r, lost_0)
+    merged["value"] = merged["value"].astype(float) - merged["_value_ref"].astype(float)
+    return merged.drop(columns="_value_ref")
 
 
 def evaluate_metric(
@@ -129,12 +168,8 @@ def evaluate_metric(
     - `element_difference` compares the elements present in both runs; elements found in one run only are
       dropped, and a warning gives their numbers. An element id repeated within one run is an error.
     """
-    _check_columns(defn, elements, "run")
+    _check_inputs(defn, elements, reference)
     c = defn.comparison
-    if c != "none":
-        if reference is None:
-            raise ValueError(f"metric '{defn.name}': comparison '{c}' needs the reference elements")
-        _check_columns(defn, reference, "reference")
     if c == "none":
         m = _m(defn, _prepare(defn, elements, sample_size))
     elif c in ("difference", "ratio"):
@@ -148,22 +183,72 @@ def evaluate_metric(
                                  f"but m(r_0) = {m_0}")
             m = m_r / m_0
     elif c == "element_difference":
-        rep_r, rep_0 = (int(t["element"][t["element"].duplicated()].nunique(dropna=False))
-                        for t in (elements, reference))
-        if rep_r or rep_0:
-            raise ValueError(f"metric '{defn.name}': element_difference needs unique element ids, but there are "
-                             f"{rep_r} repeated element ids in the run and {rep_0} in the reference run")
-        ref = reference[["element", "value"]].rename(columns={"value": "_value_ref"})
-        merged = elements.merge(ref, on="element", how="inner", validate="one_to_one")
-        matched = merged["element"].nunique()
-        lost_r = elements["element"].nunique() - matched
-        lost_0 = reference["element"].nunique() - matched
-        if lost_r or lost_0:
-            log.warning("metric %s: element_difference dropped %d elements of the run and %d of the reference "
-                        "run that found no match", defn.name, lost_r, lost_0)
-        merged["value"] = merged["value"].astype(float) - merged["_value_ref"].astype(float)
-        merged = merged.drop(columns="_value_ref")
+        merged = _element_differences(defn, elements, reference)
         m = _m(defn, _prepare(defn, merged, sample_size))
     else:
         raise ValueError(f"metric '{defn.name}': unknown comparison '{c}'")
     return m if defn.sense == "minimise" else -m
+
+
+def evaluate_parts(
+    defn: MetricDefinition,
+    elements: pd.DataFrame,
+    reference: pd.DataFrame | None,
+    sample_size: float,
+) -> pd.DataFrame:
+    """Return the table of the parts of a metric with `keep_parts`, one row per part.
+
+    The columns are `start_s` and `end_s` for time bins, otherwise the partition key; then `value`, and
+    `elements`, the number of elements of the part in run r. The rows follow the time bins or the sorted key; the
+    elements without a value of the key form the last row. The rules of `evaluate_metric` hold, except:
+    - `difference` and `ratio` compare each part of run r with the same part of the reference run. The parts are
+      those of both runs; a part that one run does not have has no value (nan).
+    - `ratio`: a part without a positive value in the reference run has no value.
+    - A part that `evaluate_metric` leaves out (an empty time bin, zero weight) has no value.
+    The sense applies to every value.
+    """
+    _check_inputs(defn, elements, reference)
+    c = defn.comparison
+    if c == "element_difference":
+        elements = _element_differences(defn, elements, reference)
+    runs = [elements, reference] if c in ("difference", "ratio") else [elements]
+    frames = [_prepare(defn, t, sample_size) for t in runs]
+    key = defn.partition_key
+    if key == "time_bin":
+        parts = [dict(_parts(defn, f)) for f in frames]
+        labels = list(parts[0])
+        columns = {"start_s": [a for a, _ in labels], "end_s": [b for _, b in labels]}
+    else:
+        # None stands for the missing key: nan is not equal to itself
+        parts = [{None if pd.isna(k) else k: g for k, g in _parts(defn, f)} for f in frames]
+        keys = pd.concat([f[key] for f in frames]).drop_duplicates().sort_values(na_position="last")
+        labels = [None if pd.isna(k) else k for k in keys]
+        columns = {key: keys.to_numpy()}
+    values, counts = [], []
+    one_run = not_positive = 0
+    for label in labels:
+        found = [p.get(label) for p in parts]
+        counts.append(0 if found[0] is None else len(found[0]))
+        if any(g is None for g in found):
+            one_run += 1
+            values.append(np.nan)
+            continue
+        m = [np.nan if (a_in := _inner(defn, g)) is None else a_in for g in found]
+        if c == "difference":
+            values.append(m[0] - m[1])
+        elif c == "ratio":
+            if m[1] > 0:
+                values.append(m[0] / m[1])
+            else:
+                not_positive += 1
+                values.append(np.nan)
+        else:
+            values.append(m[0])
+    if one_run:
+        log.warning("metric %s: %d parts are in one of the two runs only; their value is empty", defn.name, one_run)
+    if not_positive:
+        log.warning("metric %s: %d parts have no positive value in the reference run; their ratio is empty",
+                    defn.name, not_positive)
+    v = np.array(values, dtype=float)
+    v = v + 0.0 if defn.sense == "minimise" else 0.0 - v  # never -0.0
+    return pd.DataFrame({**columns, "value": v, "elements": np.array(counts, dtype=int)})

@@ -10,6 +10,7 @@ from zrt.data import (AggregatorSpec, MetricDefinition, MetricDefinitions, RunFi
                       Strategy)
 from zrt.metrics import MetricExtractor, RunOutputs, evaluate_metric, load_object
 from zrt.metrics.examples import ModeShares
+from zrt.metrics.scheme import evaluate_parts
 
 
 def agg(name, **params):
@@ -733,3 +734,150 @@ def test_mode_shares(tmp_path):
     assert ModeShares.needed_outputs == ["modestats.csv"]
     d = defn(filter={"values": {"mode": ["pt", "walk"]}}, inner_aggregator=agg("sum"))
     assert evaluate_metric(d, df, None, 1.0) == pytest.approx(0.6)
+
+
+# ---- evaluate_parts ----
+
+def parts_defn(**kw) -> MetricDefinition:
+    base = dict(partition_key="link", keep_parts=True, outer_aggregator=None, inner_aggregator=agg("sum"))
+    base.update(kw)
+    return defn(**base)
+
+
+def hourly(**kw) -> MetricDefinition:
+    return parts_defn(partition_key="time_bin", time_bins={"width_s": 3600},
+                      filter={"time_window": {"start_s": 0, "end_s": 10800}}, **kw)
+
+
+def same(column, expected):
+    np.testing.assert_array_equal(column.to_numpy(dtype=float), np.array(expected, dtype=float))
+
+
+@pytest.mark.parametrize("inner, values", [("sum", [4.0, 0.0, 5.0]), ("mean", [2.0, np.nan, 5.0])])
+def test_parts_per_hour_keep_the_empty_hour(inner, values):
+    df = table([1.0, 3.0, 5.0], time=[0, 100, 7300])
+    t = evaluate_parts(hourly(inner_aggregator=agg(inner)), df, None, 1.0)
+    assert list(t.columns) == ["start_s", "end_s", "value", "elements"]
+    same(t["start_s"], [0, 3600, 7200])
+    same(t["end_s"], [3600, 7200, 10800])
+    same(t["value"], values)
+    same(t["elements"], [2, 0, 1])
+
+
+def test_parts_per_link_are_sorted_by_the_key():
+    t = evaluate_parts(parts_defn(), table([1.0, 2.0, 4.0], link=["b", "a", "b"]), None, 1.0)
+    assert list(t.columns) == ["link", "value", "elements"]
+    assert list(t["link"]) == ["a", "b"]
+    same(t["value"], [2, 5])
+    same(t["elements"], [1, 2])
+
+
+@pytest.mark.parametrize("comparison, values", [("difference", [4.0, 3.0, np.nan, np.nan]),
+                                                ("ratio", [3.0, np.nan, np.nan, np.nan])])
+def test_parts_compare_each_part_with_the_reference(comparison, values, caplog):
+    run = table([6.0, 3.0, 1.0], link=["a", "b", "c"])
+    ref = table([2.0, 0.0, 7.0], link=["a", "b", "d"])
+    with caplog.at_level("WARNING", logger="zrt.metrics.scheme"):
+        t = evaluate_parts(parts_defn(comparison=comparison), run, ref, 1.0)
+    assert list(t["link"]) == ["a", "b", "c", "d"]
+    same(t["value"], values)
+    same(t["elements"], [1, 1, 1, 0])
+    assert "2 parts are in one of the two runs only" in caplog.text
+    assert ("1 parts have no positive value in the reference run" in caplog.text) == (comparison == "ratio")
+
+
+def test_parts_of_element_differences_are_those_of_the_matched_elements():
+    run = table([5.0, 7.0, 9.0], link=["x", "x", "y"])
+    ref = table([1.0, 2.0, 3.0]).assign(element=["e0", "e1", "e3"], link="x")
+    t = evaluate_parts(parts_defn(comparison="element_difference"), run, ref, 1.0)
+    assert list(t["link"]) == ["x"]
+    same(t["value"], [9])
+    same(t["elements"], [2])
+
+
+def test_a_part_of_zero_weight_has_an_empty_value():
+    df = table([1.0, 3.0, 10.0], link=["a", "a", "b"], w=[1.0, 3.0, 0.0])
+    t = evaluate_parts(parts_defn(inner_aggregator=agg("mean"), weights="w"), df, None, 1.0)
+    same(t["value"], [2.5, np.nan])
+    same(t["elements"], [2, 1])
+
+
+def test_elements_without_a_key_are_the_last_part(caplog):
+    df = table([1.0, 2.0, 4.0], link=["b", None, "a"])
+    with caplog.at_level("WARNING", logger="zrt.metrics.scheme"):
+        t = evaluate_parts(parts_defn(), df, None, 1.0)
+    assert list(t["link"][:2]) == ["a", "b"] and pd.isna(t["link"].iloc[2])
+    same(t["value"], [4, 1, 2])
+    assert "1 elements have no value of the partition key 'link'" in caplog.text
+
+
+def test_parts_follow_the_sense_without_a_negative_zero():
+    df = table([2.0, 0.0], link=["a", "b"])
+    t = evaluate_parts(parts_defn(sense="maximise"), df, None, 1.0)
+    same(t["value"], [-2, 0])
+    assert not np.signbit(t["value"].iloc[1])
+
+
+def test_extensive_parts_are_divided_by_the_sample_size():
+    df = table([1.0, 2.0], link=["a", "a"])
+    same(evaluate_parts(parts_defn(extensive=True), df, None, 0.1)["value"], [30])
+
+
+@pytest.mark.parametrize("comparison", ["none", "difference", "element_difference"])
+@pytest.mark.parametrize("inner", ["sum", "mean", "max"])
+def test_the_sum_of_the_parts_is_the_metric_with_the_outer_sum(inner, comparison):
+    rng = np.random.default_rng(2)
+    run = table(list(rng.lognormal(size=200)), link=[f"l{i % 7}" for i in range(200)])
+    ref = table(list(rng.lognormal(size=200)), link=[f"l{i % 7}" for i in range(200)])
+    kw = dict(inner_aggregator=agg(inner), comparison=comparison, extensive=True)
+    t = evaluate_parts(parts_defn(**kw), run, ref, 0.1)
+    whole = defn(partition_key="link", outer_aggregator=agg("sum"), **kw)
+    assert t["value"].sum() == pytest.approx(evaluate_metric(whole, run, ref, 0.1), rel=1e-12)
+
+
+# ---- extractor, parts ----
+
+def parts_definitions(**kw) -> MetricDefinitions:
+    metric = parts_defn(name="per_element", provider="toy:Q", partition_key="element", **kw)
+    return MetricDefinitions(experiment="x", version="v1", metrics=[metric])
+
+
+def test_extractor_writes_the_table_of_the_parts(tmp_path):
+    r = make_outputs(tmp_path, "r", [1.0 / 3.0, 3.0])
+    ext = MetricExtractor(parts_definitions(), lambda p: ToyQuantity())
+    tables = tmp_path / "record" / "diagnostics"
+    rec = ext.extract(make_run(), r, None, tables)
+    assert rec.diagnostics == {"per_element": "diagnostics/per_element.csv"}
+    assert rec.values == {} and rec.missing == {}
+    first = (tmp_path / "record" / rec.diagnostics["per_element"]).read_bytes()
+    assert first == b"element,value,elements\ne0,0.3333333333333333,1\ne1,3.0,1\n"
+    ext.extract(make_run(), r, None, tables)
+    assert (tables / "per_element.csv").read_bytes() == first
+
+
+@pytest.mark.parametrize("values, provider, kw, with_folder, reason", [
+    (None, ToyQuantity(), {}, True, "q.csv"),
+    ([1.0], ToyQuantity(), {"comparison": "difference"}, True, "q.csv (reference)"),
+    ([1.0], Broken(), {}, True, "KeyError: 'xxx"),
+    ([1.0], ToyQuantity(), {"weights": "w"}, True, "lack the columns ['w']"),
+    ([1.0], ToyQuantity(), {}, False, "pass tables_dir to extract"),
+])
+def test_extractor_table_that_fails_is_missing(tmp_path, values, provider, kw, with_folder, reason):
+    r = make_outputs(tmp_path, "r", values)
+    r0 = make_outputs(tmp_path, "r0", None)
+    tables = tmp_path / "diagnostics" if with_folder else None
+    rec = MetricExtractor(parts_definitions(**kw), lambda p: provider).extract(make_run(), r, r0, tables)
+    assert reason in rec.missing["per_element"][0]
+    assert rec.diagnostics == {} and rec.values == {}
+    assert not (tmp_path / "diagnostics").exists()
+
+
+def test_extractor_warns_of_a_table_without_any_value(tmp_path, caplog):
+    r = make_outputs(tmp_path, "r", [1.0])
+    r0 = make_outputs(tmp_path, "r0", [0.0])
+    ext = MetricExtractor(parts_definitions(comparison="ratio"), lambda p: ToyQuantity())
+    with caplog.at_level("WARNING", logger="zrt.metrics.extractor"):
+        rec = ext.extract(make_run(), r, r0, tmp_path / "diagnostics")
+    assert "every value of the table of its parts is empty" in caplog.text
+    assert rec.diagnostics == {"per_element": "diagnostics/per_element.csv"}
+    assert (tmp_path / "diagnostics" / "per_element.csv").read_text() == "element,value,elements\ne0,,1\n"

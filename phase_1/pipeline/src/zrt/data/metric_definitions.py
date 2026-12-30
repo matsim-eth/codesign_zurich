@@ -18,7 +18,7 @@ _PARAM = {
 
 # the keys of the scheme: they do not apply to a money flow, which is one number per run
 _SCHEME_KEYS = ("quantity_params", "filter", "time_bins", "partition_key", "inner_aggregator", "outer_aggregator",
-                "weights", "outer_weights")
+                "weights", "outer_weights", "keep_parts")
 
 
 class AggregatorSpec(Model):
@@ -82,6 +82,10 @@ class MetricDefinition(Model):
 
     The parts of `partition_key: time_bin` are the windows [a + k step, a + k step + width), k = 0, ..., K, where
     [a, b) is `filter.time_window` and a + K step + width = b. `time_bins` gives width and step (default: width).
+
+    A diagnostic with `keep_parts: true` keeps its parts: a table with one value per part replaces the outer
+    aggregator. It needs a `partition_key` and the inner aggregator, and takes no `outer_aggregator` and no
+    `outer_weights`.
     """
 
     name: str = Field(pattern=ID)
@@ -95,6 +99,7 @@ class MetricDefinition(Model):
     outer_aggregator: AggregatorSpec | None = None
     weights: str | None = None
     outer_weights: str | None = None
+    keep_parts: bool = False
     comparison: Literal["none", "difference", "ratio", "element_difference"] = "none"
     sense: Literal["minimise", "maximise"]
     role: Role
@@ -114,9 +119,12 @@ class MetricDefinition(Model):
         if self.money_flow is not None:
             self._check_money_flow()
             return self
-        absent = [k for k in ("inner_aggregator", "outer_aggregator") if getattr(self, k) is None]
+        needed = ("inner_aggregator",) if self.keep_parts else ("inner_aggregator", "outer_aggregator")
+        absent = [k for k in needed if getattr(self, k) is None]
         if absent:
             raise ValueError(f"metric '{self.name}' has a provider and needs {' and '.join(absent)}")
+        if self.keep_parts:
+            self._check_keep_parts()
         if self.partition_key == "time_bin" and self.time_bins is None:
             raise ValueError(f"metric '{self.name}': partition_key 'time_bin' needs time_bins")
         if self.time_bins is not None and self.partition_key != "time_bin":
@@ -130,6 +138,22 @@ class MetricDefinition(Model):
             if self.partition_key is None:
                 raise ValueError(f"metric '{self.name}': outer_weights needs a partition_key")
         return self
+
+    def _check_keep_parts(self) -> None:
+        """A diagnostic with a partition key, and no key of the outer aggregation."""
+        if self.role != "diagnostic":
+            raise ValueError(f"metric '{self.name}' has keep_parts: true and the role {self.role}: only a diagnostic "
+                             f"keeps its parts; set role: diagnostic or leave keep_parts out")
+        if self.partition_key is None:
+            raise ValueError(f"metric '{self.name}' has keep_parts: true and needs a partition_key: add the key "
+                             f"whose values are the parts")
+        if self.partition_key in ("value", "elements"):
+            raise ValueError(f"metric '{self.name}': partition_key '{self.partition_key}' is the name of another "
+                             f"column of the table of the parts; give the element column of the key another name")
+        given = [k for k in ("outer_aggregator", "outer_weights") if getattr(self, k) is not None]
+        if given:
+            raise ValueError(f"metric '{self.name}' has keep_parts: true, and the table of the parts replaces the "
+                             f"outer aggregator: leave out {', '.join(given)}")
 
     def _check_money_flow(self) -> None:
         """No key of the scheme, no `extensive: true` and no comparison."""
@@ -191,6 +215,16 @@ class MetricDefinitions(Model):
             if m.name in seen:
                 raise ValueError(f"metric '{m.name}' appears more than once")
             seen.add(m.name)
+        return self
+
+    @model_validator(mode="after")
+    def _tables_have_their_own_files(self) -> MetricDefinitions:
+        """The name of a metric with `keep_parts` is a file name, and Windows ignores the case of a file name."""
+        seen: dict[str, str] = {}
+        for m in self.metrics:
+            if m.keep_parts and seen.setdefault(m.name.lower(), m.name) != m.name:
+                raise ValueError(f"the metrics '{seen[m.name.lower()]}' and '{m.name}' have keep_parts: true and names "
+                                 f"that differ only in case, so their tables would be one file on Windows: rename one")
         return self
 
     @model_validator(mode="after")

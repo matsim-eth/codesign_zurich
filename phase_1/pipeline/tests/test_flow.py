@@ -1845,6 +1845,40 @@ def test_extract_refuses_a_changed_input(tmp_path, change, name):
     assert _files(tmp_path / "results") == before
 
 
+PARTS = {"name": "share_parts", "provider": "toy:share", "quantity_params": {"mode": "car"},
+         "inner_aggregator": {"name": "sum"}, "partition_key": "element", "keep_parts": True,
+         "sense": "minimise", "role": "diagnostic"}
+
+
+def test_a_run_writes_the_table_of_the_parts(tmp_path):
+    host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two_profiles(), metrics={**METRICS, "metrics": [*METRICS["metrics"], PARTS]})
+    assert flow.run() is None
+    run_dir = flow.results_dir / "runs" / "toy-r0000"
+    record = load_yaml(run_dir / "metric_record.yaml", MetricRecord)
+    assert record.diagnostics == {"share_parts": "diagnostics/share_parts.csv"}
+    assert "share_parts" not in record.values
+    header, row = (run_dir / record.diagnostics["share_parts"]).read_text().splitlines()
+    assert header == "element,value,elements"
+    assert row == f"car,{record.values['car_share'].value!r},1"
+    assert [e.status for e in flow.evaluations] == ["completed", "completed"]
+
+
+def test_extract_writes_the_tables_of_its_version_beside_the_old_ones(tmp_path):
+    host, _ = make_host(tmp_path)
+    with_parts = [*METRICS["metrics"], PARTS]
+    make_flow(tmp_path, host, _two_profiles(), metrics={**METRICS, "metrics": with_parts}).run()
+    run_dir = tmp_path / "results" / "runs" / "toy-r0000"
+    first = (run_dir / "diagnostics" / "share_parts.csv").read_bytes()
+    changed = [*METRICS["metrics"], {**PARTS, "sense": "maximise"}]
+    done = _extract(tmp_path, host, metrics={**METRICS, "version": "toy-2", "metrics": changed})
+    assert done.written == ["toy-r0000", "toy-r0001"] and done.missing == {}
+    record = _metric_record(tmp_path, "toy-r0000")
+    assert record.diagnostics == {"share_parts": "diagnostics.toy-2/share_parts.csv"}
+    assert (run_dir / record.diagnostics["share_parts"]).read_bytes() != first
+    assert (run_dir / "diagnostics" / "share_parts.csv").read_bytes() == first
+
+
 def test_extract_needs_evaluations(tmp_path):
     host, _ = make_host(tmp_path)
     with pytest.raises(ValueError, match="experiment toy has no evaluation in .*run it first with 'zrt experiment'"):
@@ -1866,10 +1900,10 @@ def test_an_extract_that_stopped_is_finished_by_the_next_call(tmp_path):
     flow = make_flow(tmp_path, host, _two_profiles(), metrics=METRICS_V2)
     real = flow.extractor.extract
 
-    def stop_at_the_second(run, outputs, reference):
+    def stop_at_the_second(run, *rest):
         if run.run_id == "toy-r0001":
             raise KeyboardInterrupt
-        return real(run, outputs, reference)
+        return real(run, *rest)
 
     flow.extractor.extract = stop_at_the_second
     with pytest.raises(KeyboardInterrupt):
@@ -1884,10 +1918,10 @@ def test_extract_goes_on_after_an_extraction_that_raises(tmp_path):
     flow = make_flow(tmp_path, host, _two_profiles(), metrics=METRICS_V2)
     real = flow.extractor.extract
 
-    def break_the_first(run, outputs, reference):
+    def break_the_first(run, *rest):
         if run.run_id == "toy-r0000":
             raise KeyError("car")
-        return real(run, outputs, reference)
+        return real(run, *rest)
 
     flow.extractor.extract = break_the_first
     done = flow.extract()
@@ -1974,11 +2008,11 @@ def test_extract_holds_the_lock(tmp_path):
     real = flow.extractor.extract
     seen = []
 
-    def extract(run, outputs, reference):
+    def extract(*args):
         with pytest.raises(ValueError, match=r"flow\.lock"):
             _extract(tmp_path, host)
         seen.append(flow.lock_path.is_file())
-        return real(run, outputs, reference)
+        return real(*args)
 
     flow.extractor.extract = extract
     flow.extract()

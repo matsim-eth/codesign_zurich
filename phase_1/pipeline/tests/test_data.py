@@ -560,6 +560,51 @@ def test_a_money_flow_metric_needs_money_flows_in_the_file():
     MetricDefinitions(experiment="e", version="1", metrics=[money_metric()], money_flows={"vat_rate": 0.0})
 
 
+def parts_metric(**kw) -> dict:
+    base = dict(name="m1", provider="pkg.mod:Name", inner_aggregator={"name": "sum"}, partition_key="link",
+                keep_parts=True, sense="minimise", role="diagnostic")
+    base.update(kw)
+    return base
+
+
+@pytest.mark.parametrize("extra", [{}, {"comparison": "ratio"}, {"weights": "w"},
+                                   {"partition_key": "time_bin", "time_bins": {"width_s": 3600},
+                                    "filter": {"time_window": {"start_s": 0, "end_s": 7200}}}])
+def test_a_diagnostic_keeps_its_parts_without_an_outer_aggregator(extra):
+    m = MetricDefinition(**parts_metric(**extra))
+    assert m.keep_parts and m.outer_aggregator is None
+    assert MetricDefinition.model_validate(m.model_dump(mode="json")) == m
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"role": "objective"}, "metric 'm1' has keep_parts: true and the role objective: only a diagnostic"),
+    ({"role": "constraint", "bound": 1.0}, "metric 'm1' has keep_parts: true and the role constraint"),
+    ({"partition_key": None}, "metric 'm1' has keep_parts: true and needs a partition_key"),
+    ({"partition_key": "value"}, "metric 'm1': partition_key 'value' is the name of another column"),
+    ({"partition_key": "elements"}, "metric 'm1': partition_key 'elements' is the name of another column"),
+    ({"partition_key": "time_bin"}, "metric 'm1': partition_key 'time_bin' needs time_bins"),
+    ({"inner_aggregator": None}, "metric 'm1' has a provider and needs inner_aggregator$"),
+    ({"outer_aggregator": {"name": "sum"}}, "metric 'm1' has keep_parts: true.*leave out outer_aggregator"),
+    ({"outer_weights": "count"}, "metric 'm1' has keep_parts: true.*leave out outer_weights"),
+])
+def test_keep_parts_is_refused(changes, message):
+    with pytest.raises(ValidationError, match=message.rstrip("$")):
+        MetricDefinition(**parts_metric(**changes))
+
+
+def test_two_tables_need_names_that_differ_in_more_than_the_case():
+    one, two = MetricDefinition(**parts_metric(name="delay")), MetricDefinition(**parts_metric(name="Delay"))
+    with pytest.raises(ValidationError, match="'delay' and 'Delay' have keep_parts: true and names that differ only"):
+        MetricDefinitions(experiment="e", version="1", metrics=[one, two])
+    number = {**two.model_dump(), "keep_parts": False, "outer_aggregator": {"name": "sum"}}
+    MetricDefinitions(experiment="e", version="1", metrics=[one, number])        # one table only: no clash
+
+
+def test_a_money_flow_metric_refuses_keep_parts():
+    with pytest.raises(ValidationError, match="money flow B, to which these keys do not apply: keep_parts; leave"):
+        MetricDefinition(**money_metric(keep_parts=True))
+
+
 # ---------------------------------------------------------------- search result, experiment
 
 
