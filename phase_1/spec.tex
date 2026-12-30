@@ -433,8 +433,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
-  \item Given new metric definitions, when the extraction runs again on the same outputs, then the metric
-  record changes with no new run.
+  \item Given new metric definitions, when the extraction runs again on the same outputs, then it writes new metric
+  records beside the old ones, with no new run.
   \item A metric whose outputs are missing is listed as missing, not computed from other data.
 \end{itemize}
 
@@ -756,6 +756,18 @@ The targets of the best-response share and of the hypervolume share, at least 90
   on, and the file records from which evaluation on the new platform chose the runs. The flow also compares the
   container image. It does not compare the model name of the processor. So a search in the container goes on in the
   same image on any computer.
+  \item \textbf{Metrics again} (Lorenzo, 30 Dec 2026; Jira task \emph{Command that computes the metrics of finished
+  runs again (zrt extract)}): after a change of the metric definitions, \texttt{zrt extract} computes the metrics and the
+  money flows of every completed run of an experiment again, from the kept outputs. It submits no job.
+  \begin{itemize}
+    \item The version of the definitions names the new files: \path{metric_record.<version>.yaml} for each run, and a
+    copy of the definitions in \path{inputs/}. The command replaces no record. So the definitions need a version that the
+    experiment has not used, also when only the code of a provider changed.
+    \item The other input files must equal their stored copies, because they describe the runs.
+    \item The evaluations and the search result stay as they are: they hold the values that the search used.
+    \item The command names each run that it leaves out, for example a run without outputs, and each missing metric, with
+      the reason.
+  \end{itemize}
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -1002,7 +1014,8 @@ $\Delta_{\mathrm{step}}$ (\texttt{scoping.tex}, \emph{Scheme}; Lorenzo, 30 Dec 2
 
 \subsection{Metric record}
 
-One per run.
+One per run; one more for each version of the definitions with which the metrics are computed again (section
+\emph{Experiment flow}, \emph{Metrics again}).
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{runs}{the run $r$ and its reference run $r_0$}{both completed}
@@ -1069,7 +1082,9 @@ game host, also of the game file), \path{evaluations.yaml},
 \emph{Experiment flow}), \path{platforms.yaml} (of a search: the platform and the versions that chose its runs,
 same section), \path{reference_job.yaml} (the job of the reference run, same section), \path{flow.lock} (only while
 a flow runs, same section), \path{search_result.yaml}, and
-\path{runs/<run_id>/} with \path{run_record.yaml} and \path{metric_record.yaml}.
+\path{runs/<run_id>/} with \path{run_record.yaml} and \path{metric_record.yaml}. The command \texttt{zrt extract} adds
+\path{inputs/metric_definitions.<version>.yaml} and, for each completed run, \path{metric_record.<version>.yaml} (same
+section, \emph{Metrics again}).
 
 \subsection{Experiment entry}
 
@@ -1791,6 +1806,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The scoping document, this specification and the code, compared with each other and corrected (Jira task \emph{Second polish of the repository, and checks of the scoping, the spec and the code}; sections \emph{Components}, \emph{Data objects} and \emph{Data available for the metrics}). \texttt{scoping.tex} defines the time windows, the parts, the quantile and the extensive metrics. In the code: the sample size of a run equals that of its scenario; a failed submission leaves a run record; a poll that fails is repeated for 24 hours; the reference run runs again when its scenario or its settings changed; a completed run stays completed when its outputs cannot be copied; the pre-flight check finds more problems before the first run; the comparison with the true answer of the test game refuses another game; 717 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/classes_pipeline.puml}, \path{phase_1/classes_search_metrics.puml}}{\texttt{d4f9bf114}}
 \quadrow{30 Dec 2026}{The decisions of 30 Dec 2026 (Jira task \emph{Open decisions of the checks of 30 Dec 2026 (scoping, specification, code)}; sections \emph{Vision and principles}, \emph{Components}, \emph{Data objects}, \emph{Using Euler}, \emph{Reference configuration} and \emph{Interfaces of the code changes}). \texttt{scoping.tex} defines when a policy beats another one with the tolerance $\delta$, by the largest value of an objective: a strict partial order, checked in Lean. In the code: each run has its own seed; a policy counts as feasible if all its constraints hold together with the probability $p$; an empty service area means $N = 0$ and one run; a run without a vehicle has $R = C = T = S = 0$; the time bins of a metric are the same in every run, and an empty bin counts as 0 in a sum; the order of the lines of an output file changes no digit of a metric; the experiment file names a file of zones, which the pre-flight check reads; a file that another process has open is replaced a moment later; the test game measures the worst cases found, and its hypervolume share uses the largest values. \path{phase_1/geodata/} holds the city districts and the region of the model; 801 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/lean-audit/}, \path{phase_1/geodata/}, \path{phase_1/classes_pipeline.puml}, \path{phase_1/classes_search_metrics.puml}}{\texttt{492cbe055}, \texttt{2fb013825}}
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#16 to \#19 (sections \emph{Run executor} and \emph{Search result}): a poll that fails for a reason other than the host ends the run after 10 failures in a row; the checksum of the code in a search result leaves out the command line, the report and the start of the container; the test of the vector functions also passes on a computer without Intel MKL; the workflow on GitHub names its two actions by commit; \texttt{scoping.tex} says which metrics are not extensive; 804 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/classes_pipeline.puml}, \path{.github/workflows/zrt-container.yml}}{\texttt{b28e59e4f}}
+\quadrow{30 Dec 2026}{The command \texttt{zrt extract} (Jira task \emph{Command that computes the metrics of finished runs again (zrt extract)}; sections \emph{Experiment flow}, \emph{Results folder} and \emph{Metric record}): it computes the metrics and the money flows of the completed runs of an experiment again, with changed metric definitions, and writes the new records beside the old ones; 828 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_pipeline.puml}}{\texttt{7f41ad88a}}
 \tabend
 
 \needspace{0.4\textheight}
