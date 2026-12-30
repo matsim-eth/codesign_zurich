@@ -600,7 +600,7 @@ def parts_metric(**kw) -> dict:
     return base
 
 
-@pytest.mark.parametrize("extra", [{}, {"comparison": "ratio"}, {"weights": "w"},
+@pytest.mark.parametrize("extra", [{}, {"comparison": "ratio"}, {"weights": "w", "inner_aggregator": {"name": "mean"}},
                                    {"partition_key": "time_bin", "time_bins": {"width_s": 3600},
                                     "filter": {"time_window": {"start_s": 0, "end_s": 7200}}}])
 def test_a_diagnostic_keeps_its_parts_without_an_outer_aggregator(extra):

@@ -886,7 +886,7 @@ def test_extractor_writes_the_table_of_the_parts(tmp_path):
     (None, ToyQuantity(), {}, True, "q.csv"),
     ([1.0], ToyQuantity(), {"comparison": "difference"}, True, "q.csv (reference)"),
     ([1.0], Broken(), {}, True, "KeyError: 'xxx"),
-    ([1.0], ToyQuantity(), {"weights": "w"}, True, "lack the columns ['w']"),
+    ([1.0], ToyQuantity(), {"weights": "w", "inner_aggregator": agg("mean")}, True, "lack the columns ['w']"),
     ([1.0], ToyQuantity(), {}, False, "pass tables_dir to extract"),
 ])
 def test_extractor_table_that_fails_is_missing(tmp_path, values, provider, kw, with_folder, reason):
