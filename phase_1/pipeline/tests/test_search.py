@@ -17,6 +17,7 @@ pytest.importorskip("botorch")
 
 from botorch.posteriors.gpytorch import GPyTorchPosterior
 from gpytorch.distributions import MultivariateNormal
+from gpytorch.settings import cholesky_jitter
 from linear_operator.operators import DiagLinearOperator
 
 from zrt.data import (Evaluation, KnobDomain, KnobDomains, MetricDefinitions, Profile, SearchResult, SearchSettings,
@@ -24,6 +25,8 @@ from zrt.data import (Evaluation, KnobDomain, KnobDomains, MetricDefinitions, Pr
 from zrt.game import truth as tr
 from zrt.reproducibility import run_seed
 from zrt.search import (Municipality, Operator, SearchDriver, StrategySpace)
+from zrt.search.models import fit_gp
+from zrt.search.players import _joint_draws
 
 DTYPE = torch.float64
 TOY_RESTARTS, TOY_RAW = 2, 32
@@ -860,6 +863,10 @@ GAME_EPS, GAME_BOUND, GAME_DELTA = 700.0, 1.0, [1000.0, 0.5]
 class _Exact:
     """A model with a given posterior, independent over the points: without `std`, the exact values, no noise."""
 
+    # as in a fitted model: the scale of the outcome, and standardised outcomes that are not all the same
+    outcome_transform = SimpleNamespace(means=torch.zeros(1, 1, dtype=DTYPE), stdvs=torch.ones(1, 1, dtype=DTYPE))
+    train_targets = torch.ones(1, dtype=DTYPE)
+
     def __init__(self, values, std=None):
         self.values, self.std = values, std              # row of [x_M, x_O] -> list of floats
 
@@ -1096,6 +1103,69 @@ def test_the_search_result_holds_the_sizes_and_the_seed():
             "hv_approx_min_objectives"]
     assert list(method)[list(method).index("feasibility_level") + 1:][:6] == keys
     assert [method[k] for k in keys] == [3, 2, 4, 5, 11, 3]
+
+
+# ----- the unit of an outcome -----
+
+# Powers of two: a change of the unit makes no rounding error, so the results must be equal to the last digit.
+UNITS = [2.0 ** -14, 2.0 ** 20]
+
+
+def noisy_data(n: int = 60):
+    """The toy data with noise on the profit and on a constraint: the width of the posteriors matters."""
+    sm, so, Xm, Xo, profit, F, _ = training_data(n)
+    noise = torch.randn(n, 2, dtype=DTYPE, generator=torch.Generator().manual_seed(4))
+    return sm, so, Xm, Xo, profit + 0.02 * noise[:, 0], F, F[:, :1] - 0.25 + 0.05 * noise[:, 1:]
+
+
+def test_the_draws_have_the_width_of_the_posterior():
+    """The candidates are many and near each other, so the covariance matrix is almost singular."""
+    sm, so, Xm, Xo, _, _, G = noisy_data()
+    model = fit_gp(torch.cat([Xm, Xo], dim=-1), G)
+    inputs = torch.cat([Xm[:1].expand(300, -1), so.sample(300, seed=1)], dim=-1)
+    before = cholesky_jitter.value(DTYPE)
+    mean, draws = _joint_draws(model, inputs, 1024, seed=1)
+    assert cholesky_jitter.value(DTYPE) == before             # the setting of the library is the old one again
+    with torch.no_grad():
+        post = model.posterior(inputs)
+        assert torch.equal(mean, post.mean.reshape(-1))
+        assert (draws.std(dim=0) / post.variance.sqrt().reshape(-1)).tolist() == pytest.approx([1.0] * 300, abs=0.05)
+
+
+@pytest.mark.parametrize("unit", UNITS)
+def test_the_verdict_does_not_depend_on_the_unit_of_a_constraint(unit):
+    sm, so, Xm, Xo, profit, F, G = noisy_data()
+    op = make_operator(sm, so, Xm, Xo, profit, epsilon=0.05)
+    one, other = (Municipality(sm, so, op, 1, 1, seed=5) for _ in range(2))
+    one.update(Xm, Xo, F[:, :1], G)
+    other.update(Xm, Xo, F[:, :1], unit * G)
+    for t in (0.6, 0.64):                                     # near the bound, where the width of the draws counts
+        x = torch.tensor([t, 0.3], dtype=DTYPE)
+        a, b = one.analyse(x), other.analyse(x)
+        assert torch.equal(unit * a.g_worst, b.g_worst)
+        assert (a.p_feasible, a.feasible) == (b.p_feasible, b.feasible)
+        assert 0.02 < a.p_feasible < 0.98
+
+
+@pytest.mark.parametrize("unit", UNITS)
+def test_the_drawn_best_responses_do_not_depend_on_the_unit_of_the_profit(unit):
+    sm, so, Xm, Xo, profit, _, _ = noisy_data()
+    one = make_operator(sm, so, Xm, Xo, profit, epsilon=0.02)
+    other = make_operator(sm, so, Xm, Xo, unit * profit, epsilon=unit * 0.02)
+    _, mean, best = one.best_response_draws(Xm[0], 256, seed=1)
+    _, other_mean, other_best = other.best_response_draws(Xm[0], 256, seed=1)
+    assert torch.equal(unit * mean, other_mean) and torch.equal(best, other_best)
+    assert 0.0 < float(best.to(DTYPE).mean()) < 1.0
+
+
+@pytest.mark.parametrize("value, feasible", [(-0.001, True), (0.0, True), (0.001, False)])
+def test_a_constraint_with_the_same_value_in_every_run_has_a_certain_verdict(value, feasible):
+    sm, so, Xm, Xo, profit, F, _ = training_data(20)
+    mun = Municipality(sm, so, make_operator(sm, so, Xm, Xo, profit), 2, 1)
+    mun.update(Xm, Xo, F, torch.full((20, 1), value, dtype=DTYPE))
+    a = mun.analyse(Xm[0])
+    assert a.feasible is feasible and a.p_feasible == float(feasible)
+    assert float(a.g_worst[0]) == pytest.approx(value, abs=1e-12)
 
 
 # ----- all constraints together -----
