@@ -147,8 +147,8 @@ there. Check, from `$HOME/zrt_code/phase_1/pipeline`: `zrt settings` lists the k
 
 ## 2. Run the tests
 
-The tests use a fake host and fake outputs. They need no Euler and no network. The whole suite takes about two
-minutes. Place: `phase_1/pipeline`.
+The tests use a fake host and fake outputs. They need no Euler and no network. The whole suite takes about 15
+minutes on a laptop, most of them for the tests of the search. Place: `phase_1/pipeline`.
 
 ```bash
 python -m pytest -q
