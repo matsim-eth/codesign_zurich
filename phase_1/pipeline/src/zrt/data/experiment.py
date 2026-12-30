@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from .common import ID, Model
 from .run_file import RunSettings, ScenarioRef
@@ -13,10 +13,10 @@ from .search_result import Profile
 class SearchSettings(Model):
     epsilon: float = Field(ge=0)
     budget_runs: int = Field(ge=1)
-    initial_policies: int = 6
-    initial_responses: int = 3
-    batch_policies: int = 2
-    batch_responses: int = 2
+    initial_policies: int = Field(6, ge=1)
+    initial_responses: int = Field(3, ge=1)
+    batch_policies: int = Field(2, ge=1)
+    batch_responses: int = Field(2, ge=1)
     seed: int = 0
     delta: list[float] | None = None              # tolerances on the objectives; None: the front P_eps
     # the probability with which a policy must respect each constraint at every eps-best response
@@ -45,3 +45,13 @@ class Experiment(Model):
     profiles: list[Profile] = []
     max_parallel: int = Field(1, ge=1)
     status: Literal["planned", "running", "done"] = "planned"
+
+    @model_validator(mode="after")
+    def _check_kind(self) -> Experiment:
+        if self.search is not None and self.profiles:
+            raise ValueError("the experiment has both 'search' and 'profiles': keep 'search' for a search or "
+                             "'profiles' for a pilot, and remove the other")
+        if self.search is None and not self.profiles:
+            raise ValueError("the experiment has neither 'search' nor 'profiles': add 'search' for a search or a "
+                             "list of 'profiles' for a pilot")
+        return self

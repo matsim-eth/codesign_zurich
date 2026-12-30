@@ -3,7 +3,8 @@
 The measures are those of the acceptance criteria. The true values of an estimated policy are computed exactly at its
 knob values; the operator's side is the grid that the truth was computed on, so a true best profit is the best on
 that grid. Objectives are in minimised form, as in the search result. The truth is the one of the game at the sample
-size of the search: a result and a truth with another epsilon, delta or sample size are refused.
+size of the search: a result and a truth with another epsilon, delta, sample size, or other names of the objectives
+and constraints are refused. So are another game file or other metrics in `inputs/` beside the search result.
 """
 from __future__ import annotations
 
@@ -58,21 +59,67 @@ def _same(a: Any, b: Any) -> bool:
 def _check_same_game(result: SearchResult, truth: Truth, sample_size: float) -> None:
     """Refuse a search result and a truth that answer different questions."""
     inp = truth.inputs
-    if "sample_size" not in inp:
-        raise ValueError("the truth records no sample size: compute it again with python -m zrt.game.truth")
+    for key, what in (("sample_size", "sample size"), ("constraint_bound", "bound of the constraint")):
+        if key not in inp:
+            raise ValueError(f"the truth records no {what}: compute it again with python -m zrt.game.truth")
     for name, mine, true in (("epsilon", result.epsilon, inp["epsilon"]), ("delta", result.delta, inp["deltas"]),
                              ("sample size", sample_size, inp["sample_size"])):
         if not _same(mine, true):
             raise ValueError(f"the {name} of the search result is {mine}, that of the truth is {true}")
+    defs = MetricDefinitions.model_validate(inp["metric_definitions"])
+    for name, mine, true in (("objectives", result.objective_names, truth.objective_names),
+                             ("constraints", result.constraint_names, [m.name for m in defs.constraints()])):
+        if list(mine) != list(true):                          # the order counts: it is that of the values
+            raise ValueError(f"the {name} of the search result are {mine}, those of the truth are {true}")
 
 
-def compare(result: SearchResult, truth: Truth, sample_size: float) -> dict:
+def _metrics_asked(defs: MetricDefinitions) -> dict[str, list[str]]:
+    """What the metric definitions ask of the true answer, apart from the bound."""
+    return {"objectives": [m.name for m in defs.objectives()],
+            "objective providers": [m.provider for m in defs.objectives()],
+            "objective senses": [m.sense for m in defs.objectives()],
+            "constraints": [m.name for m in defs.constraints()]}
+
+
+def _check_copies(folder: Path | None, truth: Truth) -> list[str]:
+    """Refuse a truth of another game file or other metrics than the search; return the copies that are not there.
+
+    `folder` is `inputs/` of the results folder, where the flow keeps the input files of the search.
+    """
+    inp, missing = truth.inputs, []
+    game = folder / "game.yaml" if folder is not None else None
+    if game is None or not game.is_file():
+        missing.append("game.yaml")
+    else:
+        mine = yaml.safe_load(game.read_text(encoding="utf-8"))
+        if mine != inp["game"]:
+            keys = [k for k in {**mine, **inp["game"]} if mine.get(k) != inp["game"].get(k)]
+            raise ValueError(f"the game file of the search, {game}, differs from that of the truth in: "
+                             f"{', '.join(keys)}; compute the truth again from this file")
+    path = folder / "metric_definitions.yaml" if folder is not None else None
+    if path is None or not path.is_file():
+        missing.append("metric_definitions.yaml")
+    else:
+        defs = load_yaml(path, MetricDefinitions)
+        bound = Mapping.from_definitions(defs).constraint_bound    # also refuses an unknown provider
+        true = _metrics_asked(MetricDefinitions.model_validate(inp["metric_definitions"]))
+        pairs = [(k, v, true[k]) for k, v in _metrics_asked(defs).items()]
+        for name, mine, theirs in [*pairs, ("bound of the constraint", bound, inp["constraint_bound"])]:
+            if not (_same(mine, theirs) if name.startswith("bound") else mine == theirs):
+                raise ValueError(f"the {name} in {path}: {mine}, in the truth: {theirs}; "
+                                 f"compute the truth again from this file")
+    return missing
+
+
+def compare(result: SearchResult, truth: Truth, sample_size: float, inputs_dir: Path | None = None) -> dict:
     """The three acceptance measures and the data behind them.
 
     `sample_size` is the one of the runs of the search (`run_settings.sample_size`): the search result does not
-    record it.
+    record it. `inputs_dir` is the folder `inputs/` beside the search result; without it the game file and the bound
+    are not checked.
     """
     _check_same_game(result, truth, sample_size)
+    unchecked = _check_copies(inputs_dir, truth)
     inp = truth.inputs
     game = Game.from_dict(inp["game"], inp["sample_size"])
     domains = KnobDomains.model_validate(inp["domains"])
@@ -119,7 +166,7 @@ def compare(result: SearchResult, truth: Truth, sample_size: float) -> dict:
     ratio = hv_est / hv_true_delta if hv_true_delta > 0 else float("nan")
     return {
         "epsilon": eps, "delta": result.delta, "sample_size": sample_size, "delta_Pi": delta_pi,
-        "profit_range": truth.profit_range,
+        "profit_range": truth.profit_range, "unchecked_inputs": unchecked,
         "best_response_share": share, "best_response_pass": bool(share >= 0.9),
         "n_policies": len(result.policies), "n_policies_within": int(ok_policies),
         "front_size": len(result.front),
@@ -175,11 +222,12 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     result = load_yaml(a.search_result, SearchResult)
     truth = Truth.load(a.truth_file)
-    experiment = Path(a.experiment) if a.experiment else Path(a.search_result).parent / "inputs" / "experiment.yaml"
+    inputs_dir = Path(a.search_result).parent / "inputs"
+    experiment = Path(a.experiment) if a.experiment else inputs_dir / "experiment.yaml"
     if not experiment.is_file():
         raise ValueError(f"the sample size of the search is unknown: {experiment} does not exist; "
                          "give the experiment file with --experiment")
-    report = compare(result, truth, load_yaml(experiment, Experiment).run_settings.sample_size)
+    report = compare(result, truth, load_yaml(experiment, Experiment).run_settings.sample_size, inputs_dir)
     out = Path(a.out_folder)
     out.mkdir(parents=True, exist_ok=True)
     drawn = plot_fronts(report, truth, out / "fronts.png")
@@ -187,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     report["figure"] = "fronts.png" if drawn else "not written: matplotlib is not installed"
     with (out / "report.yaml").open("w", encoding="utf-8", newline="\n") as f:
         yaml.safe_dump(report, f, sort_keys=False)
+    if report["unchecked_inputs"]:
+        print(f"not checked against the truth, no copy in {inputs_dir}: {', '.join(report['unchecked_inputs'])}")
     print(f"best-response share {report['best_response_share']:.3f}, front in Q: {report['front_in_true_Q']}, "
           f"hypervolume ratio {report['hypervolume_ratio']:.3f}; written to {out / 'report.yaml'}")
     return 0

@@ -492,7 +492,7 @@ package "zrt.game.truth" as P_gt {
 package "zrt.game.compare" as P_gc {
   class "compare functions" as F_gc << (M,#FFF3B0) >> {
     +hypervolume(points, ref) : float
-    +compare(result, truth, sample_size) : dict
+    +compare(result, truth, sample_size, inputs_dir) : dict
     +plot_fronts(report, truth, path) : bool
     +main(argv) : int
   }

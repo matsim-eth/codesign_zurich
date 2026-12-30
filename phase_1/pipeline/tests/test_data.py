@@ -490,6 +490,19 @@ def test_search_result_and_experiment():
         Experiment(**{**exp.model_dump(), "max_parallel": 0})
     with pytest.raises(ValidationError):
         Experiment(**{**exp.model_dump(), "status": "paused"})
+    search = {"epsilon": 0.1, "budget_runs": 5}
+    assert Experiment(**{**exp.model_dump(), "profiles": [], "search": search}).search.budget_runs == 5
+    with pytest.raises(ValidationError, match="both 'search' and 'profiles'"):
+        Experiment(**{**exp.model_dump(), "search": search})
+    with pytest.raises(ValidationError, match="neither 'search' nor 'profiles'"):
+        Experiment(**{**exp.model_dump(), "profiles": []})
+
+
+@pytest.mark.parametrize("size", ["initial_policies", "initial_responses", "batch_policies", "batch_responses"])
+def test_the_sizes_of_the_search_settings_are_at_least_one(size):
+    assert getattr(SearchSettings(epsilon=0.1, budget_runs=5, **{size: 1}), size) == 1
+    with pytest.raises(ValidationError, match=size):
+        SearchSettings(epsilon=0.1, budget_runs=5, **{size: 0})
 
 
 def test_feasibility_level_of_the_search_settings():

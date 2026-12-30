@@ -67,12 +67,14 @@ def domains(real_points_dim: int = 1) -> KnobDomains:
 
 def defs(bound: float | None = 50.0, sense2: str = "maximise") -> MetricDefinitions:
     agg = AggregatorSpec(name="sum")
-    mk = dict(provider="x:Y", inner_aggregator=agg, outer_aggregator=agg)
+    mk = dict(inner_aggregator=agg, outer_aggregator=agg)
     ms = [MetricDefinition(name="car_km", sense="minimise", role="objective", extensive=True,
-                           comparison="difference", **mk),
-          MetricDefinition(name="util_low", sense=sense2, role="objective", comparison="difference", **mk)]
+                           comparison="difference", provider="zrt.game.providers:CarVehicleKm", **mk),
+          MetricDefinition(name="util_low", sense=sense2, role="objective", comparison="difference",
+                           provider="zrt.game.providers:MoneyUtility", **mk)]
     if bound is not None:
-        ms.append(MetricDefinition(name="spending", sense="minimise", role="constraint", bound=bound, **mk))
+        ms.append(MetricDefinition(name="spending", sense="minimise", role="constraint", bound=bound,
+                                   provider="zrt.game.providers:NetSpending", **mk))
     return MetricDefinitions(experiment="t", version="t", metrics=ms)
 
 
@@ -224,6 +226,46 @@ def test_constraint_cuts_q():
     by = {(tuple(r["knobs"]["incentives"])): r["feasible"] for r in t.policies}
     assert by[(0.0, 0.0)] is True
     assert by[(2.0, 2.0)] is False
+
+
+# ----- the metrics by their provider -----
+
+def test_swapped_objectives_keep_their_values_under_their_names():
+    d = domains()
+    straight = defs(bound=1500.0)
+    swapped = straight.model_copy(update={"metrics": [straight.metrics[i] for i in (1, 0, 2)]})
+    a, b = (tr.compute_truth(GAME, d, x, eps=0.5, deltas=[1.0, 0.1], points=2, int_step=50)
+            for x in (straight, swapped))
+    assert b.objective_names == ["util_low", "car_km"] and b.objective_sign == [-1.0, 1.0]
+    assert any(r["n_br"] and np.any(r["outcomes"]) for r in a.policies)
+    for x, y in zip(a.policies, b.policies):
+        assert sorted(map(tuple, np.array(y["outcomes"])[:, ::-1])) == sorted(map(tuple, x["outcomes"]))
+        assert x["feasible"] == y["feasible"]
+
+
+def test_one_objective_alone_is_the_one_of_its_provider():
+    one = defs()
+    one.metrics = one.metrics[1:]                              # the utility of low income and the constraint
+    mapping = tr.Mapping.from_definitions(one)
+    assert mapping.objective_names == ["util_low"] and mapping.objective_index == [1]
+
+
+@pytest.mark.parametrize("index, update, message", [
+    (0, {"provider": "x:Y"}, "objective 'car_km' has an unknown provider"),
+    (1, {"provider": "zrt.game.providers:CarVehicleKm"}, "objective 'util_low' has the provider of another"),
+    (2, {"provider": "x:Y"}, "constraint 'spending' has an unknown provider"),
+    (None, {"name": "spending_2"}, "constraint 'spending_2' is a second constraint"),
+])
+def test_the_truth_refuses_a_metric_that_it_does_not_know(index, update, message):
+    d = defs()
+    if index is None:
+        d.metrics.append(d.metrics[2].model_copy(update=update))
+    else:
+        d.metrics[index] = d.metrics[index].model_copy(update=update)
+    with pytest.raises(ValueError, match=message) as error:
+        tr.Mapping.from_definitions(d)
+    for name in ("CarVehicleKm", "MoneyUtility", "NetSpending"):
+        assert name in str(error.value)
 
 
 # ----- P_eps and P_{eps,delta} -----
@@ -417,6 +459,67 @@ def test_compare_refuses_a_truth_without_sample_size(small_truth):
     del t.inputs["sample_size"]
     with pytest.raises(ValueError, match="records no sample size"):
         cmp.compare(_result_from_truth(small_truth, 0.5), t, 1.0)
+
+
+def test_compare_refuses_other_names_of_the_metrics(small_truth):
+    res = _result_from_truth(small_truth, 0.5)
+    for change, name in (({"objective_names": ["util_low", "car_km"]}, "objectives"),
+                         ({"constraint_names": ["other"]}, "constraints")):
+        with pytest.raises(ValueError, match=f"the {name} of the search result"):
+            cmp.compare(res.model_copy(update=change), small_truth, 1.0)
+
+
+def test_compare_refuses_a_truth_without_the_bound(small_truth):
+    t = copy.deepcopy(small_truth)
+    assert t.inputs["constraint_bound"] == [1500.0]
+    del t.inputs["constraint_bound"]
+    with pytest.raises(ValueError, match="records no bound.*compute it again"):
+        cmp.compare(_result_from_truth(small_truth, 0.5), t, 1.0)
+
+
+def _copies(folder: Path, game: dict, metrics: MetricDefinitions) -> Path:
+    """The folder `inputs/` of a results folder, with the two files that the comparison checks."""
+    folder.mkdir(exist_ok=True)
+    (folder / "game.yaml").write_text(yaml.safe_dump(game), encoding="utf-8")
+    dump_yaml(metrics, folder / "metric_definitions.yaml")
+    return folder
+
+
+def test_compare_checks_the_copies_of_the_inputs(small_truth, tmp_path):
+    pytest.importorskip("botorch")
+    res = _result_from_truth(small_truth, 0.5)
+    right = defs(bound=1500.0, sense2="minimise")
+    folder = _copies(tmp_path / "inputs", GAME, right)
+    assert cmp.compare(res, small_truth, 1.0, folder)["unchecked_inputs"] == []
+    assert cmp.compare(res, small_truth, 1.0)["unchecked_inputs"] == ["game.yaml", "metric_definitions.yaml"]
+    other_game = copy.deepcopy(GAME)
+    other_game["vat_rate"] = 0.2
+    swapped = right.model_copy(deep=True)
+    swapped.metrics[0].provider, swapped.metrics[1].provider = right.metrics[1].provider, right.metrics[0].provider
+    for game, metrics, message in (
+            (other_game, right, "differs from that of the truth in: vat_rate"),
+            (GAME, defs(bound=1400.0, sense2="minimise"), "bound of the constraint.*1400.*1500"),
+            (GAME, defs(bound=1500.0, sense2="maximise"), "objective senses"),
+            (GAME, swapped, "objective providers")):
+        with pytest.raises(ValueError, match=message):
+            cmp.compare(res, small_truth, 1.0, _copies(folder, game, metrics))
+
+
+def test_compare_command_says_what_it_did_not_check(small_truth, tmp_path, capsys):
+    pytest.importorskip("botorch")
+    dump_yaml(_result_from_truth(small_truth, 0.5), tmp_path / "result.yaml")
+    small_truth.save(tmp_path / "truth.yaml")
+    dump_yaml(load_yaml(EXPERIMENT, Experiment), tmp_path / "experiment.yaml")
+    args = [str(tmp_path / "result.yaml"), str(tmp_path / "truth.yaml"), str(tmp_path / "out"),
+            "--experiment", str(tmp_path / "experiment.yaml")]
+    assert cmp.main(args) == 0                                  # no folder inputs/ beside the result
+    assert "not checked against the truth" in capsys.readouterr().out
+    _copies(tmp_path / "inputs", GAME, defs(bound=1500.0, sense2="minimise"))
+    assert cmp.main(args) == 0
+    assert "not checked" not in capsys.readouterr().out
+    _copies(tmp_path / "inputs", GAME, defs(bound=10.0, sense2="minimise"))
+    with pytest.raises(ValueError, match="bound of the constraint"):
+        cmp.main(args)
 
 
 def test_figure_is_written(small_truth, tmp_path):

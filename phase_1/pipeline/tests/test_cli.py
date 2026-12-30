@@ -105,9 +105,9 @@ def test_build_writes_the_run_folder(settings_file, host, tmp_path, capsys):
 
 
 def test_build_without_applier_names_the_knob(settings_file, host, tmp_path, capsys):
-    path = run_file_path(tmp_path, {"tax_rates": 0.1})
+    path = run_file_path(tmp_path, {"service_area": ["z1"]})
     assert cli(settings_file, host, "build", str(path)) == 1
-    assert "tax_rates" in capsys.readouterr().err
+    assert "service_area" in capsys.readouterr().err
 
 
 def test_build_twice_needs_overwrite(settings_file, host, tmp_path):
@@ -125,6 +125,35 @@ def test_submit_then_run(settings_file, host, tmp_path, capsys):
     host.respond(r"sacct", CommandResult(0, "COMPLETED|2026-01-01T00:00:00|2026-01-01T01:00:00\n", ""))
     assert cli(settings_file, host, "run", str(path), "--overwrite") == 0
     assert "r1: completed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["run", "submit"])
+def test_a_failed_submission_gives_a_failed_record(settings_file, host, tmp_path, capsys, command):
+    path = run_file_path(tmp_path)
+    if command == "submit":
+        assert cli(settings_file, host, "build", str(path)) == 0
+    host.responses.clear()
+    host.respond(r"describe --tags", CommandResult(0, "model-v2\n", ""))
+    host.respond(r"sbatch", CommandResult(1, "", "sbatch: error: invalid account\n"))
+    args = ["run", str(path)] if command == "run" else ["submit", "/home/u/zrt_runs/exp1/r1", "--wait"]
+    assert cli(settings_file, host, *args) == 1
+    out = capsys.readouterr().out
+    assert "run r1: failed (" in out and "invalid account" in out
+    record = yaml.safe_load(host.files["/home/u/zrt_runs/exp1/r1/run_record.yaml"])
+    assert record["status"] == "failed" and "invalid account" in record["message"]
+
+
+def test_a_failed_submission_keeps_the_record_of_an_earlier_job(settings_file, host, tmp_path, capsys):
+    path = run_file_path(tmp_path)
+    assert cli(settings_file, host, "build", str(path)) == 0
+    record = "/home/u/zrt_runs/exp1/r1/run_record.yaml"
+    host.files[record] = "status: completed\n"
+    host.responses.clear()
+    host.respond(r"describe --tags", CommandResult(0, "model-v2\n", ""))
+    host.respond(r"sbatch", CommandResult(1, "", "sbatch: error: invalid account\n"))
+    assert cli(settings_file, host, "submit", "/home/u/zrt_runs/exp1/r1", "--wait") != 0
+    assert "invalid account" in capsys.readouterr().err
+    assert host.files[record] == "status: completed\n"
 
 
 def test_make_host():

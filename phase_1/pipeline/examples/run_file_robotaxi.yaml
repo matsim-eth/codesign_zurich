@@ -7,7 +7,7 @@ scenario:
 is_reference: false
 reference_run: example-ref
 settings:
-  sample_size: 0.01
+  sample_size: 0.1
   iterations: 20
   seed: 1
   resources:

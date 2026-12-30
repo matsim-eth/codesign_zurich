@@ -23,6 +23,7 @@ outside every git repository. Beside each copy, `<run_id>.source.yaml` names the
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 import logging
 import math
 import os
@@ -34,9 +35,9 @@ from pathlib import Path
 import yaml
 
 from .builder import BuildError, RunBuilder, RunFolder
-from .data import (Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings, Profile, RunFile,
-                   RunRecord, SearchResult, dump_yaml, from_yaml_text, load_yaml, write_text_atomic)
-from .executor import JobHandle, Orchestrator, RunExecutor
+from .data import (MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, Model, PersonalSettings,
+                   Profile, RunFile, RunRecord, SearchResult, dump_yaml, from_yaml_text, load_yaml, write_text_atomic)
+from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
 from .hosts import Host, files_are_here
 from .metrics import MetricExtractor, RunOutputs
 from .report import ReportBuilder, report_after_experiment, report_problems
@@ -382,7 +383,8 @@ class ExperimentFlow:
         exp, problems = self.experiment, []
         registry = getattr(self.builder, "registry", None)
         if registry is not None:
-            problems += [f"no applier for knob '{n}'" for n in self._needed_knobs() if registry.get(n) is None]
+            problems += [f"no applier for knob '{n}'" for n in self._needed_knobs()
+                         if n not in MONEY_KNOBS and registry.get(n) is None]
             for name in ("robotaxi_predictions", "predicted_wait_limit_s"):
                 if getattr(exp.run_settings, name) and registry.get(name) is None:
                     problems.append(f"no applier for setting '{name}'")
@@ -391,6 +393,7 @@ class ExperimentFlow:
         if fields:
             problems.append(f"scenario and reference_scenario differ in {', '.join(fields)}: a reference run has "
                             f"the scenario of the runs of its experiment")
+        problems += self.domains.check_people(exp.scenario.people_knobs)
         defs = self.definitions
         keep = exp.run_settings.outputs_to_keep
         for path in self._provider_paths():
@@ -404,6 +407,20 @@ class ExperimentFlow:
             if defs.money_flows is None:
                 problems.append("a search needs money_flows in the metric definitions "
                                 "(without them the profit is undefined)")
+            else:
+                absent = [n for n in type(defs.money_flows).model_fields
+                          if n != "vat_rate" and n not in defs.money_flows.model_fields_set]
+                if absent:
+                    problems.append(f"money_flows of the metric definitions has no entry for {', '.join(absent)}: "
+                                    f"give the provider of each, or write null for a flow that is always 0")
+            delta, count = exp.search.delta, len(defs.objectives())
+            if delta is not None and count and len(delta) != count:
+                problems.append(f"search.delta of the experiment file has {len(delta)} numbers for {count} "
+                                f"objectives: give one per objective")
+            missing = [n for n in ("torch", "botorch") if importlib.util.find_spec(n) is None]
+            if missing:
+                problems.append(f"a search needs {' and '.join(missing)}, which cannot be imported: run "
+                                f"'python -m pip install -c constraints.txt -e \".[search]\"' in phase_1/pipeline")
         if not self._custom_outputs and not files_are_here(self.host) and (cache := cache_in_repository(self.cache_dir)):
             problems.append(cache)
         cpus = exp.run_settings.resources.cpus
@@ -501,8 +518,38 @@ class ExperimentFlow:
     def _save_record(self, record: RunRecord) -> None:
         dump_yaml(record, self._record_path(record.run_id))
 
+    def _reference_changes(self, folder: RunFolder) -> list[str]:
+        """The fields of the run file that make the stored reference run another simulation than the present one.
+
+        The resources count only through `cpus`, the number of threads. A file that cannot be read gives no field: the
+        record is then reused.
+        """
+        try:
+            found = from_yaml_text(self.host.read_text(folder.run_file), RunFile).model_dump(mode="json")
+        except Exception as exc:     # the folder may be gone while its outputs are in the cache
+            log.info("the run file of the reference run %s cannot be read: %s", self.reference_id, exc)
+            return []
+        wanted = self.reference_run_file().model_dump(mode="json")
+        changed = [f"{part}.{key}" for part in ("scenario", "settings") for key, value in wanted[part].items()
+                   if key != "resources" and found[part][key] != value]
+        if found["settings"]["resources"]["cpus"] != wanted["settings"]["resources"]["cpus"]:
+            changed.append("settings.resources.cpus")
+        return changed
+
+    def _reference_outputs(self, folder: RunFolder, record: RunRecord) -> RunOutputs:
+        """The outputs of the reference run; FileNotFoundError when they are gone, RuntimeError on any other error."""
+        try:
+            return self.outputs_for(folder, record)
+        except FileNotFoundError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"the outputs of the reference run {self.reference_id} cannot be copied or read "
+                               f"({type(exc).__name__}: {exc}): start the same command again") from exc
+
     def ensure_reference(self) -> RunOutputs:
-        """Build and run r0 once; reuse its record when it is completed and its outputs exist."""
+        """Build and run r0 once; reuse its record when it is completed, its outputs exist and its run file holds the
+        present settings.
+        """
         if self._ref_outputs is not None:
             return self._ref_outputs
         self._store_inputs()  # the inputs are kept before the first run is submitted
@@ -511,23 +558,26 @@ class ExperimentFlow:
         self._finish_reference_job(folder)
         if path.is_file():
             record = load_yaml(path, RunRecord)
-            if record.status == "completed":
+            if record.status != "completed":
+                log.warning("the record of the reference run %s says %s; running it again",
+                            self.reference_id, record.status)
+            elif changed := self._reference_changes(folder):
+                log.warning("the reference run %s was simulated with another %s; running it again",
+                            self.reference_id, ", ".join(changed))
+            else:
                 try:
-                    outputs = self.outputs_for(folder, record)
+                    outputs = self._reference_outputs(folder, record)
                     if not Path(outputs.root).is_dir():
                         raise FileNotFoundError(f"{outputs.root} does not exist")
-                except Exception as exc:
+                except FileNotFoundError as exc:
                     log.warning("the outputs of the reference run %s cannot be read (%s); running it again",
                                 self.reference_id, exc)
                 else:
                     log.info("reusing the record of the reference run %s", self.reference_id)
                     self._ref_outputs = outputs
                     return outputs
-            else:
-                log.warning("the record of the reference run %s says %s; running it again",
-                            self.reference_id, record.status)
         self._retire_cache(self.reference_id)
-        built = self.builder.build(self.reference_run_file(), overwrite=True)
+        built = self.builder.build(self.reference_run_file(), self.domains, overwrite=True)
         submitted: list[str] = []
 
         def on_submit(_folder: RunFolder, handle: JobHandle) -> None:
@@ -541,7 +591,7 @@ class ExperimentFlow:
         if record.status != "completed":
             raise RuntimeError(f"the reference run {self.reference_id} did not complete: "
                                f"{record.status}, {record.message}")
-        self._ref_outputs = self.outputs_for(folder, record)
+        self._ref_outputs = self._reference_outputs(folder, record)
         return self._ref_outputs
 
     def _save_reference_job(self, job_id: str, *, done: bool = False) -> None:
@@ -567,7 +617,7 @@ class ExperimentFlow:
 
     def _failed(self, run: RunFile, message: str, seed: int | None) -> tuple[RunRecord, Evaluation]:
         record = RunRecord(run_id=run.run_id, status="failed", code_version=run.settings.code_version,
-                           message=message)
+                           message=clean_message(message, self.host, self.settings))
         self._save_record(record)
         profile = Profile(municipality=run.municipality, operator=run.operator, seed=seed)
         return record, Evaluation(run_id=run.run_id, profile=profile, status="failed")
@@ -608,12 +658,15 @@ class ExperimentFlow:
 
     def _run_batch(self, batch: PendingBatch, runs: list[RunFile], folders: dict[int, RunFolder],
                    results: dict[int, Evaluation], reference: RunOutputs,
-                   handles: dict[str, JobHandle] | None = None) -> list[Evaluation]:
+                   handles: dict[str, JobHandle] | None = None,
+                   ended: dict[int, RunRecord] | None = None) -> list[Evaluation]:
         """Run the folders of a batch, record each run as it ends, then append the batch to the evaluations.
 
         `results` holds the evaluations already known, by position in the batch. `handles` maps the run id of a
-        job submitted by an earlier process to its handle: the job is polled, not submitted again. The batch is
-        appended to evaluations.yaml in the order of its profiles, and pending.yaml is marked done after that.
+        job submitted by an earlier process to its handle: the job is polled, not submitted again. `ended` holds the
+        final records that an earlier process left, by position. The batch is appended to evaluations.yaml in the
+        order of its profiles, and pending.yaml is marked done after that. When the outputs of a run cannot be read,
+        the other runs are settled first; then RuntimeError names the runs, and pending.yaml keeps the batch.
         """
         defs = self.definitions
         objective_names = [m.name for m in defs.objectives()]
@@ -634,14 +687,29 @@ class ExperimentFlow:
             batch.runs[position[folder.run_id]].job_id = handle.job_id
             self._save_pending(batch)
 
-        order = sorted(folders)
+        errors: dict[str, Exception] = {}
+
+        def settle_or_keep(i: int, record: RunRecord) -> None:
+            try:
+                settle(i, record)
+            except Exception as exc:     # raised after the loop, when every other run is settled
+                errors[runs[i].run_id] = exc
+
+        ended = ended or {}
+        for i, record in ended.items():
+            settle_or_keep(i, record)
+        order = sorted(i for i in folders if i not in ended)
         known = handles or {}
         old = {k: known[folders[i].run_id] for k, i in enumerate(order) if folders[i].run_id in known}
         records = (self.orchestrator.run_all([folders[i] for i in order], on_record=on_record,
                                              on_submit=on_submit, handles=old) if order else [])
         for i, record in zip(order, records):
             if i not in results:      # the callback of the orchestrator did not settle this run
-                settle(i, record)
+                settle_or_keep(i, record)
+        if errors:
+            reasons = "; ".join(f"{run_id}: {type(exc).__name__}: {exc}" for run_id, exc in errors.items())
+            raise RuntimeError(f"the outputs of the runs {', '.join(errors)} cannot be copied or read ({reasons}): "
+                               f"start the same command again; it evaluates these runs without new jobs")
         new = [results[i] for i in range(len(runs))]
         self.evaluations.extend(new)
         self._save_evaluations()
@@ -701,7 +769,7 @@ class ExperimentFlow:
         results = {i: r.evaluation for i, r in enumerate(batch.runs) if r.evaluation is not None}
         folders: dict[int, RunFolder] = {}
         handles: dict[int, JobHandle] = {}
-        defs = self.definitions
+        ended: dict[int, RunRecord] = {}
         for i, run in enumerate(runs):
             if i in results:
                 continue
@@ -709,12 +777,7 @@ class ExperimentFlow:
             job_id = batch.runs[i].job_id
             record = self._final_record(folder, job_id) if job_id is not None else None
             if record is not None:
-                folders[i] = folder
-                self._save_record(record)
-                results[i] = self._evaluate(run, folder, record, reference,
-                                            [m.name for m in defs.objectives()], defs.constraints(),
-                                            batch.runs[i].profile.seed)
-                batch.runs[i].evaluation = results[i]
+                folders[i], ended[i] = folder, record
                 continue
             try:
                 built = self._is_built(folder, run)
@@ -737,17 +800,26 @@ class ExperimentFlow:
                 handles[i] = JobHandle(run_id=run.run_id, job_id=batch.runs[i].job_id, folder=folder)
         todo = {i: f for i, f in folders.items() if i not in results}
         log.info("finishing the interrupted batch: %d runs, %d evaluated, %d to poll, %d to submit",
-                 len(runs), len(results), len(handles), len(todo) - len(handles))
-        self._run_batch(batch, runs, todo, results, reference, {runs[i].run_id: h for i, h in handles.items()})
+                 len(runs), len(results) + len(ended), len(handles), len(todo) - len(handles) - len(ended))
+        self._run_batch(batch, runs, todo, results, reference, {runs[i].run_id: h for i, h in handles.items()}, ended)
 
     def _evaluate(self, run: RunFile, folder: RunFolder, record: RunRecord, reference: RunOutputs,
                   objective_names: list[str], constraints: list, seed: int | None) -> Evaluation:
-        """The evaluation of an ended run; `seed` is the seed of the profile that the run came from."""
+        """The evaluation of an ended run; `seed` is the seed of the profile that the run came from.
+
+        An output folder that does not exist makes the run failed. Any other error of the copy goes up: the run has
+        completed, and a later call evaluates it.
+        """
         profile = Profile(municipality=run.municipality, operator=run.operator, seed=seed)
         if record.status != "completed":
             return Evaluation(run_id=run.run_id, profile=profile, status=record.status)
         try:
-            metrics = self.extractor.extract(run, self.outputs_for(folder, record), reference)
+            outputs = self.outputs_for(folder, record)
+        except FileNotFoundError as exc:
+            log.warning("run %s has no outputs: %s", run.run_id, exc)
+            return Evaluation(run_id=run.run_id, profile=profile, status="failed")
+        try:
+            metrics = self.extractor.extract(run, outputs, reference)
         except Exception as exc:  # one bad run must not stop the experiment
             log.warning("metrics of run %s cannot be extracted: %s", run.run_id, exc)
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")

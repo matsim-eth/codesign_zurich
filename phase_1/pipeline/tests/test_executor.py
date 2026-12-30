@@ -16,7 +16,7 @@ from zrt.data import (
     PersonalSettings, Resources, RunFile, RunRecord, RunSettings, ScenarioRef, Strategy,
     from_yaml_text, to_yaml_text,
 )
-from zrt.executor import ExecutorError, RunExecutor, map_state, parse_sacct, render_job_script
+from zrt.executor import ExecutorError, RunExecutor, clean_message, map_state, parse_sacct, render_job_script
 from zrt.hosts import CommandResult, HostError
 
 RUNS_ROOT = "/home/u/zrt_runs"
@@ -642,6 +642,23 @@ def test_message_has_no_home_or_scratch_folder():
     assert failed.message == "no file $HOME/a"
 
 
+def test_message_names_the_runs_root_inside_the_scratch_folder():
+    host = SlurmFakeHost()
+    settings = make_settings(runs_root="$SCRATCH/zrt_runs")
+    message = clean_message("no file /scratch/u/zrt_runs/e1/x, see /scratch/u/y", host, settings)
+    assert message == "no file <runs_root>/e1/x, see $SCRATCH/y"
+
+
+def test_message_names_the_folders_of_the_settings_in_a_group_storage():
+    settings = make_settings(runs_root="/work/g/u/runs", scenario_dir="/work/g/u/model/scenario/",
+                             jar_path="/work/g/u/code/switzerland/target/x.jar")
+    message = clean_message("/work/g/u/model/scenario/a.xml, /work/g/u/model/b, /work/g/u/code/c, /work/g/u/runs/d, "
+                            "/home/u/e", SlurmFakeHost(), settings)
+    assert message == "<scenario_dir>/a.xml, <model clone>/b, <jar repository>/c, <runs_root>/d, $HOME/e"
+    inside = make_settings(scenario_dir="$HOME/model/scenario")      # a folder in the home keeps its place there
+    assert clean_message("/home/u/model/x", SlurmFakeHost(), inside) == "$HOME/model/x"
+
+
 def test_polling_errors_are_retried_then_the_run_completes():
     host = SlurmFakeHost(states={"e1-r0001": ["RUNNING", "COMPLETED"]})
     folder = prepare(host, make_run())
@@ -653,7 +670,21 @@ def test_polling_errors_are_retried_then_the_run_completes():
     assert len(sleeps) >= 4
 
 
-def test_ten_polling_errors_in_a_row_fail_the_run_and_try_to_cancel():
+def test_an_outage_of_an_hour_does_not_cancel_the_run_and_logs_little(caplog):
+    host = SlurmFakeHost()
+    folder = prepare(host, make_run())
+    ex, _ = make_executor(host)
+    handle = ex.submit(folder)
+    host.sacct_errors = [HostError("ssh failed")] * 61
+    record = ex.wait(handle)
+    assert record.status == "completed"
+    assert not any(c == "scancel 1001" for c, _ in host.commands)
+    logged = [r.getMessage() for r in caplog.records if "polling job" in r.getMessage()]
+    assert len(logged) == 2 and "(1 of 1440)" in logged[0] and "(60 of 1440)" in logged[1]
+
+
+def test_ten_polling_errors_in_a_row_fail_the_run_and_try_to_cancel(monkeypatch):
+    monkeypatch.setattr("zrt.executor.executor.MAX_POLL_ERRORS", 10)
     host = SlurmFakeHost()
     folder = prepare(host, make_run())
     ex, sleeps = make_executor(host)
@@ -663,6 +694,8 @@ def test_ten_polling_errors_in_a_row_fail_the_run_and_try_to_cancel():
     assert record.status == "failed" and "ssh failed" in record.message
     assert len(sleeps) == 9
     assert any(c == "scancel 1001" for c, _ in host.commands)
+    assert record.slurm_job_id == "1001"
+    assert from_yaml_text(host.files[folder.record_file], RunRecord).slurm_job_id == "1001"
 
 
 def test_unknown_slurm_state_counts_as_running():

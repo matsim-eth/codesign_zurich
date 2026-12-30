@@ -158,6 +158,7 @@ package "zrt.data" as P_in {
     +has_form: bool
   }
   class "knob functions" as F_knobs << (M,#FFF3B0) >> {
+    +MONEY_KNOBS: tuple
     +knob_info(name) : KnobInfo
   }
   class MetricDefinitions {
@@ -268,6 +269,7 @@ package "zrt.builder" as P_build {
   interface Applier {
     +name: str
     +apply(value, draft, context) : None
+    +check(run) : list[str], optional
   }
   interface Check {
     +__call__(run) : list[str]
@@ -557,7 +559,7 @@ package "zrt.executor" as P_exec {
     +submit(folder) : JobHandle
     +state(handle) : str
     +finish(handle) : RunRecord
-    +failure_record(folder, message) : RunRecord
+    +failure_record(folder, message, job_id) : RunRecord
     +wait(handle) : RunRecord
     +cancel_quietly(handle) : None
     +run(folder) : RunRecord
@@ -568,6 +570,9 @@ package "zrt.executor" as P_exec {
     +folder: RunFolder
   }
   class ExecutorError
+  class "executor functions" as F_exec << (M,#FFF3B0) >> {
+    +clean_message(message, host, settings) : str
+  }
   class "slurm functions" as F_slurm << (M,#FFF3B0) >> {
     +JAVA_MODULES: tuple
     +render_job_script(folder, run, overrides, settings, scenario_dir, options) : str
@@ -605,6 +610,7 @@ Orchestrator -down-> RunExecutor
 RunExecutor -down-> Host
 RunExecutor .down.> JobHandle
 RunExecutor .down.> F_slurm
+RunExecutor .down.> F_exec
 RunExecutor .down.> ExecutorError
 RunExecutor .down.> RunRecord
 JobHandle -down-> RunFolder
@@ -614,7 +620,8 @@ Orchestrator -[hidden]right- SearchDriver
 SearchDriver -[hidden]right- MetricExtractor
 MetricExtractor -[hidden]right- RunBuilder
 JobHandle -[hidden]right- F_slurm
-F_slurm -[hidden]right- ExecutorError
+F_slurm -[hidden]right- F_exec
+F_exec -[hidden]right- ExecutorError
 ExecutorError -[hidden]right- Host
 Host -[hidden]right- RunRecord
 

@@ -25,6 +25,9 @@ from zrt.data import KnobDomain, KnobDomains, MetricDefinitions
 EULER_GAMMA = 0.5772156649015329
 _TOL = 1e-12            # relative tolerance of the comparisons of profits
 _MODES = ("car", "pt", "rt")
+# the metrics that the closed form knows, by their provider in the metric definitions
+_OBJECTIVE_PROVIDERS = {"zrt.game.providers:CarVehicleKm": 0, "zrt.game.providers:MoneyUtility": 1}
+_CONSTRAINT_PROVIDER = "zrt.game.providers:NetSpending"
 
 
 # ----- the game -----
@@ -179,7 +182,7 @@ def reference_values(game: Game) -> tuple[float, float]:
 
 @dataclass
 class Mapping:
-    """Which game quantities the objectives and the constraint of an experiment are (set by order of the metrics)."""
+    """Which game quantities the objectives and the constraint of an experiment are (set by their providers)."""
 
     objective_names: list[str]
     objective_index: list[int]       # 0: car vehicle-km, 1: mean money utility of the low-income persons
@@ -189,15 +192,26 @@ class Mapping:
 
     @classmethod
     def from_definitions(cls, defs: MetricDefinitions) -> Mapping:
-        objs = defs.objectives()
-        cons = [m for m in defs.metrics if m.role == "constraint"]
-        if not 1 <= len(objs) <= 2:
-            raise ValueError("the game has two objectives (car vehicle-km, mean money utility of low income); "
-                             f"the metric definitions have {len(objs)}")
+        objs, cons = defs.objectives(), defs.constraints()
+        known = (f"the true answer knows the objective providers {', '.join(_OBJECTIVE_PROVIDERS)} "
+                 f"and the constraint provider {_CONSTRAINT_PROVIDER}, each once")
+        if not objs:
+            raise ValueError(f"the metric definitions have no objective; {known}")
+        index: list[int] = []
+        for m in objs:
+            i = _OBJECTIVE_PROVIDERS.get(m.provider)
+            if i is None or i in index:
+                why = "an unknown provider" if i is None else "the provider of another objective"
+                raise ValueError(f"objective '{m.name}' has {why}, {m.provider}; {known}")
+            index.append(i)
+        for n, m in enumerate(cons):
+            if n or m.provider != _CONSTRAINT_PROVIDER:
+                why = "is a second constraint" if n else f"has an unknown provider, {m.provider}"
+                raise ValueError(f"constraint '{m.name}' {why}; {known}")
         return cls(
-            objective_names=[m.name for m in objs], objective_index=list(range(len(objs))),
+            objective_names=[m.name for m in objs], objective_index=index,
             objective_sign=[1.0 if m.sense == "minimise" else -1.0 for m in objs],
-            constraint_names=[m.name for m in cons[:1]], constraint_bound=[float(m.bound) for m in cons[:1]],
+            constraint_names=[m.name for m in cons], constraint_bound=[float(m.bound) for m in cons],
         )
 
     def objectives(self, out: Outcomes, ref: tuple[float, float]) -> np.ndarray:
@@ -432,7 +446,7 @@ def compute_truth(game_dict: dict, domains: KnobDomains, defs: MetricDefinitions
         rows[q[j]]["in_P_delta"] = True
     inputs = {"game": game_dict, "domains": domains.model_dump(mode="json"),
               "metric_definitions": defs.model_dump(mode="json"), "epsilon": eps, "deltas": list(deltas),
-              "sample_size": float(sample_size),
+              "sample_size": float(sample_size), "constraint_bound": list(mapping.constraint_bound),
               "grid": {"points": pts, "int_step": int_step, "n_municipality": len(m_knobs),
                        "n_operator": len(o_knobs)}}
     return Truth(inputs=inputs, policies=rows, profit_range=hi - lo, reference=ref,

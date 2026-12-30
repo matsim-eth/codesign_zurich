@@ -178,5 +178,10 @@ class KnobDomains(Model):
         return self._check(owner, strategy.knobs, strategy.forms)
 
     def check_people(self, people_knobs: dict) -> list[str]:
-        """The same checks for the people's knobs of a scenario."""
-        return self._check("people", people_knobs, {})
+        """The same checks for the people's knobs of a scenario, which must also name every fixed knob."""
+        problems = self._check("people", people_knobs, {})
+        # no one completes these knobs: a run without one would keep the supplied value
+        problems += [f"knob '{d.knob}' is fixed to {d.fixed_value!r} in the knob domains, but the scenario leaves it "
+                     f"out: add it to people_knobs of the scenario"
+                     for d in self.for_owner("people") if d.fixed_value is not None and d.knob not in people_knobs]
+        return problems
