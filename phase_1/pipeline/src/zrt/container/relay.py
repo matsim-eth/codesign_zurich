@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
@@ -40,6 +41,8 @@ class RelayHost:
             if answer["number"] != self._number:      # the answer of a call that Ctrl-C ended
                 continue
             if "error" in answer:
+                if answer["error"] == "TimeoutExpired":
+                    raise subprocess.TimeoutExpired(arguments.get("command", call), arguments.get("timeout"))
                 raise _ERRORS.get(answer["error"], HostError)(answer["message"])
             return answer["value"]
 

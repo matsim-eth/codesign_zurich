@@ -71,9 +71,36 @@ def test_expand_refuses_a_dollar_without_a_name():
 
 
 def test_ssh_expand_names_the_variable_that_is_not_set(monkeypatch):
-    monkeypatch.setattr(hosts.subprocess, "run", Recorder(returncode=1, stderr=b"bash: SCRATCH: zrt_unset\n"))
+    error = Recorder(returncode=127, stderr=b"bash: line 1: SCRATCH: zrt_unset\n")
+    monkeypatch.setattr(hosts.subprocess, "run", error)
     with pytest.raises(HostError, match=r"variable SCRATCH of the path '\$SCRATCH/zrt_runs'"):
         SshHost("u").expand("$SCRATCH/zrt_runs")
+
+
+def test_local_expand_sends_no_second_bash(monkeypatch):
+    host, commands = LocalHost(), []
+    run = host.run
+
+    def record(command, **kw):
+        commands.append(command)
+        return run(command, **kw)
+
+    monkeypatch.setattr(host, "run", record)
+    host.expand("$HOME/x")
+    assert commands == ["echo ${HOME:?zrt_unset}/x"]
+
+
+def test_the_command_of_ssh_expand_works_in_a_real_bash(monkeypatch):
+    with monkeypatch.context() as patch:
+        sent = Recorder(stdout="/x\n")
+        patch.setattr(hosts.subprocess, "run", sent)
+        SshHost("u").expand("$ZRT_TEST_FOLDER/zrt_runs")
+    command = sent.calls[0][0][-1]
+    monkeypatch.setenv("ZRT_TEST_FOLDER", "folder")
+    assert LocalHost().run(command).stdout.strip() == "folder/zrt_runs"
+    monkeypatch.delenv("ZRT_TEST_FOLDER")
+    result = LocalHost().run(command, check=False)
+    assert result.returncode == 127 and "ZRT_TEST_FOLDER: zrt_unset" in result.stderr
 
 
 def test_hosts_follow_protocol():
@@ -129,6 +156,18 @@ def test_ssh_failure_raises_with_stderr(monkeypatch):
     assert h.run("ls", check=False).returncode == 255
 
 
+def test_ssh_time_out_names_the_command_and_not_the_account(monkeypatch):
+    def slow(args, **kw):
+        raise subprocess.TimeoutExpired(args, 5)
+
+    monkeypatch.setattr(hosts.subprocess, "run", slow)
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        SshHost("u").run("sbatch x", timeout=5)
+    assert e.value.cmd == "sbatch x" and e.value.timeout == 5
+    assert "sbatch x" in str(e.value) and "u@euler.ethz.ch" not in str(e.value)
+    assert e.value.__suppress_context__
+
+
 def test_ssh_write_text(rec):
     SshHost("u").write_text("/home/u/a b/f.txt", "text")
     args, kw = rec.calls[0]
@@ -166,7 +205,7 @@ def test_ssh_expand(monkeypatch):
     monkeypatch.setattr(hosts.subprocess, "run", r)
     h = SshHost("u")
     assert h.expand("$HOME/x") == "/cluster/home/u/x"
-    assert r.calls[0][0][-1] == "echo ${HOME:?zrt_unset}/x"
+    assert r.calls[0][0][-1] == "bash -c 'echo ${HOME:?zrt_unset}/x'"
     with pytest.raises(ValueError):
         h.expand("$HOME/x; rm -rf /")
     assert len(r.calls) == 1

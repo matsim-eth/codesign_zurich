@@ -75,8 +75,9 @@ class MetricDefinition(Model):
     """One metric.
 
     Its value comes from a quantity provider (`provider`, with the two aggregators), or from one money flow of the run
-    (`money_flow`: the operator's profit Pi or the municipality's net budget B, divided by the sample size). A money
-    flow takes no key of the scheme, and no `extensive: true` or `comparison`.
+    (`money_flow`: the operator's profit Pi or the municipality's net budget B, as in the metric record, where each
+    flow is divided by the sample size if its definition is `extensive`). A money flow takes no key of the scheme,
+    and no `extensive: true` or `comparison`.
 
     `outer_weights` sets the weight of each part in the outer aggregator:
     None: every part weighs 1; "count": a part weighs its number of elements (for example the size of a group);
@@ -169,7 +170,7 @@ class MetricDefinition(Model):
         fields = type(self).model_fields
         wrong = [k for k in _SCHEME_KEYS if getattr(self, k) != fields[k].get_default(call_default_factory=True)]
         if self.extensive:
-            wrong.append("extensive")          # the flows are divided by the sample size already
+            wrong.append("extensive")          # each money flow has its own key 'extensive'
         if self.comparison != "none":
             wrong.append("comparison")         # every money flow of a reference run is 0
         if wrong:
