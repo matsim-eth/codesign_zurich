@@ -1572,7 +1572,8 @@ implementation.
 \typerow{Utilities of all alternatives}{\path{ITERS/it.N/N.detailed_utilities.csv}}{written when the logit selector's \texttt{writeDetailedUtilities} is true (\texttt{UtilityWriter}); false in the supplied config; the file holds only the tours chosen again in that iteration}
 \typerow{Trips and legs}{\path{output_trips.csv.zst}, \path{output_legs.csv.zst}}{among others, trips: \texttt{person}, \texttt{trip\_number}, \texttt{trip\_id}, \texttt{dep\_time}, \texttt{trav\_time}, \texttt{wait\_time}, \texttt{traveled\_distance}, \texttt{euclidean\_distance}, \texttt{main\_mode}, \texttt{modes}, the types, links and coordinates of both ends, \texttt{first\_pt\_boarding\_stop}, \texttt{last\_pt\_egress\_stop}; legs: \texttt{person}, \texttt{trip\_id}, \texttt{dep\_time}, \texttt{trav\_time}, \texttt{wait\_time}, \texttt{distance}, \texttt{mode}, the links and coordinates of both ends, \texttt{access\_stop\_id}, \texttt{egress\_stop\_id}, \texttt{transit\_line}, \texttt{transit\_route}, \texttt{vehicle\_id}}
 \typerow{Robotaxi rides}{\path{eqasim_drt_passenger_rides.csv}, when \path{eqasim.analysisInterval} > 0}{\texttt{person\_id}, \texttt{operator\_id}, \texttt{main\_mode}, \texttt{vehicle\_id}, \texttt{origin\_link\_id}, \texttt{origin\_x}, \texttt{origin\_y}, \texttt{destination\_link\_id}, \texttt{destination\_x}, \texttt{destination\_y}, \texttt{departure\_time}, \texttt{arrival\_time}, \texttt{waiting\_time}, \texttt{distance} (\path{core/simulation/modes/drt/analysis/passengers/PassengerAnalysisWriter})}
-\typerow{Robotaxi vehicle movements}{\path{eqasim_drt_vehicle_movements.csv}, under the same condition}{\texttt{operator\_id}, \texttt{vehicle\_id}, link and coordinates of both ends, \texttt{departure\_time}, \texttt{arrival\_time}, \texttt{distance}, \texttt{number\_of\_passengers} (0: an empty movement); the stops and the idle times are in \path{eqasim_drt_vehicle_activities.csv}}
+\typerow{Robotaxi vehicle movements}{\path{eqasim_drt_vehicle_movements.csv}, when \path{eqasim.analysisInterval} > 0}{one row per movement of a vehicle between two activities: \texttt{operator\_id}, \texttt{vehicle\_id}, \texttt{origin\_link\_id}, \texttt{origin\_x}, \texttt{origin\_y}, \texttt{destination\_link\_id}, \texttt{destination\_x}, \texttt{destination\_y}, \texttt{departure\_time}, \texttt{arrival\_time}, \texttt{distance} (m), \texttt{number\_of\_passengers}, counted at the arrival (\path{core/simulation/modes/drt/analysis/dvrp_vehicles/VehicleAnalysisWriter}; read 29 Dec 2026)}
+\typerow{Robotaxi vehicle activities}{\path{eqasim_drt_vehicle_activities.csv}, when \path{eqasim.analysisInterval} > 0}{one row per activity of a vehicle: \texttt{operator\_id}, \texttt{vehicle\_id}, \texttt{link\_id}, \texttt{x}, \texttt{y}, \texttt{start\_time}, \texttt{end\_time}, \texttt{type} (\texttt{DrtStay}: the vehicle waits; \texttt{DrtBusStop}: it stops for passengers) (same writer; read 29 Dec 2026)}
 \typerow{PT passengers per link}{\path{pt_link_volumes.csv.gz}}{15-min bins: \texttt{timeBin}, \texttt{linkId}, \texttt{lineId}, \texttt{lineName}, \texttt{routeId}, \texttt{route\_direction}, \texttt{line\_main\_direction}, \texttt{passengers}}
 \typerow{PT boardings per stop}{\path{pt_passenger_counts.csv.gz}}{15-min bins: \texttt{time\_bin}, \texttt{stop\_id}, \texttt{line\_id}, \texttt{line\_name}, \texttt{route\_id}, \texttt{route\_direction}, \texttt{line\_main\_direction}, \texttt{vehicle\_id}, \texttt{boardings}, \texttt{alightings}}
 \typerow{Emissions}{not written by the run; \path{core/components/emissions}}{\texttt{RunComputeEmissionsEvents} (needs \path{--hbefa-cold-avg}, \path{--hbefa-hot-avg}); \texttt{RunExportEmissionsNetwork} (per link and time bin: \path{--time-bin-size}, default 3600 s; \path{--pollutants}, default \texttt{PM,CO,NOx}); \texttt{RunComputeEmissionsGrid} (a grid over a polygon)}
@@ -1820,16 +1821,67 @@ chooses the implementation and records it here.
   \item \textbf{Serves}: the flows $T$, $S$, $I$, $R$, $C$ and the derived $\Pi$ and $B$ (\texttt{scoping.tex},
   \emph{Money flows}); part of the component \emph{Metric extraction}.
   \item \textbf{Today}: the core \texttt{zrt.metrics} divides the amounts of the extensive flows by $s$, divides $R$ by
-  $1 + v$, and derives $\Pi$ and $B$. No money-flow provider exists yet.
+  $1 + v$, and derives $\Pi$ and $B$. The providers of $T$ and $S$ exist (below); those of $I$, $R$ and $C$
+  do not yet.
   \item \textbf{Reads}: the values of $\gamma$ and $\psi$, from the run file; the VAT rate $v$, and the provider of
   each flow with its form and values, from the metric
-  definitions; the fares charged and the incentives paid for each trip; the robotaxi vehicle movements, the rides
-  served and the vehicle types.
+  definitions; the fares charged and the incentives paid for each trip; the robotaxi vehicle movements and
+  activities, the rides served and the vehicle types.
   \item \textbf{Applier}: none. The knobs \texttt{tax\_rates} and \texttt{subsidy\_rates} change nothing in the
   simulation.
   \item \textbf{Writes}: the money flows of the metric record.
   \item \textbf{Jira}: tasks \emph{Money flows of the operator} ($R$, $C$, $\Pi$; Kimia) and \emph{Money flows of
   the municipality} ($T$, $S$, $I$, $B$; Ilia).
+\end{itemize}
+\blockhead{Tax and subsidy of the municipality (Ilia, 29 Dec 2026)}
+\begin{itemize}
+  \item \textbf{Code}: \texttt{zrt.municipality}, with the providers \texttt{Tax} and \texttt{Subsidy}. They read
+  the rates $\gamma$ and $\psi$ from the run file.
+  \item \textbf{Tax}: the form \texttt{linear}, $T = \sum_k \gamma_k \, q_k(r)$, over the components that the
+  metric definitions list, each with one rate of $\gamma$ and one quantity of the run:
+\end{itemize}
+\tabstart{L{3.6cm}L{3.3cm}L{5.0cm}L{2.6cm}}{Component & Rate & Quantity $q_k(r)$ & Charges}
+\quadrow{\texttt{fixed}}{CHF per day}{1}{the use of public ground}
+\quadrow{\texttt{per\_vehicle}}{CHF per vehicle and day}{the vehicles $N$ of the real fleet}{the use of public ground}
+\quadrow{\texttt{per\_waiting\_hour}}{CHF per vehicle-hour}{the hours that the vehicles wait on public ground}{the use of public ground}
+\quadrow{\texttt{per\_stop}}{CHF per stop}{the stops for passengers on public ground}{the use of public ground}
+\quadrow{\texttt{per\_vehicle\_km}}{CHF per vehicle-km}{the vehicle-km, empty ones included}{driving}
+\quadrow{\texttt{per\_empty\_vehicle\_km}}{CHF per vehicle-km}{the vehicle-km without a passenger, on top of the rate per vehicle-km}{driving}
+\tabend
+\begin{itemize}
+  \item \textbf{Public ground}: the metric definitions list the links that are off public ground, for example
+  those of a depot; waiting and stops there are free. All other waiting counts, also before the first ride of a
+  vehicle and after its last one. A stop is one stop of a vehicle, which may serve several passengers. With a fee
+  for waiting in $T$, the parking item leaves $c_{\mathrm{veh}}$ (section \emph{Operating cost}).
+  \item \textbf{Driving}: the two rates per vehicle-km charge driving, not the use of public ground. They serve as
+  a comparison with the four other components. The vehicle-km are those of the whole run: a vehicle movement
+  gives one distance, so these rates have no area. A movement that the run does not finish has no count of
+  passengers, and is not counted as empty.
+  \item \textbf{Subsidy}: the form \texttt{per\_ride}, $S = \sum_c \psi_c \, n_c(r)$, with $n_c(r)$ the rides
+  served of class $c$. A ride is served when a vehicle picked the person up. A class may have a time window
+  $[a, b)$ on the departure, the time at which the person starts to wait, and a polygon for the origin and for the
+  destination. Without classes, one rate holds for every ride served. A ride in several classes gets the rate of
+  each. A ride that the run does not finish has no destination, and is in no class with a polygon for the
+  destination.
+  \item \textbf{Reads}: the vehicle movements and the vehicle activities for $T$, and the rides for $S$ (section
+  \emph{Data available for the metrics}), of every robotaxi service of the run and at any time of the run. A
+  vehicle waits in an activity of type \texttt{DrtStay} and stops for passengers in one of type
+  \texttt{DrtBusStop}; with a rate on waiting or on stops, an activity of another type is an error, unless the
+  metric definitions name its type. With a rate on waiting, a waiting activity on public ground without a start
+  or an end takes the time of the day that the metric definitions give, and is an error without it.
+  \item \textbf{Errors}: a negative rate, a number of rates that differs from the form's, a parameter that is not
+  known, and a missing value in a column that the model always writes are errors of the provider: the metric
+  record then has no money flows, with the reason (section \emph{Metric extraction}).
+  \item \textbf{Sample size}: the fixed fee and the fee per vehicle are lump sums; the other quantities are sums
+  over the sample. Both providers return the amount of the simulated run, with the lump sums multiplied by $s$,
+  so both flows stay extensive and the metric record holds the lump sums whole. The sums are taken with
+  \texttt{math.fsum}, so the order of the lines of a file changes no amount.
+  \item \textbf{Check}: \texttt{python -m zrt.municipality} compares the forms of the metric definitions with
+  the knob domains before an experiment: the parameters of the forms, the number of rates, rates that cannot be
+  negative, the fleet size for the fee per vehicle, extensive flows, and each provider under its own flow. A
+  provider sees the rates only after a run.
+  \item \textbf{Incentives}: the provider of $I$ follows with the task \emph{Incentives to people}, which writes
+  the incentive paid for each trip.
 \end{itemize}
 \blockhead{Acceptance criteria}
 \begin{itemize}
@@ -1893,6 +1945,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#20 to \#25 (Jira task \emph{Fixes from Ilia's notes on the pull requests 20 to 25}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Experiment flow} and \emph{Metric definitions}): the pre-flight check compares the profiles of a pilot with the knob domains and calls the checks of the appliers; the copies of the inputs and of the definitions are written whole or not at all; a table of the parts keeps whole-number keys, and the old table of a diagnostic that fails is removed; a failed \texttt{sbatch} is recorded with its real error; the host expands a variable with \texttt{bash}; 1008 tests}{\path{phase_1/pipeline/}}{\texttt{5c6f19b77}}
 \quadrow{30 Dec 2026}{The unit of an outcome in the search (Jira task \emph{Random draws of constraints with small values}; section \emph{Search driver}): the verdict on a policy does not depend on the unit of the profit or of a constraint; a constraint with the same value in every run has a certain verdict; the stored result of \texttt{zrt container check} is new; 1016 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{e868e6fbe}}
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#26 to \#28 (Jira task \emph{Fixes from Ilia's notes on the pull requests 26 to 28}; sections \emph{Metric extraction}, \emph{Experiment flow} and \emph{Code base}): the new metric record is written before the old table of a diagnostic that fails is removed; a whole-number key of a table has no decimals in every run; the warning about a check that raises an error before a search says what can follow; \path{docs/vdf.md} says which vehicle the events of the VDF engine name; 1023 tests}{\path{phase_1/pipeline/}, \path{docs/vdf.md}}{\texttt{b40532af4}}
+\quadrow{30 Dec 2026}{The tax and the subsidy of the municipality (Jira task \emph{Money flows of the municipality}; section \emph{Interfaces of the code changes}, \emph{Money flows}): the package \texttt{zrt.municipality} with the providers of $T$, a linear form of six components, and of $S$, a rate per ride served by class of rides; a check of the metric definitions against the knob domains; the class view of the metrics shows them. Checked on a robotaxi run of the public Melun scenario (section \emph{Experiments}); 1108 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_search_metrics.puml}}{\texttt{43b1d2ead}}
 \tabend
 
 \Needspace*{0.4\textheight}
@@ -1921,6 +1974,7 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 {\raggedright Test game: the container on other processors\par} & {\raggedright Check that the container gives the same search on processors of Intel and of AMD (section \emph{Search driver}, \emph{Same arithmetic} and \emph{Container})\par} & {\raggedright (a) The check \texttt{zrt container check}, 24 runs, on a computer of GitHub. (b) 474 operations of the numerical libraries, and every operation of PyTorch in the check, on six computers of GitHub, compared with the work computer. (c) After the repair: 536 operations with up to 2 million values each and the check, on eight computers; the search of 70 runs of the rows above and the check, on six computers and on the work computer. Code \texttt{94f6f16d7} in (a) and (b), \texttt{e6fbc71a3} in (c)\par} & {\raggedright Computers of GitHub with processors Intel Xeon 6973P-C, 6975P-C, Platinum 8370C and Platinum 8573C, and AMD EPYC 7763, 9V45 and 9V74, 30 Dec 2026: 2~min for a search of 70 runs\par} & {\raggedright (a) Fails: the 24 runs are equal, but one estimate differs in its last digit. (b) Only functions of oneMKL's vector library, and the distances computed with them, differ, and only on processors of AMD. (c) Passes: every operation and every search is equal to the last digit on all computers\par} & {\raggedright done\par} \\
 {\raggedright Test game: runs that fail\par} & {\raggedright Check that the search completes when runs fail (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$: \path{examples/game/experiment_robust_fail10.yaml}, with \texttt{-{}-fail-fraction 0.1}; code \texttt{d87e2c1f6}\par} & {\raggedright 150 game runs on the work computer, 22 Dec 2026: 21 min. 8 runs failed, as the rule of the game host draws them: runs 3, 33, 41, 45, 67, 78, 91 and 101\par} & {\raggedright Passes: the search completes with 142 completed runs, 44 policies and a front of 2 policies. A first run, before the rule of the first design changed, found a defect: after the 2 failed runs of the first design, the search ran 40 space-filling runs as a second design. Commit \texttt{d87e2c1f6} fixes it: the first design runs once. On macOS, with torch 2.16.0 and BoTorch 0.19.0, the same eight runs fail and the front has 5 policies (Ilia, 29 Dec 2026)\par} & {\raggedright done\par} \\
 {\raggedright Pilot: reference run without the robotaxi\par} & {\raggedright Check that the mode shares become stable with network calibration off, close to the supplier's calibrated run (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, network calibration off, the supplied population, a 10\,\% sample (the run file gave $s = 1$; no kept output is divided by $s$); 41 iterations (0 to 40), seed 1, 48 cores on the public share, wall-time limit 8~h; outputs kept: \path{modestats.csv}, \path{scorestats.csv}; jar at code \texttt{96250dfae}, package \texttt{zrt} at \texttt{efabdadb7}\par} & {\raggedright One run on the public share, 29 Dec 2026: 1~h~34~min on 48 cores, peak memory 28 GiB\par} & {\raggedright Passes. Over iterations 31 to 40, each mode share moves by at most 0.035 points (bike). At iteration 40, each mode share differs from the stored run by at most 0.151 points (car)\par} & {\raggedright done\par} \\
+{\raggedright Test: the tax and the subsidy on a robotaxi run\par} & {\raggedright Check that the providers of $T$ and $S$ read the robotaxi files that a run writes, and that their quantities agree with MATSim's own statistics (section \emph{Interfaces of the code changes}, \emph{Money flows})\par} & {\raggedright The Java test \texttt{testDrt} of the module \texttt{core}: the public Melun scenario at $s = 0.1$, two robotaxi services of 50 vehicles each, 3 iterations; code \texttt{c1bb8f7d7}. The three files come from the analysis tools on the events of the last iteration\par} & {\raggedright One simulation on a work computer, 30 Dec 2026: 47 s\par} & {\raggedright Passes. The files have the columns, the units and the activity types that the providers expect; no activity lacks a start or an end. Vehicle-km 15{,}164.2, of which 4{,}873.2 empty, and 3{,}922 rides served: equal to MATSim's vehicle and customer statistics. 796 of the 4{,}718 ride records are requests that no vehicle served. The hours of driving, of stops and of waiting (639.4, 31.8 and 728.9) sum to the 1{,}400 service hours of the fleet. 7{,}620 stops serve 7{,}844 pick-ups and drop-offs\par} & {\raggedright done\par} \\
 \tabend
 
 \subsection{Acceptance of the pilots}

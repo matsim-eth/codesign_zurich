@@ -18,6 +18,7 @@ the folder `phase_1/pipeline` of the repository, unless the text says another pl
 | executor | `zrt.executor` | writes the Slurm job script, submits it, follows it, writes the run record; runs many jobs at once | Run executor |
 | metrics | `zrt.metrics` | calls the providers of the metric owners and applies the scheme of `scoping.tex` | Metric extraction |
 | search | `zrt.search` | the nested Bayesian search with BoTorch | Search driver |
+| municipality | `zrt.municipality` | the tax and the subsidy of the municipality, and a check of their forms against the knob domains | Interfaces of the code changes, Money flows |
 | flow | `zrt.flow`, `zrt.report` | drives one experiment: checks, reference run, runs, metrics, search; calls the report builder | Experiment flow, Report builder (the hook only) |
 | container | `zrt.container` | runs an experiment in a container image, so that every computer gives the same result | Search driver, *Container* |
 | command line | `zrt.cli` | the command `zrt` | none (a tool of the pipeline) |
@@ -885,6 +886,81 @@ With `-v` before the command (`zrt -v report ...`), an error of the report build
 
 Check: `python -c "from zrt.report import load_report_builder; load_report_builder('my_report:MyReport'); print('OK')"`
 prints `OK`. After `zrt report`, the file `report.txt` is in `<results_store_dir>/experiments`.
+
+### 4.5 The tax and the subsidy of the municipality
+
+`zrt.municipality` holds the providers of the tax `T` and of the subsidy `S` (Ilia; `phase_1/spec.tex`,
+*Interfaces of the code changes*, *Money flows*). The rates are the knobs `tax_rates` and `subsidy_rates` of the
+run file, which need no applier (section 4.1). The form and its parameters are in the metric definitions. All
+values below are illustrative.
+
+```yaml
+# in metric_definitions.yaml
+money_flows:
+  vat_rate: 0.081
+  tax:
+    provider: "zrt.municipality.money_flows:Tax"
+    form: linear
+    params:
+      components: [fixed, per_vehicle, per_waiting_hour, per_stop]   # one rate of tax_rates each, in this order
+      private_links: ["12345"]       # links off public ground, for example a depot: waiting and stops are free
+  subsidy:
+    provider: "zrt.municipality.money_flows:Subsidy"
+    form: per_ride
+    params:
+      classes:                        # one rate of subsidy_rates each, in this order
+        - name: night
+          time_window: {start_s: 79200, end_s: 86400}
+  incentives: null                    # a search needs an entry for each of the five flows (section 4.3)
+  revenue: null
+  operating_cost: null
+```
+
+The tax is the sum of rate times quantity over its components:
+
+| Component | Rate | Quantity of the run | Charges |
+|---|---|---|---|
+| `fixed` | CHF per day | 1 | the use of public ground |
+| `per_vehicle` | CHF per vehicle and day | the knob `fleet_size`, the real fleet | the use of public ground |
+| `per_waiting_hour` | CHF per vehicle-hour | the hours that vehicles wait on public ground | the use of public ground |
+| `per_stop` | CHF per stop | the stops for passengers on public ground | the use of public ground |
+| `per_vehicle_km` | CHF per vehicle-km | the vehicle-km, empty ones included | driving |
+| `per_empty_vehicle_km` | CHF per vehicle-km | the vehicle-km without a passenger, on top of `per_vehicle_km` | driving |
+
+- **Outputs read:** `eqasim_drt_vehicle_movements.csv` and `eqasim_drt_vehicle_activities.csv` for the tax,
+  `eqasim_drt_passenger_rides.csv` for the subsidy. The model writes them when `eqasim.analysisInterval` > 0. List
+  them in `outputs_to_keep`. Every robotaxi service of the run counts, at any time of the run.
+- **Sample size:** both providers return the amount of the simulated run, so both flows keep `extensive: true`,
+  the default. The fixed fee and the fee per vehicle are lump sums: the provider multiplies them by the sample
+  size, and the record holds them whole, as section 4.3 asks of a flow with a lump sum and other terms. Do not
+  set `extensive: false` for this tax, even when it holds only the fixed fee.
+- **No robotaxi:** for a run with a fleet of 0 or an empty service area, the core calls neither provider: the
+  tax and the subsidy are 0, the fixed fee included.
+- **Waiting and stops:** waiting is an activity of type `DrtStay` and a stop one of type `DrtBusStop`
+  (`waiting_types`, `stop_types`). All waiting counts, also before the first ride of a vehicle and after its last
+  one. A stop is one stop of a vehicle, which may serve several passengers. With a rate on waiting or on stops,
+  an activity of a type in neither list is an error, unless `other_types` names it.
+- **Open activities:** with a rate on waiting, a waiting activity on public ground without a start or an end
+  time needs `day_start_s` or `day_end_s`.
+- **Vehicle-km:** those of the whole run, added with `math.fsum`, as the waiting hours are: the order of the
+  lines does not change an amount. A movement gives one distance, so the two rates per vehicle-km have no area. A movement that the run does not finish has no count of passengers: it pays the rate per vehicle-km, not
+  the rate per empty vehicle-km.
+- **Subsidy:** a class of rides may have a `time_window` on the departure (`start_s` <= departure < `end_s`; the
+  departure is the time at which the person starts to wait), an `origin_polygon` and a `destination_polygon`
+  (points `[x, y]` in the coordinates of the scenario; a point on an edge may fall on either side). Without
+  `classes`, one rate holds for every ride. A ride in several classes gets the rate of each. Only rides that a
+  vehicle picked up count. A ride that the run does not finish has no destination: it is in no class with a
+  `destination_polygon`.
+- **Errors:** a negative rate, a wrong number of rates, an unknown parameter, or a missing value in a column that
+  the model always writes is an error of the provider. The run then has no money flows, and the metric record
+  gives the reason (section 4.3).
+
+Check before an experiment: `python -m zrt.municipality metric_definitions.yaml knob_domains.yaml` prints `OK`, or
+one line per problem. It checks the form and its parameters, `extensive`, the number of rates against the
+dimension of the knob, that the rates cannot be negative, the knob `fleet_size` for the fee per vehicle, and that
+each of the two providers stands under its own flow. It checks the tax and the subsidy only: the pre-flight
+check of a search asks for the entries of the other flows. A provider sees the rates only after a run, so run
+this check first.
 
 ## 5. Notes
 
