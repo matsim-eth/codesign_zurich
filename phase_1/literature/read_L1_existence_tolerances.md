@@ -6,7 +6,8 @@ W6 (Qiu 2013, §2 with Theorem 2.1), W7 (Hamel et al. 2014). No PDF downloaded; 
 *Needs a download*. The main session checked W6, Theorem 2.1, and its use for the claim in the source; it did not
 check W3 and W5: section *Checks by the main session (22 Dec 2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review of
 pull request #6): *The claim* states assumption (A) and where the scoping states it; *My checks*, item 8, states the
-limit of the numerical check.
+limit of the numerical check. Updated 30 Dec 2026 (Jira ZRT-35): *The claim* states how the relation of the scoping
+differs from <_δ since that day.
 
 - Task: is the proposition below already published, and where (paper, statement number, page)?
 - Rules of this record: every fact has its location; each work has its evidence basis and its URL; "my reading"
@@ -23,9 +24,15 @@ limit of the numerical check.
   This record states (A) itself, so that it holds whatever the order of the merges.
 - Let δ ∈ ℝ^k, δ > 0, e_i the i-th unit vector. For 𝒜, ℬ ⊆ ℝ^k:
   𝒜 <_δ ℬ ⟺ ∃i ∈ {1,…,k} : 𝒜 + δ_i e_i ⊑ ℬ ⟺ ∃i ∀a ∈ 𝒜 ∃b ∈ ℬ : a + δ_i e_i ≤ b.
-- P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)}. The scoping defines the same set, with ⊏_δ for <_δ,
-  in section *Target*, lines 67–73, since commit f592b0d98 (22 Dec 2026): on `ZRT-66-test-game` and on the branches
-  built on it.
+- P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)}. From commit f592b0d98 (22 Dec 2026) to 30 Dec 2026, the
+  scoping defined the same set, with ⊏_δ for <_δ.
+- Since 30 Dec 2026, the scoping (*Target*) uses a wider relation:
+  𝒜 ⊏_δ ℬ ⟺ 𝒜 ⊑ ℬ ∧ ∃i ∃b ∈ ℬ ∀a ∈ 𝒜 : a_i + δ_i ≤ b_i.
+  - Let 𝒜 ≠ ∅ be compact. Then 𝒜 <_δ ℬ ⟹ 𝒜 ⊏_δ ℬ: take a ∈ 𝒜 with the largest a_i. The converse fails: for
+    𝒜 = {(0, 1)}, ℬ = {(0, 1), (1, 0)} and δ = (½, ½), 𝒜 ⊏_δ ℬ, but not 𝒜 <_δ ℬ.
+  - The claim below holds for ⊏_δ too, by the same potential (*My checks*, items 1 to 4), because 𝒜 ⊏_δ ℬ gives
+    max_𝒜 F_j ≤ max_ℬ F_j ∀j and max_𝒜 F_i + δ_i ≤ max_ℬ F_i. The proof for ⊏_δ is checked in Lean
+    (`phase_1/lean-audit/target-existence/`).
 - Claim: (A) ∧ Q_ε ≠ ∅ ∧ inf F_j > −∞ ∀j ⟹ (i) P_{ε,δ} ≠ ∅; (ii) ∀x_M ∈ Q_ε ∖ P_{ε,δ} ∃x′_M ∈ P_{ε,δ} :
   O_ε(x′_M) <_δ O_ε(x_M); (iii) P_ε ⊆ P_{ε,δ}.
 - Without (A) the claim fails (my check, 29 Dec 2026). Let BR_ε(x_M) = ∅ for some x_M ∈ X_M, for example with

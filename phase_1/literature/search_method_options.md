@@ -8,7 +8,9 @@ sources on 11 Dec 2026. The decisions of the Jira epic *Search method* were take
 names, in its section *Checks by the main session (22 Dec 2026)*, the claims that the main session checked. On
 29 Dec 2026 (Jira ZRT-81, review of pull request #6), the section *Is the problem already solved?* was corrected:
 it states the assumption (A); the row of MO-BBO follows record B2; the line on one leader objective says that B3
-read its source in part.
+read its source in part. On 30 Dec 2026 (Jira ZRT-35), the third round added twelve works on the pessimistic rule, the
+margin of the constraints and the noise of a run (records L2, L3, D3 and D4). It updated *Is the problem already
+solved?*, *Decision 1*, *Works read from local PDFs* and *Leads not read*, and added *The noise of a run*.
 
 Notation as in `phase_1/scoping.tex`, *Target*: municipality x_M, operator x_O, profit Π, objectives F (k = 4),
 constraints G, ε-best responses BR_ε, worst answers W_ε, fronts of worst outcomes O_ε, feasible policies Q_ε, front
@@ -28,15 +30,17 @@ of policies P_ε.
 
 ## Is the problem already solved?
 
-- No, in the works read up to 22 Dec 2026. None combines a leader with several objectives, an operator whose best
+- No, in the works read up to 30 Dec 2026. None combines a leader with several objectives, an operator whose best
   response needs the expensive, noisy simulator, and constraints (record A, *Answer*; A2, *Answer*; B, item 10; C,
   *Is it solved?*). The second round confirms it: no work read in it has a leader with several objectives, an
   operator that answers within ε of its best profit, the pessimistic rule over those answers, expensive noisy runs
   and a Bayesian search together (A3, item 1; A4, A5, C2 and C3, first bullet; B2, items 1, 6 and 16; B3, item 1;
-  D2, item 1).
+  D2, item 1). Nor does a work of the third round: none compares sets of worst outcomes of a follower's near-best
+  responses (L2, *Answer*, (f); L3, *Answer*, (d)), and the two Bayesian searches have one objective (D3, W6 and W7).
 - For one leader objective, the rule is published: the worst objective over the ε-optimal answers, with the
   constraints at every such answer (Beck, Ljubić, Schmidt 2023, Problem (9), p. 9: B3, work 1; C-NRB of Besançon,
-  Anjos, Brotcorne 2024, Eq. (4): C2, S2). No work read extends it to several leader objectives (B3, item 14; C2,
+  Anjos, Brotcorne 2024, Eq. (4): C2, S2). Wiesemann et al. 2013 (p. 365: L2, W1) have the constraints at every
+  ε-best response, with the strict ε-set. No work read extends the rule to several leader objectives (B3, item 14; C2,
   *Answer*). B3 read the survey of Beck et al. 2023 in part (pp. 1–29, 32, 36–43), so its item 14 holds for those
   pages only.
 - The closest works:
@@ -55,19 +59,23 @@ of policies P_ε.
 - Two MATSim works alternate one optimisation step with one simulation run. Ma and Chow 2022 converge in 10
   iterations for one planner with one objective. In Shanahan 2025, a Master's thesis, the optimiser did not find
   the operators' best responses (p. 110). Neither has a regulator with several objectives (A, entries 5 and 7).
-- Existence (22 Dec 2026). Let (A) be the assumption: ∀x_M ∈ X_M, X_O(x_M) is non-empty and compact, and Π(x_M, ·)
-  and F(x_M, ·) are continuous. `scoping.tex`, *Target*, states (A) since commit f92454928 (lines 53–54); on
-  29 Dec 2026 it is on the branches `ZRT-69-polish` and `ZRT-66-test-game`, not on `cmdp_codesign`. C2 and L1 state
-  (A) themselves (C2, *The study's problem*; L1, *The claim*). Under (A), P_ε can be empty, even with k = 1. The
-  strict set {Π > max Π − ε} gives existence for k = 1 when ε > 0, X_M is compact, Π, F and G are jointly
-  continuous, X_O(·) is continuous with non-empty compact values and the feasible set is non-empty; the result uses
-  the supremum of F over the strict set, not W_ε (C2, *My checks*, items 2–3; both checked by the main session).
+- Existence. Let (A) be the assumption of `scoping.tex`, *Target*: ∀x_M ∈ X_M, X_O(x_M) is non-empty and compact, and
+  Π(x_M, ·) and F(x_M, ·) are continuous. Under (A), P_ε can be empty, even with k = 1 (C2, *My checks*, item 2; checked
+  by the main session).
+  - *Strict set* {Π > max Π − ε}, ε > 0: a solution exists for k = 1 when all sets are compact, all functions are
+    continuous, X_O does not depend on x_M and one policy is feasible (Wiesemann et al. 2013, Proposition 3.1, p. 365:
+    L2, W1). Without G, the same result is in Caruso et al. 2020, Proposition 3.1 (a), p. 22 (L3, W3). For k > 1, it is our
+    own derivation (L2, *My checks*, item 10).
+  - *Non-strict set*, the study's: the theorem read also needs a strictly quasiconcave profit on a convex set of
+    responses (Caruso et al. 2020, Proposition 3.1 (b), p. 22: L3, W3). The study cannot assume it. So the target keeps
+    the non-strict set, and the tolerance δ gives existence (next bullet).
 - Existence with tolerances. Let δ ∈ ℝ^k, δ > 0, e_i the i-th unit vector, 𝒜 <_δ ℬ ⟺ ∃i : 𝒜 + δ_i e_i ⊑ ℬ, and
   P_{ε,δ} = {x_M ∈ Q_ε : ∄x′_M ∈ Q_ε, O_ε(x′_M) <_δ O_ε(x_M)} (L1, *The claim*). Then
   (A) ∧ Q_ε ≠ ∅ ∧ inf F_j > −∞ ∀j ⟹ (i) P_{ε,δ} ≠ ∅; (ii) ∀x_M ∈ Q_ε ∖ P_{ε,δ} ∃x′_M ∈ P_{ε,δ} :
   O_ε(x′_M) <_δ O_ε(x_M); (iii) P_ε ⊆ P_{ε,δ} (L1, *My checks*, items 1–4). Without (A), BR_ε(x_M) can be empty,
   and (i)–(iii) fail (L1, *The claim*). When outcome sets are not singletons, P_{ε,δ} need not shrink to P_ε as
-  δ → 0 (L1, *My checks*, item 7).
+  δ → 0 (L1, *My checks*, item 7). Since 30 Dec 2026, `scoping.tex` uses the wider relation ⊏_δ; (i)–(iii) hold for it
+  too (L1, *The claim*; proof checked in Lean, `phase_1/lean-audit/target-existence/`).
 - The published result behind it: (i) and (ii) are a direct corollary of Qiu's pre-order principle
   (arXiv:1311.4951v1, Theorem 2.1; journal version J. Math. Anal. Appl. 419, 2014, not read), with η = Σ_j s_j/δ_j
   and s_j(x_M) = max_{x_O ∈ BR_ε(x_M)} F_j(x_M, x_O): each <_δ step lowers η by at least 1 (L1, W6). The main session
@@ -89,6 +97,13 @@ of policies P_ε.
 | A pessimistic front over pairs (x_M, x_O) can be empty with compact domains and continuous functions; with several objectives, a pair on it does not guarantee its policy's outcome | main session's check of the agent's counterexample (C, source 6, check (c)) |
 | A pessimistic leader over a known set of follower rules, for one leader objective; a follower's profit gap can cost the leader an arbitrarily large amount | Zare et al. 2020 (B, work 6) |
 | An inexact follower answer flatters the leader's front | Alves et al. 2021, Tables 1–2, §6.1 (C) |
+| ε has two readings: the leader knows the follower's problem only in part, or the follower does not optimise exactly | Wiesemann et al. 2013, p. 365 (L2, W1) |
+| No published bound chooses ε. An error of at most η in the profit model is covered by ε ≥ 2η | the works of L2 and L3; own derivation (L2, *My checks*, items 5, 6 and 8) |
+| A very small error in the follower's problem can change the leader's result by an amount that does not depend on it | Beck, Bienstock, Schmidt, Thürauf 2023, Result 6, pp. 6–7 (L3, W2) |
+| As ε → 0, the values converge to the exact pessimistic value, but the solutions need not be good under the exact rule | Caruso et al. 2020, Proposition 3.2, p. 23, and Example 3.2, pp. 26–27 (L3, W3) |
+| The componentwise maximum of the worst outcomes, which the search uses to choose policies, is often too conservative. A policy that is best by it lies in P_{ε,δ}; the search finds the others only by chance | Hamel, Löhne 2018, p. 20 (L3, W4); own derivation (L3, *Consequences for the study*, item 4) |
+| The margin of the constraints (probability 0.95 over joint draws of the models) is a case of a published general form, the joint probabilistic performance levels | Paulson, Shao, Mesbah 2021, Definition 1, Eq. 18, p. 3636 (D3, W6) |
+| Designs that passed a margin under the model broke a constraint in new runs: two of three | Kudva et al. 2022, §6.2, pp. 17–18 (D3, W7) |
 | Practice: the best operator point evaluated (Dandl et al., §6.5.4); an ε-stationary equilibrium with residual ≤ 0.03 and optimistic ties (He et al. 2026b, §II-E, §IV) | A |
 
 Options considered:
@@ -97,6 +112,12 @@ Options considered:
 - **ε-rule, optimistic.** The same set; the outcome best for the municipality. The usual choice; the front looks
   better than any single operator answer guarantees.
 - **Best evaluated point** (the fallback). As Dandl et al.: no ε and no tie rule; no guarantee.
+
+What follows for the reports of the experiments (30 Dec 2026; L2, *Answer*, (b) and (c); L3, *Consequences for the
+study*):
+- take ε at least twice the error of the profit model near its maximum;
+- show the front for two values of ε;
+- show, for each policy, the range of F and G over its estimated ε-best responses.
 
 ## Decision 2: the method
 
@@ -147,10 +168,33 @@ Common to every option (records A, B and D):
   `spec.tex`, *Using Euler*).
 - A group share with several runs at a time divides these times by the number of parallel runs.
 
+## The noise of a run
+
+Record D4 (30 Dec 2026). It bears on the noise pilot and on the models of the search.
+
+- **Again the same point, or a new one?** Run the best old point again if this lowers the mean prediction variance over
+  the whole domain at least as much as every new point (Binois et al. 2019, Proposition 3.1, Eq. 8, p. 9). With a
+  constant noise, replicates pay mostly at the edges of the domain (p. 9). This criterion wants a good map of the whole
+  domain. It is not a rule for the check of the final policies.
+- **How many replicates?** No work read gives a minimum number. In an example of Ankenman et al. 2008, 10 replicates
+  raise the mean-square error by at most about 6 % (Fig. 1, p. 366). In their queue example, 20 replicates gave a
+  variance of about 15 where the true one is 34 (Fig. 3, p. 369).
+- **Size of the noise in MATSim** (Horni et al. 2011: car traffic of Zurich, 10 % sample, 10 seeds, no mode choice). The
+  standard deviation is 0.127 % of the mean for the mean score of all agents (p. 10), and 9 to 13 % for the volume of one
+  link in one hour (median, Fig. 4, p. 14). So a metric over few people or few hours can be very noisy.
+- **One run per strategy is not enough to learn the noise** (own calculation, D4, C2; repeated by the main session with a
+  separate script). With 60 single runs and 6 inputs, the profit model of the search finds 9 to 75 % of the true standard
+  deviation of the noise. A bound that claims 95 % then holds at 56 to 88 % of the strategies already run. With the
+  noise given by a pilot, it holds at 91 to 95 %.
+- **Advice for the noise pilot** (own judgement, D4, *Answer*, (c)): 6 strategies with 5 seeds each, three with spare and
+  three with scarce capacity. Add 10 runs with other random numbers in the mode choice and 5 more reference runs: 45 runs
+  in all, at least 70 hours on 48 cores. Then give the measured noise to the models of the search.
+
 ## Works read from local PDFs
 
 All are stored in `data/literature/`, which git ignores, one folder per work. The rows from Huo et al. 2025 on were
-read in the second round (22 Dec 2026); all of them in full, unless the row says otherwise.
+read in the second round (22 Dec 2026), and the rows from Wiesemann et al. 2013 on in the third round (30 Dec 2026); all
+of them in full, unless the row says otherwise.
 
 | Work | Record |
 |---|---|
@@ -174,6 +218,18 @@ read in the second round (22 Dec 2026); all of them in full, unless the row says
 | Borrero, Prokopyev and Sauré 2019, Operations Research 67(1) (copy of the NSF repository) | B3, work 2 |
 | Deb et al. 2023, IEEE TEVC 27(3) (authors' preprint) | C2, work 3 |
 | Wang, Ehrgott, Dirks and Gupta 2014, Transportation Research Procedia 3 (authors' manuscript) | C3, work 4 |
+| Wiesemann, Tsoukalas, Kleniati and Rustem 2013, SIAM Journal on Optimization 23(1) (repository copy) | L2, W1 |
+| Antoniou, Sinha and Papa 2024, Operations Research Perspectives 13, 100315 | L2, W2 |
+| Zemkoho 2016, Set-Valued and Variational Analysis 24(3) (preprint) | L2, W3 |
+| Beck, Ljubić and Schmidt 2023, *A brief introduction to robust bilevel optimization*, arXiv:2211.16072 | L3, W1 |
+| Beck, Bienstock, Schmidt and Thürauf 2023, arXiv:2202.01033 | L3, W2 |
+| Caruso, Lignola and Morgan 2020, in *Bilevel Optimization*, Springer (working paper CSEF 541) | L3, W3 |
+| Hamel and Löhne 2018, Mathematical Methods of Operations Research 88(3) (preprint) | L3, W4 |
+| Paulson, Shao and Mesbah 2021, probabilistically robust Bayesian optimisation (PRBO; repository copy) | D3, W6 |
+| Kudva et al. 2022, constrained adversarially robust Bayesian optimisation (CARBO; repository copy) | D3, W7 |
+| Binois, Huang, Gramacy and Ludkovski 2019, Technometrics 61(1) (preprint) | D4, W1 |
+| Ankenman, Nelson and Staum 2008, Winter Simulation Conference (the journal version of 2010 not read) | D4, W2 |
+| Horni, Charypar and Axhausen 2011, Swiss Transport Research Conference | D4, W3 |
 
 ## Leads not read
 
@@ -184,3 +240,21 @@ full).
   (A, *Leads not read*). Record A4, work 6 (22 Dec 2026): not located.
 - Pilecka 2016: set orders for non-unique follower answers (C, source 7). Record C2, work 1 (22 Dec 2026): not read,
   a print thesis with no repository copy; a substitute (S1) read instead; listed under its *Needs a download*.
+- No open copy found on 30 Dec 2026; each needs the ETH licence or the authors:
+
+| Work | DOI | Why it may matter |
+|---|---|---|
+| Loridan and Morgan 1996, J. Global Optim. 8, 263–287 | 10.1007/BF00121269 | the pessimistic problem as a limit of optimistic ones |
+| Lignola and Morgan 2017, J. Optim. Theory Appl. 173, 183–202 | 10.1007/s10957-017-1085-4 | what the limits of the ε-solutions mean |
+| Zare, Özaltın and Prokopyev 2018, J. Global Optim. 71, 91–113 | 10.1007/s10898-017-0549-2 | a tolerance relative to the range of the follower's objective |
+| Cao and Leung 2002, Eur. J. Oper. Res. 140(1), 134–141 | 10.1016/S0377-2217(01)00225-9 | a rule between the optimistic and the pessimistic one |
+| Dogan, Prestwich and O'Sullivan 2025, LNCS 16468, 235–249 | not known | a risk-averse leader with several objectives |
+| Jalali, Van Nieuwenhuyse and Picheny 2017, Eur. J. Oper. Res. 261(1), 279–301 | 10.1016/j.ejor.2017.01.035 | replicates in optimisation when the noise changes with the point |
+| Ankenman, Nelson and Staum 2010, Oper. Res. 58(2), 371–382 | 10.1287/opre.1090.0754 | the journal version of the conference paper of 2008 |
+| Gu, Li, Saberi and Liu 2024, Transp. Sci. 58(4), 860–875 | 10.1287/trsc.2023.0485 | noise that changes with the point, in transport simulation |
+| Huo, Liu, Chen, Cheng and Meng 2023, Transp. Res. B 169, 1–28 | 10.1016/j.trb.2023.01.003 | Bayesian optimisation of congestion pricing |
+| Sinha, Malo, Deb, Korhonen and Wallenius 2016, IEEE Trans. Evol. Comput. 20(2), 199–217 | 10.1109/TEVC.2015.2443057 | several leader objectives with uncertainty about the follower's decisions |
+
+- The records L2, L3 and D4 end with the new leads of the third round. The first two are Loridan and Morgan 1992 (L3:
+  the original existence result for the strict ε-set) and a MATSim working paper of August 2011 on the variability of its
+  results (D4; open access).

@@ -2,12 +2,14 @@
 
 Status (22 Dec 2026): done. Access checked for all eight works of the prompt; none has an open HTML full text (see
 *Works chosen*). Read in full: work 3 (Deb et al. 2023, from the downloaded preprint, a PDF; entry under *Entries from
-the downloaded PDFs*). Not read: works 1, 2 and 4–8 (*Needs a download*). Read instead, as open substitutes: S1 (Som
+the downloaded PDFs*). Not read: works 1, 2 and 5–8 (*Needs a download*). Read instead, as open substitutes: S1 (Som
 et al. 2025, in full), S2 (Besançon et al. 2024, in part: abstract, §1, §2, §6, §7), S3 (Liu et al. 2018, in full).
 No browser page entered this record: the one tab opened was refused and closed. The main session checked items 2 and
 3 of *My checks* and load-bearing claims of S1, S2 and S3 in the sources: section *Checks by the main session (22 Dec
 2026)*. Updated 29 Dec 2026 (Jira ZRT-81, review of pull request #6): *The study's problem* names the assumption (A)
-and says where the scoping states it.
+and says where the scoping states it. Updated 30 Dec 2026 (Jira ZRT-35): work 4, Wiesemann et al. 2013 and Zemkoho
+2016 are read in record L2, Caruso et al. 2020 and Hamel, Löhne 2018 in record L3. The points of this record that they
+settle are corrected at their place, with this date.
 
 - Topic: the theory behind the study's best-response rule (decision 1 of 11 Dec 2026): the pessimistic ε-rule
   with several leader objectives, set orders between sets of outcomes, existence of solutions, a leader
@@ -47,7 +49,7 @@ HTML works were read in their place, as substitutes, because they answer the sam
 | 1. Pilecka 2016, dissertation, TU Bergakademie Freiberg | print only: ix + 123 pp.; Deutsche Nationalbibliothek (DNB) record with a table of contents only; no repository copy found | not read; substitute S1 |
 | 2. Mejía-de-Dios et al. 2023, IEEE TSMC 53(9) | IEEE Xplore 10121701 only; the browser pane refused the site ("not approved for tool access") | not read |
 | 3. Deb et al. 2023, IEEE TEVC 27(3) | IEEE Xplore 9766417; open preprint PDF on the second author's page | read in full from the downloaded preprint (PDF round) |
-| 4. Antoniou, Sinha, Papa 2024, Oper. Res. Perspect. 13 | ScienceDirect, OA; HTTP 403 to scripts | not read |
+| 4. Antoniou, Sinha, Papa 2024, Oper. Res. Perspect. 13 | ScienceDirect, OA; HTTP 403 to scripts; open copy in the repository EconStor | read in full on 30 Dec 2026: record L2, W2 |
 | 5. Mersha and Dempe 2006, Appl. Math. Comput. 180(1) | ScienceDirect (ETH licence); not tried beyond the DOI | not read; substitute S2 for the coupled constraint |
 | 6. Cao and Leung 2002, EJOR 140(1) | ScienceDirect (ETH licence) | not read |
 | 7. Eichfelder 2008, Springer, Chapter 7 | Springer chapter PDF, served under the ETH licence | not read |
@@ -220,8 +222,9 @@ with solution set Ψ(x) (§1, Eqs. (1)–(2)). Pessimistic problem: min_{x∈X} 
 - Loridan and Morgan's regularised problem (§4.3, Eq. (10)): min_{x∈X} sup_{y∈Ψ(x,ε)} F(x, y), with Ψ(x, ε) the
   ε-solutions of the follower's problem, ε > 0.
 - Wiesemann et al.'s ε-approximation (§4.3): min_{x∈X} f(x) s.t. g(x, y) ≤ 0 ∀y ∈ Y_ε(x), for a follower who
-  maximises h over a fixed set Y. The survey prints Y_ε(x) = {z ∈ Y : h(x, z) < h(x, z′) + ε ∀z′ ∈ Y}. For a
-  maximiser this direction looks wrong (my check); the strict inequality is the point to check in the source.
+  maximises h over a fixed set Y. The survey prints Y_ε(x) = {z ∈ Y : h(x, z) < h(x, z′) + ε ∀z′ ∈ Y}. This set is as
+  in the source, where the follower minimises h, and the inequality is strict (Wiesemann et al. 2013, p. 365; record
+  L2, W1, item 3; corrected 30 Dec 2026).
 - Applications (§5): risk-averse second-best toll pricing with user-equilibrium flows (Ban et al.) is an
   independent pessimistic problem; principal–agent problems; interdiction games.
 - No leader with several objectives: only pessimistic semivectorial problems (several follower objectives) are
@@ -229,12 +232,15 @@ with solution set Ψ(x) (§1, Eqs. (1)–(2)). Pessimistic problem: min_{x∈X} 
 
 **For us (my reading).**
 - The study's rule with k = 1, no G and X_O(x_M) = X_O is Loridan and Morgan's ε-regularised pessimistic problem
-  (Eq. (10)), and the study's Q_ε is Wiesemann et al.'s ε-approximation with a dependent follower. Both are established since 1989
-  and 2013 respectively. Decision 1 is a multi-objective version of them.
-- Existence of P_ε is not guaranteed by (A) alone (§3.1, for k = 1, ε = 0). Two points to check
-  in the primary sources (my reading, not from the survey): the strict ε-set {Π > max Π − ε} gives a lower
-  semicontinuous response map under joint continuity, which is the usual route to existence; the study's non-strict
-  set does not have this property in general. So the strict form of BR_ε may be the safer definition.
+  (Eq. (10)). The study's Q_ε is Wiesemann et al.'s ε-approximation with two differences: their ε-set is strict, and
+  their follower's set does not depend on x (p. 365; record L2; corrected 30 Dec 2026). The two rules are known since
+  1989 and 2013. Decision 1 is a multi-objective version of them.
+- Existence of P_ε is not guaranteed by (A) alone (§3.1, for k = 1, ε = 0). Checked in the sources on 30 Dec 2026:
+  - the strict ε-set {Π > max Π − ε} gives existence for k = 1 without convexity (Wiesemann et al. 2013, Proposition
+    3.1, p. 365: record L2; Caruso et al. 2020, Proposition 3.1 (a), p. 22: record L3);
+  - for the non-strict set, the study's, Caruso et al. also need a strictly quasiconcave profit on a convex set of
+    responses (Proposition 3.1 (b), p. 22).
+  - The scoping keeps the non-strict set; there, the tolerance δ gives existence (record L1).
 - It does not solve the study's problem: one leader objective, no noise, no simulator.
 
 ### Works 1–8 of the prompt: not read
@@ -273,11 +279,11 @@ from dblp; IEEE Xplore 9766417).
 
 **4. Antoniou, M., Sinha, A., Papa, G. (2024).** *δ-perturbation of bilevel optimization problems: an error bound
 analysis*. Oper. Res. Perspect. 13, 100315, doi:10.1016/j.orp.2024.100315; open access (DOAJ record).
-- Evidence basis: not read. ScienceDirect answers HTTP 403 to scripts. No preprint found; the authors'
-  institutional page links only to the DOI.
-- Why still needed: error bounds between a perturbed follower and the optimistic or pessimistic problem, one
-  leader objective (record C, *Leads not read*). It bears on decision 1 only if the study replaces BR_ε by a
-  perturbed follower.
+- Evidence basis: read in full on 30 Dec 2026 from the open copy in the repository EconStor; its entry is in record
+  L2, W2.
+- What it gives, for one leader objective: at a fixed x, the answer of the perturbed follower is a worst one for the
+  leader among near-optimal answers (p. 6). The printed error bound, Eq. (29) (p. 6), is false in general (record L2,
+  *My checks*, item 4). It bears on decision 1 only if the study replaces BR_ε by a perturbed follower.
 
 **5. Mersha, A. G., Dempe, S. (2006).** *Linear bilevel programming with upper level constraints depending on the
 lower level solution*. Appl. Math. Comput. 180(1), 247–254, doi:10.1016/j.amc.2005.11.134.
@@ -421,9 +427,11 @@ search of the text).
   minimum is attained when the feasible set is non-empty. Correct. It needs more than assumption (A) (X_M
   compact, joint continuity, X_O(·) continuous) and uses the supremum, not W_ε.
 - Known in the literature: pessimistic problems without a solution, Lucchetti, Mignanego, Pieri 1987 (S3, §3.1, seen
-  in the source). Regularisation by ε-solutions: Loridan and Morgan (S3, §4.3, Eq. (10)); the primary source of the
-  existence results is Loridan and Morgan 1989, "ε-regularized two-level optimization problems: approximation and
-  existence results" (S2, ref. [18]). Whether their ε-set is strict is not checked: lead to obtain.
+  in the source). Regularisation by ε-solutions: Loridan and Morgan (S3, §4.3, Eq. (10)). Caruso et al. 2020 (p. 15;
+  record L3, W3) credit two papers of theirs. For the non-strict set: *New results on approximate solution in two-level
+  optimization*, Optimization 20, 819–836, 1989. For the strict set, without convexity: *On strict ε-solution for a two
+  level optimization problem*, 1992. S2 cites a third one, *ε-regularized two-level optimization problems:
+  approximation and existence results*, 1989 (ref. [18]). None of the three is read (corrected 30 Dec 2026).
 - S1, seen in the source: §2 defines A ≤^u_C B ⟺ B − C ⊇ A, which is the study's ⊑ for C = ℝ^k_+; Definition 8(ii)
   (global u-minimal); Proposition 11 (k = 1, converse for closed-valued F(x, ψ(x))). Correct as recorded.
 - S2, seen in the source: Z(x; δ) with the non-strict f(x, y) ≤ φ(x) + δ; NRB constraint (3e); C-NRB (4a)–(4g);
@@ -455,10 +463,12 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
    Π(x_M, x_O) − v(x_M) > −ε. So x_M ↦ sup F(x_M, B̃_ε(x_M)) and x_M ↦ sup G_j(x_M, B̃_ε(x_M)) are lower
    semicontinuous. The feasible set is closed and the minimum is attained when the feasible set is non-empty. In
    item 2, B̃_1(x) = [0, 1/2) ∀x, the value is x + 1/2, and x = 0 is optimal. Regularised ε-problems are the usual
-   route to existence for pessimistic problems (S3, §3.1 and §4.3). I did not check whether the cited works use the
-   strict inequality.
-4. **k > 1 is open here.** Existence of u-minimal policies needs a set-valued analogue of item 3, for example an
-   existence theorem of set optimisation (Kuroiwa 2003, S1 ref. [14]; Pilecka 2016). Not derived.
+   route to existence for pessimistic problems (S3, §3.1 and §4.3). Wiesemann et al. 2013 use the strict inequality
+   (p. 365; record L2, W1, items 3 and 4; checked 30 Dec 2026).
+4. **k > 1.** With the strict set, u-minimal policies exist: derived on 30 Dec 2026 in record L2, *My checks*, item 10,
+   for a compact metric X_M and a compact X_O that does not depend on x_M, and separately in record L3 (W3, *Use for the
+   study*), for X_O(·) continuous. No published theorem for it is read; candidates are Kuroiwa 2003 (S1, ref. [14]) and
+   Pilecka 2016.
 5. **The computed front is never empty.** ⊏ is irreflexive and transitive: A ⊏ B ⊏ C ⟹ A ⊑ C, and C ⊑ A would give
    C ⊑ B. So every finite non-empty set of evaluated policies has ⊏-minimal elements. Item 2 matters for the meaning
    of the target and for convergence of the estimates, not for the computed front.
@@ -484,11 +494,11 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
   conservative.
 - **Protecting G matters in practice:** 57 of 100 optimistic solutions of linear test problems violated a leader
   constraint for a near-optimal follower, already at δ = max(0.05, 0.01 · opt(L)) (S2, §6.4).
-- **Existence: a change to consider.** Under (A), P_ε can be empty, even with k = 1, h = 0 and
+- **Existence.** Under (A), P_ε can be empty, even with k = 1, h = 0 and
   jointly continuous Π and F (*My checks*, item 2). The strict set {Π > max Π − ε} gives existence for k = 1 when
   ε > 0, X_M is compact, Π, F and G are jointly continuous and X_O(·) is continuous with non-empty compact values
-  (*My checks*, item 3). Recommendation: define BR_ε with ">" in `scoping.tex`, or state that P_ε may be empty.
-  Existence for k > 1 remains open.
+  (*My checks*, item 3), and also for k > 1 (item 4). The scoping keeps "≥", states that P_ε can be empty, and claims
+  existence only for the front with the tolerance δ (`scoping.tex`, *Target*, read 30 Dec 2026; record L1).
 - **Methods:** O_ε(x_M) can be replaced by all outcomes of BR_ε(x_M) (*My checks*, item 1). An estimate of W_ε only
   needs to ⊑-cover these outcomes. The front of evaluated policies is never empty (*My checks*, item 5).
 - **For the pilots:** Q_ε shrinks as ε grows. The largest ε with Q_ε ≠ ∅, the "radius of near-optimal feasibility"
@@ -498,8 +508,7 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
 - **Decisions 2–4 are not changed** by these works: their methods need known convex or linear followers (S2, §3),
   and none reports simulation budgets.
 - **Next reads, by value:** Dogan, Prestwich, O'Sullivan 2025 (a risk-averse leader with several objectives, by the
-  authors of record B's work 4, who use BoTorch); Wiesemann et al. 2013 (the ε-approximation and its strict
-  inequality); Pilecka 2016.
+  authors of record B's work 4, who use BoTorch; no open copy found on 30 Dec 2026); Pilecka 2016.
 - **(PDF round) Deb et al. 2023 does not change decision 1.** Its minimum expected deviation (MED) rule keeps the
   leader on the optimistic front and picks the one policy whose follower-induced outcomes stay closest to its
   optimistic outcome (Eqs. (4)–(7), (10), pp. 4–6). It returns one policy, not a front; it has no ε, no noise and no
@@ -509,7 +518,7 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
   appears new" still holds. "Expected" there is not an average (footnote 1, p. 2).
 - **(PDF round) From record B3 (Beck et al. 2023, read in part):** its Problem (9) (p. 9) is the study's rule for
   k = 1 with the non-strict set f ≤ φ + ε, tied to Wiesemann et al. 2013. The survey states no existence theorem for
-  it, so existence of P_ε stays open as above. It knows no rule between optimistic and pessimistic with coupling
+  it; the records L1, L2 and L3 hold the results on existence. It knows no rule between optimistic and pessimistic with coupling
   constraints (§3.5, p. 27; §5 (vii), p. 42): a variant of decision 1 of that kind would be new.
 - **(PDF round) A number to report (my inference):** Deb et al.'s deviation δ (Eq. (4)), with the follower's Pareto
   set replaced by BR_ε(x_M), measures the spread of a policy's outcomes over its ε-best responses. It could be
@@ -517,28 +526,26 @@ My own derivations, not from a source. Notation as in *The study's problem*. Let
 
 ## Leads not read
 
+Read since then, on 30 Dec 2026: Wiesemann et al. 2013 and Zemkoho 2016 (its preprint) in record L2; Caruso, Lignola,
+Morgan 2020 (its working paper) and Hamel, Löhne 2018 (its preprint) in record L3.
+
 | Lead | Where seen | Why it bears on a decision | Access |
 |---|---|---|---|
 | Dogan, V., Prestwich, S. D., O'Sullivan, B. (2025), *A risk-averse approach for the leader in multi-objective bilevel optimization*, LOD 2025, LNCS 16468, 235–249 | "Similar content" on the Springer page of S3, 22 Dec 2026; researchr record (bibliographic data) | a risk-averse leader with several objectives, by the authors of record B's work 4: decisions 1 and 2 | Springer (ETH licence?); a file of the University College Cork repository came up in a search for the title; its identity was not checked |
-| Wiesemann, Tsoukalas, Kleniati, Rustem (2013), *Pessimistic bilevel optimization*, SIAM J. Optim. 23, 353–380 | S2, §1 and §2 (ref. [17]); S3, §3.3 and §4.3 | the ε-approximation with constraints at every ε-optimal follower answer; the strict inequality and existence: decision 1 | SIAM (CAPTCHA in the browser pane per the workstation notes); not tried |
-| Loridan, Morgan (1996), *Weak via strong Stackelberg problem: new results*, J. Glob. Optim. 8, 263–287; and Loridan, Morgan (1989), *ε-regularized two-level optimization problems*, LNM 1405, 99–113 | S2, ref. [25] and [18]; S3, §2.1, §3.1, §4.3 | the ε-regularised pessimistic problem and its existence results: decision 1 | Springer; not tried |
-| Lignola, Morgan (1995), JOTA 84(1), 145–169; (2017), JOTA 173(1), 183–202 | S3, §3.1 | existence, stability and viscosity solutions of pessimistic problems: decision 1 | Springer; not tried |
-| Caruso, Lignola, Morgan (2020), *Regularization and approximation methods in Stackelberg games and bilevel optimization*, in Dempe, Zemkoho (eds), *Bilevel Optimization*, Springer Optim. Appl. 161, 77–138 | web search, 22 Dec 2026 (working paper CSEF 541 as PDF) | a survey of the regularised pessimistic problem: existence for decision 1 | PDF only |
+| Loridan, Morgan (1996), *Weak via strong Stackelberg problem: new results*, J. Glob. Optim. 8, 263–287; and Loridan, Morgan (1989), *ε-regularized two-level optimization problems*, LNM 1405, 99–113 | S2, ref. [25] and [18]; S3, §2.1, §3.1, §4.3 | the ε-regularised pessimistic problem and its existence results: decision 1 | Springer; no open copy of the paper of 1996 found on 30 Dec 2026. Record L3, *Leads not read*, names the two papers that introduce the ε-sets |
+| Lignola, Morgan (1995), JOTA 84(1), 145–169; (2017), JOTA 173(1), 183–202 | S3, §3.1 | existence, stability and viscosity solutions of pessimistic problems: decision 1 | Springer; no open copy of the paper of 2017 found on 30 Dec 2026 |
 | Kuroiwa, D. (2003), *Existence theorems of set optimization with set-valued maps*, J. Inf. Optim. Sci. 24(1), 73–84 | S1, ref. [14] | existence of u-minimal solutions, needed for P_ε with k > 1 | Taylor & Francis; not tried |
-| Hamel, A. H., Löhne, A. (2018), *A set optimization approach to zero-sum matrix games with multi-dimensional payoffs*, Math. Methods Oper. Res. 88(3), 369–397 | S1, ref. [21] | worst-case comparison of sets of vector payoffs in games: decision 1 | Springer; not tried |
-| Zemkoho, A. B. (2016), *Solving ill-posed bilevel programs*, Set-Valued Var. Anal. 24(3), 423–448 | S1, ref. [3] | the set-valued formulation with min and max: decision 1 | Optimization Online PDF |
 
 ## Needs a download
 
-In order of value for decision 1. Sizes from HTTP HEAD requests, 22 Dec 2026.
+In order of value for decision 1. Sizes from HTTP HEAD requests, 22 Dec 2026. Read since then from open copies, on
+30 Dec 2026: Wiesemann et al. 2013 and Antoniou, Sinha, Papa 2024 (record L2).
 
 | Work | URL | Size | Access | Why it is needed |
 |---|---|---|---|---|
 | Pilecka 2016 (work 1) | print thesis; table of contents at `https://d-nb.info/1108810349/04` | contents: 117,147 B; thesis: ix + 123 pp. in print | a loan through the ETH library (DNB and TU Freiberg hold it) | set approach with a vector leader: existence for k > 1 |
 | Dogan, Prestwich, O'Sullivan 2025 (lead) | LNCS 16468, pp. 235–249 (Springer) | unknown | ETH licence, probably | a risk-averse leader with several objectives |
-| Wiesemann et al. 2013 (lead) | SIAM J. Optim. 23(1), 353–380 | unknown | ETH licence | the strict ε-approximation and existence |
-| Cao and Leung 2002 (work 6) | `https://doi.org/10.1016/S0377-2217(01)00225-9` | unknown (ScienceDirect answers 403 to scripts) | ETH licence | partial cooperation between the two rules |
-| Antoniou, Sinha, Papa 2024 (work 4) | `https://doi.org/10.1016/j.orp.2024.100315` | unknown (403) | open access | error bounds of a perturbed follower |
+| Cao and Leung 2002 (work 6) | `https://doi.org/10.1016/S0377-2217(01)00225-9` | unknown (ScienceDirect answers 403 to scripts) | ETH licence; no open copy found on 30 Dec 2026 | partial cooperation between the two rules |
 | Eichfelder 2008, Ch. 7 (work 7) | `https://link.springer.com/content/pdf/10.1007/978-3-540-79159-1_7.pdf` | 957,953 B | ETH licence | coupled constraints, optimistic approach |
 | Mejía-de-Dios et al. 2023 (work 2) | `https://ieeexplore.ieee.org/document/10121701` | unknown (HTTP 202 to scripts) | ETH licence | survey check |
 | Mersha and Dempe 2006 (work 5) | `https://doi.org/10.1016/j.amc.2005.11.134` | unknown | ETH licence | coupled constraints; mostly covered by S2 |

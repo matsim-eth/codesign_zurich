@@ -624,8 +624,9 @@ Only leads that bear on a decision. Nothing below is a finding.
 
 - **Horni, A., Charypar, D., Axhausen, K.W. (2011).** *Variability in transport microsimulations investigated for
   MATSim: preliminary results.* Proceedings of the 11th Swiss Transport Research Conference (STRC). Seen in work 5,
-  *MATSim overview* and reference list: the source of the claim that one seed isolates a policy's effect. Bears on
-  decision 4 (seeds, the noise pilot).
+  *MATSim overview* and reference list. Read in full on 30 Dec 2026: record D4, W3. Work 5 cites it for the claim that
+  one seed isolates a policy's effect. The paper does not make this claim: it varies the seeds with one set of inputs
+  and compares no policies. Bears on decision 4 (seeds, the noise pilot).
 - **Horni, A., Nagel, K., Axhausen, K.W. (2012).** *High-resolution destination choice in agent-based demand
   models.* TRB Annual Meeting preprint 12-1989; VSP WP 11-17. Seen in work 5, *MATSim overview* (cited with the
   same claim). Lower value: the title concerns destination choice.

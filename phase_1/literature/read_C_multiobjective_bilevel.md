@@ -793,8 +793,8 @@ in part: the prose of §1–§5 and of the supplementary material, Tables 1, 2 a
   is a PDF only; listed under its *Needs a download*.
 - **Antoniou, Sinha, Papa 2024**, Operations Research Perspectives 13, 100315: error bounds of the
   δ-perturbation, one leader objective. Open access on ScienceDirect, which blocks automated access; not
-  tried here. Record C2, work 4 (22 Dec 2026): not read, ScienceDirect answers HTTP 403 to scripts and no preprint
-  was found; listed under its *Needs a download*.
+  tried here. Read in full on 30 Dec 2026 from the open copy in the repository EconStor: record L2, W2. Its printed
+  error bound, Eq. (29) (p. 6), is false in general (record L2, *My checks*, item 4).
 
 ## Needs a download
 
