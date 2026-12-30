@@ -375,6 +375,8 @@ A page number marks what a paper says. The rest is my derivation or my reading.
   The form of the tolerance can reverse the order of two decisions (W1, check 5).
 - A share is right only if the operator's indifference grows with his profit. Neither work gives evidence for this.
 - To keep the idea of a share: ε = max{2η, ρΠ_ref}, with Π_ref the best profit at ONE policy, fixed before the search.
+  Lou, Yin and Lawphongpanich 2010 fix their tolerance in this form: a share of the travel time without toll, the same
+  for every toll (p. 20: record A7).
 
 **(c) What to report.**
 - The front for two or more values of ε, from 2η upwards. Next to each policy, the share ε/max Π(x_M, ·), if max Π > 0.
