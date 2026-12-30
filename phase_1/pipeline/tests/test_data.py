@@ -270,6 +270,39 @@ def test_contains_categorical_zones_placement():
     assert not p.contains("grid")
 
 
+@pytest.mark.parametrize("knob, kind", [("tax_rates", "real"), ("subsidy_rates", "real"), ("incentives", "real"),
+                                        ("fleet_size", "integer")])
+def test_a_knob_with_a_sign_refuses_a_negative_lower_bound(knob, kind):
+    with pytest.raises(ValidationError, match=f"knob '{knob}': lower -1.* is negative"):
+        KnobDomain(knob=knob, type=kind, lower=-1, upper=5)
+    with pytest.raises(ValidationError, match=f"knob '{knob}': lower -2.* is negative"):
+        KnobDomain(knob=knob, type=kind, dimension=2, lower=[0, -2], upper=5)
+    KnobDomain(knob=knob, type=kind, lower=0, upper=5)
+    KnobDomain(knob="fare", type="real", lower=-1, upper=5)  # no sign for the fare
+
+
+def test_a_placement_rule_is_one_of_the_choices():
+    p = KnobDomain(knob="start_points", type="placement", choices=["grid", "depot"])
+    assert p.contains({"rule": "grid"}) and not p.contains({"rule": "random"})
+    with pytest.raises(ValidationError, match="knob 'start_points': fixed_value"):
+        KnobDomain(knob="start_points", type="placement", choices=["grid"], fixed_value={"rule": "random"})
+
+
+@pytest.mark.parametrize("v", ["96250dfae\n", "A" * 40 + "\n"])
+def test_code_version_with_a_line_break_is_refused(v):
+    with pytest.raises(ValidationError, match="code_version"):
+        RunSettings(**settings(code_version=v))
+
+
+def test_time_with_a_line_break_is_refused():
+    with pytest.raises(ValidationError, match="is not HH:MM:SS"):
+        Resources(time="04:00:00\n")
+
+
+def test_code_version_is_stored_in_lower_case():
+    assert RunSettings(**settings(code_version="96250DFAE")).code_version == "96250dfae"
+
+
 def make_domains() -> KnobDomains:
     return KnobDomains(
         experiment="e1",
@@ -567,7 +600,7 @@ def parts_metric(**kw) -> dict:
     return base
 
 
-@pytest.mark.parametrize("extra", [{}, {"comparison": "ratio"}, {"weights": "w"},
+@pytest.mark.parametrize("extra", [{}, {"comparison": "ratio"}, {"weights": "w", "inner_aggregator": {"name": "mean"}},
                                    {"partition_key": "time_bin", "time_bins": {"width_s": 3600},
                                     "filter": {"time_window": {"start_s": 0, "end_s": 7200}}}])
 def test_a_diagnostic_keeps_its_parts_without_an_outer_aggregator(extra):

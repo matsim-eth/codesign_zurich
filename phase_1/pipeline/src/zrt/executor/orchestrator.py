@@ -8,7 +8,7 @@ from collections.abc import Callable
 from zrt.builder.builder import RunFolder
 from zrt.data import RunRecord
 
-from .executor import MAX_POLL_ERRORS, POLL_LOG_EVERY, JobHandle, PollErrors, RunExecutor
+from .executor import MAX_POLL_ERRORS, JobHandle, PollErrors, RunExecutor, _is_logged
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ class Orchestrator:
                     # the job may still run on the cluster: retry at the next poll, give up after many errors
                     failed = errors.setdefault(i, PollErrors())
                     failed.add(exc, self.max_poll_errors)
-                    if failed.count == 1 or failed.count % POLL_LOG_EVERY == 0:
+                    if _is_logged(failed.count, exc):
                         log.warning("polling run %s failed (%d of %d): %s", handle.run_id, failed.count,
                                     failed.limit, exc)
                     if failed.count < failed.limit:

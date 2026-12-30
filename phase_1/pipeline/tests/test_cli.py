@@ -77,6 +77,30 @@ def test_missing_settings_file_is_an_error(tmp_path, host, capsys):
     assert "settings.template.yaml" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("content", [None, "unknown_key: 1\n", "euler_user: [\n"])
+def test_validate_works_without_the_settings_file_and_with_a_broken_one(tmp_path, host, capsys, content):
+    settings = tmp_path / "other.yaml"
+    if content is not None:
+        settings.write_text(content)
+    assert cli(settings, host, "validate", "domains", str(EXAMPLES / "knob_domains.yaml")) == 0
+    assert "OK" in capsys.readouterr().out
+
+
+def test_container_build_needs_no_settings_file(tmp_path, host, monkeypatch, capsys):
+    monkeypatch.setattr("zrt.container.image.build", lambda wheels: "toy-image")
+    assert cli(tmp_path / "none.yaml", host, "container", "build") == 0
+    assert "built toy-image" in capsys.readouterr().out
+
+
+def test_report_with_an_experiments_root_needs_no_settings_file(tmp_path, host, monkeypatch, capsys):
+    monkeypatch.setattr("zrt.cli.load_report_builder", lambda path: None)
+    monkeypatch.setattr("zrt.cli.build_report", lambda builder, report_file, root: root)
+    args = ["report", "report.yaml", "--report-builder", "a:B"]
+    assert cli(tmp_path / "none.yaml", host, *args, "--experiments-root", str(tmp_path)) == 0
+    assert cli(tmp_path / "none.yaml", host, *args) == 1
+    assert "personal settings not found" in capsys.readouterr().err
+
+
 def test_validate_run_domains_metrics_and_experiment(settings_file, host, capsys):
     assert cli(settings_file, host, "validate", "run", str(EXAMPLES / "run_file_robotaxi.yaml")) == 0
     assert cli(settings_file, host, "validate", "domains", str(EXAMPLES / "knob_domains.yaml")) == 0

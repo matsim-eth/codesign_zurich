@@ -1086,6 +1086,18 @@ def test_the_search_result_holds_the_level_and_the_probability_of_each_policy():
     assert all(pe.feasible and pe.feasible_probability is None for pe in free._result().policies)
 
 
+def test_the_search_result_holds_the_sizes_and_the_seed():
+    settings = SearchSettings(epsilon=0.02, budget_runs=6, initial_policies=3, initial_responses=2, batch_policies=4,
+                              batch_responses=5, seed=11, hv_approx_min_objectives=3)
+    driver = SearchDriver(toy_domains(), settings, toy_simulator()[1], ["F1", "F2"], ["G1"], "toy",
+                          num_restarts=TOY_RESTARTS, raw_samples=TOY_RAW, n_candidates=128)
+    method = driver.run().method
+    keys = ["initial_policies", "initial_responses", "batch_policies", "batch_responses", "seed",
+            "hv_approx_min_objectives"]
+    assert list(method)[list(method).index("feasibility_level") + 1:][:6] == keys
+    assert [method[k] for k in keys] == [3, 2, 4, 5, 11, 3]
+
+
 # ----- all constraints together -----
 
 def draws_players(k: int, h: int, level: float, g_max: torch.Tensor) -> tuple[Municipality, torch.Tensor]:

@@ -11,10 +11,11 @@ from zrt.builder import (ApplierRegistry, BuildError, MatsimConfig, RunBuilder, 
                          load_overrides, load_runner_options)
 from zrt.builder.matsim_config import NestedFileParam
 from zrt.cli import main
-from zrt.data import KnobDomain, KnobDomains, RunFile, Strategy
+from zrt.data import KnobDomain, KnobDomains, RunFile, RunRecord, Strategy, load_yaml
 from zrt.hosts import CommandResult
 
 from fakes import FakeHost, fake_settings
+from test_flow import make_flow, make_host, profile
 
 CONFIG = """<?xml version="1.0" ?>
 <!DOCTYPE config SYSTEM "http://www.matsim.org/files/dtd/config_v2.dtd">
@@ -329,6 +330,34 @@ def test_money_knob_needs_no_applier(host, knob):
     folder = builder(host, reg).build(run_file(municipality={"knobs": {knob: 0.1}}))
     assert list(overrides(host, folder))[-1] == "toymodule.fleet"
     assert knob not in {source for _, source in overrides(host, folder).values()}
+
+
+@pytest.mark.parametrize("owner, knob, value, form", [("municipality", "incentives", 0.5, "flat"),
+                                                     ("operator", "fare", 2.0, None)])
+def test_a_fixed_knob_that_the_run_file_leaves_out_is_refused(host, owner, knob, value, form):
+    with_fixed = KnobDomains(experiment="exp1", knobs=[
+        *domains().knobs,
+        KnobDomain(knob=knob, type="real", lower=0.0, upper=5.0, fixed_value=value, form=form)])
+    with pytest.raises(BuildError, match=rf"knob '{knob}' is fixed to {value}.*leaves it out: add it to {owner}.knobs"):
+        builder(host).build(run_file(), with_fixed)
+    reference = run_file(is_reference=True, reference_run=None, municipality={"knobs": {}}, operator={"knobs": {}})
+    builder(host).build(reference, with_fixed)
+
+
+def test_the_message_of_a_failed_build_holds_no_personal_path_in_the_run_record(tmp_path):
+    flow_host, _ = make_host(tmp_path)
+    flow = make_flow(tmp_path, flow_host, {})
+    build = flow.builder.build
+
+    def failing(run, *args, **kwargs):
+        if run.is_reference:
+            return build(run, *args, **kwargs)
+        raise BuildError("cannot read /home/u/zrt_runs/toy/x, /home/u/model/scenario/y, /home/u/z and /scratch/u/w")
+
+    flow.builder.build = failing
+    [evaluation] = flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    record = load_yaml(flow._record_path(evaluation.run_id), RunRecord)
+    assert record.message == "cannot read <runs_root>/toy/x, $HOME/model/scenario/y, $HOME/z and $SCRATCH/w"
 
 
 def test_valid_domains_pass(host):

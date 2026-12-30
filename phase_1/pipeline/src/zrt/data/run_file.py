@@ -9,8 +9,8 @@ from pydantic import Field, field_validator, model_validator
 from .common import ID, KnobValue, Model
 from .knobs import KNOBS, SERVICE_AREA_FORMS, Owner
 
-_TIME = re.compile(r"^(\d+-)?\d{1,2}:\d{2}:\d{2}$")
-_HEX = re.compile(r"^[0-9a-fA-F]{7,40}$")
+_TIME = re.compile(r"(\d+-)?\d{1,2}:\d{2}:\d{2}")       # use with fullmatch: "$" would accept a final line break
+_HEX = re.compile(r"[0-9a-fA-F]{7,40}")
 
 
 class ScenarioRef(Model):
@@ -35,7 +35,7 @@ class Resources(Model):
     @field_validator("time")
     @classmethod
     def _check_time(cls, v: str) -> str:
-        if not _TIME.match(v):
+        if not _TIME.fullmatch(v):
             raise ValueError(f"time '{v}' is not HH:MM:SS or D-HH:MM:SS")
         return v
 
@@ -125,9 +125,9 @@ class RunSettings(Model):
     @field_validator("code_version")
     @classmethod
     def _check_code_version(cls, v: str) -> str:
-        if not _HEX.match(v):
+        if not _HEX.fullmatch(v):
             raise ValueError(f"code_version '{v}' is not a git commit (7 to 40 hex characters)")
-        return v
+        return v.lower()  # as git prints it
 
 
 def _check_owner(knobs: dict, owner: Owner, where: str) -> list[str]:

@@ -173,6 +173,7 @@ package "zrt.data" as P_in {
     +symbol: str
     +kind: KnobKind
     +has_form: bool
+    +nonnegative: bool
   }
   class "knob functions" as F_knobs << (M,#FFF3B0) >> {
     +MONEY_KNOBS: tuple

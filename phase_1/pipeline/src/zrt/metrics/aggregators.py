@@ -10,6 +10,19 @@ from ..data import AggregatorSpec
 DIVIDES_BY_WEIGHT = ("mean", "share_above", "quantile", "power_mean", "kolm_pollak")
 
 
+def _near_zero(a: float, x: np.ndarray, centre: float, w: np.ndarray, total: float) -> float | None:
+    """ln(sum w_i exp(a (x_i - centre)) / total) / a, in the form that keeps its precision for `a` near 0.
+
+    None when some |a (x_i - centre)| of positive weight is larger than 1 (or is nan): the caller then uses
+    `logsumexp`.
+    """
+    with np.errstate(invalid="ignore"):     # inf - inf, for an infinite value
+        t = a * (x[w > 0] - centre)
+    if not np.all(np.abs(t) <= 1):
+        return None
+    return np.log1p((w[w > 0] * np.expm1(t)).sum() / total) / a
+
+
 def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | None = None) -> float:
     """Aggregate values y_i with weights w_i >= 0 (default 1).
 
@@ -54,10 +67,18 @@ def aggregate(spec: AggregatorSpec, values: np.ndarray, weights: np.ndarray | No
         if np.any(y <= 0):
             raise ValueError("power_mean needs positive values")
         logy = np.log(y)
+        c = (w * logy).sum() / total
         if rho == 0:
-            return float(np.exp((w * logy).sum() / total))
+            return float(np.exp(c))
+        s = _near_zero(rho, logy, c, w, total)
+        if s is not None:
+            return float(np.exp(c + s))
         return float(np.exp((logsumexp(rho * logy, b=w) - np.log(total)) / rho))
     if name == "kolm_pollak":
         alpha = spec.params["alpha"]
+        m = (w * y).sum() / total
+        s = _near_zero(-alpha, y, m, w, total)
+        if s is not None:
+            return float(m + s)
         return float(-(logsumexp(-alpha * y, b=w) - np.log(total)) / alpha)
     raise ValueError(f"unknown aggregator '{name}'")

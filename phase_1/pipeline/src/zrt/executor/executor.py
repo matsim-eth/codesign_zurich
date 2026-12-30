@@ -17,7 +17,7 @@ from zrt.builder.builder import RunFolder
 from zrt.data import PersonalSettings, RunFile, RunRecord, from_yaml_text, to_yaml_text
 from zrt.hosts import Host, HostError
 
-from .slurm import map_state, parse_sacct, render_job_script
+from .slurm import _job_name, map_state, parse_sacct, render_job_script
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +28,8 @@ _JOB_ID = re.compile(r"\d+")
 MAX_POLL_ERRORS = 1440
 MAX_OTHER_ERRORS = 10
 POLL_LOG_EVERY = 60  # of the errors in a row, the first and then every 60th are logged
+_SBATCH_TIMEOUT = 300  # seconds
+_SACCT_TIMEOUT = 120
 
 
 @dataclass
@@ -39,6 +41,15 @@ class JobHandle:
 
 class ExecutorError(RuntimeError):
     """A job could not be submitted or read."""
+
+
+class _UnknownJob(ExecutorError):
+    """sacct gave an empty answer, as it does for a short time after a submission."""
+
+
+def _is_logged(count: int, exc: Exception) -> bool:
+    """Whether the polling error number `count` in a row is logged."""
+    return count % POLL_LOG_EVERY == 0 or (count == 1 and not isinstance(exc, _UnknownJob))
 
 
 @dataclass
@@ -126,7 +137,15 @@ class RunExecutor:
         script = render_job_script(folder, run, overrides, self.settings, scenario_dir, options)
         self._check_sources(run, scenario_dir)
         self.host.write_text(folder.job_script, script)
-        result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True, check=False)
+        try:
+            result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True,
+                                   check=False, timeout=_SBATCH_TIMEOUT)
+        except (subprocess.TimeoutExpired, HostError) as exc:  # the host of the container gives a HostError
+            raise ExecutorError(
+                f"the answer of sbatch for run '{folder.run_id}' did not come (time-out {_SBATCH_TIMEOUT} s). The "
+                f"run is recorded as failed and is not submitted again, but its job may run: look for it on the "
+                f"cluster with 'squeue -u $USER -n {_job_name(folder.run_id)}'"
+            ) from exc
         if result.returncode != 0:
             raise ExecutorError(f"sbatch failed for run '{folder.run_id}': {result.stderr.strip() or result.stdout.strip()}")
         job_id = result.stdout.strip().split(";")[0].strip()
@@ -138,10 +157,13 @@ class RunExecutor:
     def _sacct(self, handle: JobHandle):
         # TZ=UTC: sacct prints the cluster's local time without an offset; with it, the times are UTC
         result = self.host.run(f"TZ=UTC sacct -j {handle.job_id} -X -n -P -o State,Start,End", login_shell=True,
-                               check=False)
+                               check=False, timeout=_SACCT_TIMEOUT)
         if result.returncode != 0:
             raise ExecutorError(f"sacct failed for job {handle.job_id}: {result.stderr.strip()}")
-        return parse_sacct(result.stdout)
+        answer = parse_sacct(result.stdout)
+        if not answer[0]:
+            raise _UnknownJob(f"sacct does not know job {handle.job_id}: its answer is empty")
+        return answer
 
     def state(self, handle: JobHandle) -> str:
         """The state of the job: pending, running, completed, failed or cancelled.
@@ -224,7 +246,7 @@ class RunExecutor:
                 errors = PollErrors()
             except Exception as exc:
                 errors.add(exc, MAX_POLL_ERRORS)
-                if errors.count == 1 or errors.count % POLL_LOG_EVERY == 0:
+                if _is_logged(errors.count, exc):
                     log.warning("polling job %s of run %s failed (%d of %d): %s", handle.job_id, handle.run_id,
                                 errors.count, errors.limit, exc)
                 if errors.count >= errors.limit:

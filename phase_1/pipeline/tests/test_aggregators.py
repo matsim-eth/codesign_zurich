@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal, localcontext
+
 import numpy as np
 import pytest
 
@@ -78,6 +80,57 @@ def test_kolm_pollak_limits():
     assert aggregate(spec("kolm_pollak", alpha=1e-6), Y, W) == pytest.approx(mean, rel=1e-4)
     assert aggregate(spec("kolm_pollak", alpha=300.0), Y, W) == pytest.approx(1.0, abs=2e-2)
     assert aggregate(spec("kolm_pollak", alpha=-300.0), Y, W) == pytest.approx(8.0, abs=2e-2)
+
+
+def reference(name, a, y, w):
+    """power_mean (a = rho) or kolm_pollak (a = alpha), computed with 60 digits."""
+    with localcontext() as ctx:
+        ctx.prec = 60
+        a = Decimal(float(a))
+        y = [Decimal(float(v)) for v in y]
+        w = [Decimal(float(v)) for v in w]
+        x = [v.ln() if name == "power_mean" else -v for v in y]
+        k = (sum(wi * (a * xi).exp() for wi, xi in zip(w, x)) / sum(w)).ln() / a
+        return float(k.exp() if name == "power_mean" else -k)
+
+
+def parametrised(name, a):
+    return spec(name, **{"rho" if name == "power_mean" else "alpha": a})
+
+
+def test_power_mean_near_zero_is_the_geometric_mean():
+    assert aggregate(spec("power_mean", rho=1e-12), np.array([2.0, 8.0])) == pytest.approx(4.0, rel=1e-11)
+
+
+def test_kolm_pollak_near_zero_is_the_mean():
+    assert aggregate(spec("kolm_pollak", alpha=1e-12), np.array([2.0, 8.0])) == pytest.approx(5.0, rel=1e-11)
+
+
+@pytest.mark.parametrize("name", ["power_mean", "kolm_pollak"])
+@pytest.mark.parametrize("a", [s * v for v in (1e-15, 1e-9, 1e-6, 1e-3) for s in (1, -1)])
+def test_a_parameter_near_zero_keeps_the_precision(name, a):
+    y = np.array([2.0, 8.0, 3.5, 100.0])
+    w = np.array([1.0, 2.0, 0.5, 0.25])
+    assert aggregate(parametrised(name, a), y, w) == pytest.approx(reference(name, a, y, w), rel=1e-13, abs=0)
+
+
+@pytest.mark.parametrize("name", ["power_mean", "kolm_pollak"])
+@pytest.mark.parametrize("a", [1e-12, -1e-12, 0.5, -0.5])
+def test_a_value_of_weight_zero_does_not_count(name, a):
+    y, w = np.array([2.0, 8.0, 1e6]), np.array([1.0, 1.0, 0.0])
+    expected = reference(name, a, y[:2], w[:2])
+    assert aggregate(parametrised(name, a), y, w) == pytest.approx(expected, rel=1e-13, abs=0)
+
+
+@pytest.mark.parametrize("name", ["power_mean", "kolm_pollak"])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_no_jump_where_the_form_of_the_computation_changes(name, sign):
+    y = np.array([2.0, 8.0, 3.0])
+    x = np.log(y) if name == "power_mean" else y
+    a = sign / np.abs(x - x.mean()).max()           # here the largest |a (x_i - centre)| is 1
+    for b in (a * (1 - 1e-9), a * (1 + 1e-9)):
+        value = aggregate(parametrised(name, b), y)
+        assert value == pytest.approx(reference(name, b, y, np.ones(3)), rel=1e-13, abs=0)
 
 
 @pytest.mark.parametrize("s", [spec("sum"), spec("mean"), spec("share_above", theta=0.5), spec("quantile", zeta=0.3),

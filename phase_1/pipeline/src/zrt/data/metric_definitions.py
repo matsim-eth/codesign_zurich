@@ -21,6 +21,9 @@ _SCHEME_KEYS = ("quantity_params", "filter", "time_bins", "partition_key", "inne
                 "weights", "outer_weights", "keep_parts")
 
 
+_IGNORES_WEIGHTS = ("sum", "max", "min")
+
+
 class AggregatorSpec(Model):
     name: Literal["sum", "mean", "max", "min", "quantile", "share_above", "power_mean", "kolm_pollak"]
     params: dict[str, float] = {}
@@ -137,6 +140,12 @@ class MetricDefinition(Model):
                 raise ValueError(f"metric '{self.name}': outer_weights is empty")
             if self.partition_key is None:
                 raise ValueError(f"metric '{self.name}': outer_weights needs a partition_key")
+        for key, column, place, spec in (
+                ("weights", self.weights, "inner_aggregator", self.inner_aggregator),
+                ("outer_weights", self.outer_weights, "outer_aggregator", self.outer_aggregator)):
+            if column is not None and spec.name in _IGNORES_WEIGHTS:
+                raise ValueError(f"metric '{self.name}': {key} '{column}' has no effect with {place} '{spec.name}'; "
+                                 f"leave {key} out, or exclude elements with the filter")
         return self
 
     def _check_keep_parts(self) -> None:

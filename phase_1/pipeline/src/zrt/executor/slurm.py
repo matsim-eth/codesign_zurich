@@ -43,6 +43,10 @@ def _no_break(text: str, what: str) -> None:
         raise ValueError(f"{what} holds a line break, which is not allowed in a job script")
 
 
+def _job_name(run_id: str) -> str:
+    return f"zrt-{run_id[:60]}"
+
+
 def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override],
                       settings: PersonalSettings, scenario_dir: str,
                       options: list[RunnerOption] | None = None) -> str:
@@ -82,7 +86,7 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
     out_var = f"$SCRATCH/zrt_runs/{folder.experiment}/{folder.run_id}/output-$SLURM_JOB_ID"
     lines = [
         "#!/bin/bash",
-        f"#SBATCH --job-name=zrt-{folder.run_id[:60]}",
+        f"#SBATCH --job-name={_job_name(folder.run_id)}",
         f"#SBATCH --account={account}",
         "#SBATCH --ntasks=1",
         f"#SBATCH --cpus-per-task={res.cpus}",
