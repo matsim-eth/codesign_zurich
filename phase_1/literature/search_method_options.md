@@ -213,7 +213,16 @@ Records D4, D5 and A6 (30 Dec 2026). They bear on the noise pilot and on the mod
 - **Replicates during the search, or after it?** During the search, they do not help in general. To choose the final
   point, the estimate of the model is almost always better than the sample mean. Then new runs compare the best
   candidates; the paper leaves their number open (Jalali et al. 2017, §4.3, p. 292: D5, W1). The reserve of the search
-  follows this advice. One choice is open: whether the reserve also repeats the policies just behind the front.
+  follows this advice.
+- **More runs at policies already tried: tested on the test game, no gain** (own test, 30 Dec 2026; `spec.tex`,
+  *Experiments*, *Test game: more runs at earlier policies*). The search gives its runs to new policies, and only the
+  reserve goes back to policies, those of the front. In the test, the 40 runs before the reserve went to the policies
+  whose place on the front, or whose best response, was the most uncertain. In 40 pairs of searches, no variant raised
+  the hypervolume share by more than about half of the standard error of the mean difference. The runs at the most
+  uncertain best responses gave the worst fronts: a mean share of 0.48 in place of 0.65 (standard error of the
+  difference 0.13, five pairs, sample size 0.1). One explanation (own): a good front needs several different good
+  policies, and such runs find no new one. Runs of the follower at the likely choices of the leader are published for
+  one objective and no constraint (Ekmekcioglu et al. 2024, §3: B, work 3).
 - **The noise term of the models also protects the arithmetic.** Without it, a Gaussian process gives wrong estimates
   when points lie very near each other (Huo et al. 2023, §4, pp. 6–9: A6). The models of the search have a noise term of
   at least 10⁻⁴, so they do not have this problem (own check). The joint draws behind the verdict on a constraint have no
