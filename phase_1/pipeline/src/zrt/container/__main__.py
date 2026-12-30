@@ -1,4 +1,4 @@
-"""The program inside the container: one experiment for the program outside (`zrt.container.outside`)."""
+"""The program inside the container: one command for the program outside (`zrt.container.outside`)."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from .relay import RelayHost
 
 
 def main() -> int:
-    """Run the experiment of the start line; the channel is the old stdout and stdin."""
+    """Run the command of the start line; the channel is the old stdout and stdin."""
     requests = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
     os.dup2(2, 1)      # every print goes to stderr, so it never mixes with the requests
     sys.stdout.reconfigure(line_buffering=True)

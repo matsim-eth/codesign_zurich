@@ -138,6 +138,19 @@ def cmd_run(args: argparse.Namespace, settings: PersonalSettings, factory: HostF
     return _say_record(RunExecutor(settings, host).run(folder))
 
 
+def _game_setup(settings: PersonalSettings, path: Path,
+                experiment: Experiment) -> tuple[PersonalSettings, dict[str, Path], Path]:
+    """For the experiment of the test game: its settings, its extra input file and the folder of its job table.
+
+    The runs, the model stand-in and the results go under `<local_cache_dir>/game`, outside every repository.
+    """
+    from .game.host import GAME_FILE, game_root, prepare_game
+
+    settings = prepare_game(settings, path)
+    extra_inputs = {"game": path.parent / GAME_FILE}                  # kept with the inputs: a change is noticed
+    return settings, extra_inputs, game_root(settings) / "jobs" / experiment.experiment_id  # one table per experiment
+
+
 def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
     if args.container:
         from .container.outside import run_in_container
@@ -154,13 +167,9 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
     if options:
         options["seed"] = experiment.search.seed if experiment.search is not None else 0
     if args.host == "game":
-        # the runs, the model stand-in and the results go under <local_cache_dir>/game, outside every repository
         from .game.appliers import GAME_KNOBS, GameKnob
-        from .game.host import GAME_FILE, game_root, prepare_game
 
-        settings = prepare_game(settings, path)
-        extra_inputs["game"] = path.parent / GAME_FILE          # kept with the inputs: a resume notices a change
-        options["state_dir"] = game_root(settings) / "jobs" / experiment.experiment_id    # one job table per experiment
+        settings, extra_inputs, options["state_dir"] = _game_setup(settings, path, experiment)
         for knob in GAME_KNOBS:
             if registry.get(knob) is None:
                 registry.register(GameKnob(knob))
@@ -183,6 +192,31 @@ def cmd_experiment(args: argparse.Namespace, settings: PersonalSettings, factory
         _say(f"{len(flow.failed)} run(s) of the pilot failed: {', '.join(flow.failed)}")
         return 1
     return 0
+
+
+def cmd_extract(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
+    if args.container:
+        from .container.outside import run_in_container
+
+        return run_in_container(args, settings, factory)
+    path = Path(args.experiment_file)
+    experiment = load_yaml(path, Experiment)
+    extra_inputs: dict[str, Path] = {}
+    options: dict[str, Path] = {}
+    if args.host == "game":
+        settings, extra_inputs, options["state_dir"] = _game_setup(settings, path, experiment)
+    flow = ExperimentFlow(experiment, path, settings, factory(args.host, settings, **options),
+                          results_dir=Path(args.results_dir) if args.results_dir else None, extra_inputs=extra_inputs)
+    done = flow.extract()
+    _say(f"experiment {experiment.experiment_id}: {len(done.written)} metric records of version {done.version} "
+         f"written in {flow.results_dir / 'runs'}")
+    if done.kept:
+        _say(f"{len(done.kept)} runs had one already")
+    for run_id, reason in done.left_out.items():
+        _say(f"left out: {run_id}: {reason}")
+    for name, (count, reason) in done.missing.items():
+        _say(f"metric {name} is missing in {count} records: {reason}")
+    return 1 if done.left_out or done.missing else 0
 
 
 def cmd_container(args: argparse.Namespace, settings: PersonalSettings, factory: HostFactory) -> int:
@@ -272,6 +306,15 @@ def build_parser() -> argparse.ArgumentParser:
                          "(README, The container)")
     applier_arg(sp)
 
+    sp = sub.add_parser("extract", help="compute the metrics of the finished runs of an experiment again, with "
+                                       "changed metric definitions")
+    sp.add_argument("experiment_file")
+    sp.add_argument("--results-dir", help="the results folder (default: <results_store_dir>/experiments/<id>)")
+    sp.add_argument("--host", choices=["local", "euler", "game"], default="euler",
+                    help="where the runs live; game is the test game")
+    sp.add_argument("--container", action="store_true", help="compute the metrics in the container image")
+    sp.set_defaults(report_builder=None, report_file=None)     # read by the program that starts the container
+
     sp = sub.add_parser("container", help="the container image: build it, and check this computer with it")
     actions = sp.add_subparsers(dest="action", required=True)
     build = actions.add_parser("build", help="build the image with Docker")
@@ -292,6 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 _HANDLERS = {"settings": cmd_settings, "validate": cmd_validate, "build": cmd_build, "submit": cmd_submit,
              "run": cmd_run, "experiment": cmd_experiment,
+             "extract": cmd_extract,
              "report": cmd_report, "container": cmd_container}
 
 _ERRORS = (ValueError, OSError, RuntimeError, KeyError, ImportError, AttributeError, TypeError, yaml.YAMLError)

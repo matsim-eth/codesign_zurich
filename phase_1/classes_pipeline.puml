@@ -438,6 +438,7 @@ package "zrt.cli" as P_cli {
     +cmd_submit(args, settings, factory) : int
     +cmd_run(args, settings, factory) : int
     +cmd_experiment(args, settings, factory) : int
+    +cmd_extract(args, settings, factory) : int
     +cmd_report(args, settings, factory) : int
     +cmd_container(args, settings, factory) : int
     +run_command(args, settings, host_factory) : int
@@ -481,6 +482,14 @@ package "zrt.flow" as P_flow {
     +ensure_reference() : RunOutputs
     +simulate(profiles) : list[Evaluation]
     +run() : SearchResult | None
+    +extract() : Extraction
+  }
+  class Extraction {
+    +version: str
+    +written: list[str]
+    +kept: list[str]
+    +left_out: dict[str, str]
+    +missing: dict[str, tuple[int, str]]
   }
   class EvaluationFile {
     +experiment: str
@@ -606,6 +615,7 @@ ExperimentFlow -right-> ReportBuilder
 ExperimentFlow .right.> F_rep
 F_rep .down.> ReportNotReady
 ExperimentFlow .down.> EvaluationFile
+Extraction <.down. ExperimentFlow
 ExperimentFlow .down.> ReferenceJob
 ExperimentFlow .down.> PendingBatch
 PendingBatch -down-> PendingRun
