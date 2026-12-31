@@ -1108,7 +1108,7 @@ def test_the_search_result_holds_the_sizes_and_the_seed():
 # ----- the unit of an outcome -----
 
 # Powers of two: a change of the unit makes no rounding error, so the results must be equal to the last digit.
-UNITS = [2.0 ** -14, 2.0 ** 20]
+UNITS = [2.0 ** -40, 2.0 ** -14, 2.0 ** 20]
 
 
 def noisy_data(n: int = 60):
@@ -1166,6 +1166,60 @@ def test_a_constraint_with_the_same_value_in_every_run_has_a_certain_verdict(val
     a = mun.analyse(Xm[0])
     assert a.feasible is feasible and a.p_feasible == float(feasible)
     assert float(a.g_worst[0]) == pytest.approx(value, abs=1e-12)
+
+
+def proposals(k: int, G: torch.Tensor, q: int = 2) -> tuple[str, torch.Tensor]:
+    """The rule and the q policies that it proposes, with k objectives and the constraints G of 30 runs."""
+    sm, so, Xm, Xo, profit, F, _ = training_data(30)
+    mun = Municipality(sm, so, make_operator(sm, so, Xm, Xo, profit), k, G.shape[1], num_restarts=TOY_RESTARTS,
+                       raw_samples=TOY_RAW, seed=7)
+    mun.update(Xm, Xo, F[:, :k], G)
+    torch.manual_seed(1)                                      # the driver seeds the generators before each step
+    chosen = mun.propose(q, Xm[:8])
+    assert chosen.shape == (q, 2) and torch.equal(sm.snap(chosen), chosen)
+    return mun.rule, chosen
+
+
+@pytest.mark.parametrize("k, bounds, rule", [(2, (0.6, 0.7), "hypervolume"), (1, (0.6, 0.7), "expected improvement"),
+                                             (2, (-0.2, -0.1), "violation")])
+def test_the_next_policies_do_not_depend_on_the_unit_of_a_constraint(k, bounds, rule):
+    """Two constraints, one of them in another unit; the bounds (-0.2, -0.1) allow no policy."""
+    G = training_data(30)[2] - torch.tensor(bounds, dtype=DTYPE)         # each knob is at most its bound
+    first, chosen = proposals(k, G)
+    assert first == rule
+    for unit in UNITS:
+        other = proposals(k, G * torch.tensor([1.0, unit], dtype=DTYPE))
+        assert other[0] == rule and torch.equal(other[1], chosen), unit
+
+
+@pytest.mark.parametrize("bound, values, rule", [(0.6, (-1000.0, -0.001), "hypervolume"),
+                                                 (0.6, (-1000.0, 0.0), "hypervolume"),
+                                                 (-0.2, (1000.0, 0.001), "violation")])
+def test_a_constraint_with_the_same_value_in_every_run_does_not_guide_the_next_policies(bound, values, rule):
+    """The second constraint has one value in every run: its size does not count, only its verdict does."""
+    G = training_data(30)[2][:, :1] - bound
+    one, other = (proposals(2, torch.cat([G, torch.full_like(G, v)], dim=1)) for v in values)
+    assert one[0] == other[0] == rule and torch.equal(one[1], other[1])
+
+
+@pytest.mark.parametrize("value, rule", [(-0.001, "hypervolume"), (0.001, "violation")])
+def test_the_next_policies_if_every_constraint_has_the_same_value_in_every_run(value, rule):
+    done, chosen = proposals(2, torch.full((30, 1), value, dtype=DTYPE), q=4)
+    assert done == rule and len(torch.unique(chosen, dim=0)) == 4
+
+
+def test_a_search_does_not_depend_on_the_unit_of_a_constraint():
+    def search(unit: float) -> SearchResult:
+        _, simulate = toy_simulator()                             # its constraint is t <= 0.95; here t <= 0.4
+        return _driver(lambda profiles: [e.model_copy(update={"constraints": [unit * (e.constraints[0] + 0.55)]})
+                                         for e in simulate(profiles)], budget=18).run()
+
+    one = search(1.0)
+    assert {pe.feasible for pe in one.policies} == {True, False}
+    for unit in UNITS:
+        other = search(unit)
+        assert [e.profile for e in other.evaluations] == [e.profile for e in one.evaluations]
+        assert other.policies == one.policies and other.front == one.front
 
 
 # ----- all constraints together -----
