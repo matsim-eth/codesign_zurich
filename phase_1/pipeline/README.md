@@ -29,7 +29,8 @@ Every step below has three parts: the command, the place where you run it, and a
 
 ### 1.1 On a work computer (Git Bash)
 
-- Needs Python 3.10 or newer. Check: `python --version` prints 3.10 or higher.
+- Needs Python 3.10, 3.11, 3.12 or 3.13: the fixed versions of numpy and SciPy (`constraints.txt`) have no ready
+  package for a later Python. Check: `python --version` prints one of the four.
 - Place: Git Bash, in the folder `phase_1/pipeline`.
 
 ```bash
@@ -38,7 +39,9 @@ source .venv/Scripts/activate
 pip install -c constraints.txt -e ".[search,dev]"
 ```
 
-On macOS or Linux, use `source .venv/bin/activate` as the second line. Git ignores the folder `.venv`.
+On macOS or Linux, the first two lines are `python3 -m venv .venv` and `source .venv/bin/activate`. If
+`python3 --version` prints another version than these four, use the command of one of them, for example `python3.13`.
+Git ignores the folder `.venv`.
 
 Check: `zrt --help` prints the list of commands.
 
@@ -79,6 +82,8 @@ cp phase_1/settings.template.yaml phase_1/settings.local.yaml
     files of the test game (section 3.5) and, on Euler, for the container image (section 3.6). The default is
     `~/.cache/zrt`. The folder must be outside every git repository: the raw outputs come from the confidential model
     and must never be committed. With `--host euler`, `zrt experiment` refuses a folder inside a repository.
+  - These two folders may hold `~` or a variable, for example `$HOME`. A variable that is not set stops the command with
+    its name.
   - `jar_path` (optional): the jar of the model, as a path on Euler. The clone of the repository on Euler may have
     another name than `codesign_zurich`. Then set `jar_path` to match.
 - Check, from `phase_1/pipeline`: `zrt settings` lists each key as `set`, `not set` or `default`; for
@@ -105,17 +110,18 @@ Do this only when the flow itself runs on Euler (section 3.3). Place: your own S
 
 The package gets a clone of its own. The clone that built the jar must stay at the code version of the runs,
 because the run executor checks it before every job; the package may be newer. The commands below make a small
-clone that holds only the files directly in `phase_1` and the package (about 3 MB). They work with the git of Euler
-(2.34); keep the `init` line, because this version accepts `--cone` only there.
+clone that holds only the files directly in `phase_1`, the package and the zones of the service area (about 6 MB). They
+work with the git of Euler (2.34); keep the `init` line, because this version accepts `--cone` only there.
 
 ```bash
 git clone --depth 1 --branch cmdp_codesign --filter=blob:none --sparse https://github.com/matsim-eth/codesign_zurich.git $HOME/zrt_code
 git -C $HOME/zrt_code sparse-checkout init --cone
-git -C $HOME/zrt_code sparse-checkout set phase_1/pipeline
+git -C $HOME/zrt_code sparse-checkout set phase_1/pipeline phase_1/geodata
 ```
 
-Check: `ls $HOME/zrt_code/phase_1` lists `pipeline` and `settings.template.yaml`. Do not change the sparse checkout
-later: git then removes the ignored files of the folders that leave it, your settings file included.
+Check: `ls $HOME/zrt_code/phase_1` lists `geodata`, `pipeline` and `settings.template.yaml`. If a clone lacks
+`geodata`, add it: `git -C $HOME/zrt_code sparse-checkout add phase_1/geodata`. Do not take a folder out of the sparse
+checkout later: git then removes its ignored files, your settings file included.
 
 Then the Python environment. The two `module load` commands are separate lines on purpose. A pipe or a combined
 line can lose the loaded modules (`phase_1/requirements.md`, *If a step fails*). The first `pip` line installs the
@@ -183,6 +189,10 @@ Write it after the command name. Add `-v` before the command name to see progres
 - `zrt submit` needs a folder that `zrt build` made. Run `zrt build examples/run_file_robotaxi.yaml` first. The
   folder must be `<runs_root>/<experiment>/<run id>`. Use your own `runs_root` in the example; `$HOME/zrt_runs` is
   only an example. A folder at another place is refused.
+- Before you build a run, set `code_version` in its run file to the commit of your jar. This command prints it, in your
+  SSH session on Euler: `git -C $HOME/codesign_zurich rev-parse --short=9 HEAD`. The run executor compares the two, and
+  stops when they differ. It reads the copy of the run file in the run folder: after a change of `code_version`, build
+  the folder again, with `--overwrite`. The example files hold the commit of an older jar.
 - Checks. `zrt validate` prints `OK: <file> is a valid <kind> file`. `zrt build` prints `built <folder>`. `zrt run`
   and `zrt submit --wait` print `run <id>: completed`. `zrt report` prints `report built: <path>`.
 - `zrt build`, `zrt run` and `zrt experiment` also take `--applier PACKAGE.MODULE:NAME`, once for each knob applier
@@ -191,7 +201,8 @@ Write it after the command name. Add `-v` before the command name to see progres
   stops with a message. When you run the same experiment again with an input file that changed, it stops with
   the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
   evaluations already stored are kept, and they were computed with the old inputs. The reference run runs again
-  when its scenario or its settings changed (of the resources, only `cpus` counts). To compute the
+  when its scenario or its settings changed (of the resources, only `cpus` counts), or when its outputs are missing. To
+  compute the
   metrics of finished runs again with new definitions, use `zrt extract` (section 3.7). The inputs are
   checked once, at the start of the command. With `--host game`, the game file `game.yaml` is an input too. When a
   search goes on after a stop, on another platform or with other versions, it also stops; `--accept-platform` lets it
@@ -294,9 +305,9 @@ required.
 | `batch_policies` | 2 | the number of new policies in each later batch; 1 or more |
 | `batch_responses` | 2 | the number of operator responses for each policy of a later batch; 1 or more |
 | `seed` | 0 | the seed of the random numbers of the search |
-| `delta` | none | the tolerances on the objectives, one positive number each; without them, the front is P_ε |
+| `delta` | none | the tolerances on the objectives, one positive number each; without them, the front is P_ε, for tests only |
 | `feasibility_level` | 0.95 | the probability for the constraints (see below); more than 0 and less than 1 |
-| `reserve` | 0 | the last runs of the budget, which repeat the worst responses of the front; 0 or more |
+| `reserve` | 0 | the last runs of the budget, with new seeds at the estimated worst responses of the front; 0 or more, and less than `budget_runs` |
 | `hv_approx_min_objectives` | 4 | from this number of objectives, qLogNEHVI is approximate; 1 or more |
 | `hv_alpha` | none | the level of this approximation, 0 or more; without it, BoTorch's value, at least 1e-3 |
 
@@ -482,11 +493,12 @@ zrt experiment examples/game/experiment.yaml --host game
   `search_result.yaml` is in the results folder, and `runs/` holds 25 run records.
 - The closed form: `zrt.game.expected(load_game(path), GameRun(...))` gives the expected outcome of one run over the
   seed, for the tests.
-- The true answer. To measure a search against it, compute the truth at the sample size of the experiment, then
-  compare. Place: `phase_1/pipeline`. Commands, for the full search at s = 0.1 (`experiment_full_s01.yaml`, results
-  in its default folder):
+- The true answer. To measure a search against it, run the search, compute the truth at the sample size of the
+  experiment, then compare. Place: `phase_1/pipeline`. Commands, for the full search at s = 0.1, with 150 runs (about 40
+  minutes) and its results in the default folder:
 
   ```bash
+  zrt experiment examples/game/experiment_full_s01.yaml --host game
   python -m zrt.game.truth examples/game/game.yaml examples/game/knob_domains.yaml examples/game/metric_definitions.yaml --eps 25 --delta 20,0.01 --points 9 --int-step 5 --sample-size 0.1 --out ~/.cache/zrt/game/truth_s01.yaml
   python -m zrt.game.compare ~/.cache/zrt/game/results/experiments/game-full-s01/search_result.yaml ~/.cache/zrt/game/truth_s01.yaml ~/.cache/zrt/game/compare_s01
   ```
@@ -511,16 +523,18 @@ zrt experiment examples/game/experiment.yaml --host game
   `pip install -c constraints.txt -e ".[search,game,dev]"`.
   Check: `python -c "import matplotlib"` prints nothing.
 - Two options of the command exist for the robustness tests. They work only with `--host game`; with another host
-  the command stops with an error.
+  the command stops with an error. A search that is done submits no job, so give each test a results folder of its own
+  with `--results-dir`.
   - `--fail-fraction F` makes each job fail with probability F (the reference run never fails). Which runs fail is
     fixed by the search seed and the run identifier, so a resumed experiment fails the same runs. Example:
-    `zrt experiment examples/game/experiment.yaml --host game --fail-fraction 0.1`. Check: the output has
-    failed runs in `runs/<run id>/run_record.yaml` (status `failed`), and the search still ends.
+    `zrt experiment examples/game/experiment.yaml --host game --fail-fraction 0.1 --results-dir ~/.cache/zrt/game/fail10`.
+    Check: `grep -l "status: failed" ~/.cache/zrt/game/fail10/runs/*/run_record.yaml` names the failed runs, and the
+    search still ends.
   - `--stop-after N` makes the host raise `KeyboardInterrupt` (as Ctrl-C does) at the submission that comes after N
     jobs; the reference run counts as job 1. Example, to stop inside the first design:
-    `zrt experiment examples/game/experiment.yaml --host game --stop-after 5`. Then run the command again without the
-    option: the experiment finishes the interrupted batch first (section 3.2) and ends with the search result of an
-    experiment that was not stopped, apart from the experiment identifier in the run identifiers. Check:
+    `zrt experiment examples/game/experiment.yaml --host game --stop-after 5 --results-dir ~/.cache/zrt/game/stop5`. Then
+    run the command again without `--stop-after`: the experiment finishes the interrupted batch first (section 3.2) and
+    ends with the search result of an experiment that was not stopped. Check:
     `evaluations.yaml` holds 24 evaluations and no run identifier appears twice.
 
 ### 3.6 The container
@@ -638,7 +652,8 @@ the metrics and the money flows of every completed run again, from the outputs t
 
 You add a file of your own. You never edit `flow.py`, `builder/` or `metrics/`. The core finds your object by its
 import path, written `package.module:Name`. A class is created without arguments. Your module must be importable:
-put it in the package folder `src/zrt/...` of your own branch, or in a folder on `PYTHONPATH`.
+put it in the package folder `src/zrt/...` of your own branch, or in a folder on `PYTHONPATH`. The command `zrt` does not
+look in the current folder by itself: for a module there, write `PYTHONPATH=.` before the command.
 **The code of the experiments of the report is in the package**, merged into `cmdp_codesign`
 (`phase_1/collaboration_protocol.md`, section 6). A trial can use a folder on `PYTHONPATH`.
 A file that names an import path is code: the core imports and runs it. Use only paths that you trust.
@@ -724,7 +739,8 @@ Rules of the core for the elements:
 
 - The provider returns the values of the simulated run, not divided by the sample size. For an extensive metric (a
   count, a mass, vehicle-hours) set `extensive: true`; the default is `false`, unlike for a money flow.
-- `element_difference` refuses an element id that appears twice in one run.
+- `element_difference` refuses an element id that appears twice in one run. It uses only the elements that both runs
+  have. So a quantity of counts lists every element, also those with the value 0.
 - The order of the elements does not matter. Two equal runs write the same lines, but some files hold them in another
   order: `output_events.xml.gz`, `eqasim_drt_vehicle_movements.csv`, `eqasim_drt_vehicle_activities.csv`,
   `output_detailed_link_statistics.csv.gz` and `pt_link_volumes.csv.gz`. A sum of decimal numbers in another order can
@@ -735,13 +751,17 @@ Rules of the core for the elements:
   without an element has the value 0 for `sum`; for another inner aggregator it is left out.
   - With `partition_key: time_bin`, the core makes the parts: every time bin of `filter.time_window`. Example: a window
     from 6:00 to 9:00 with bins of one hour has three parts, also when no vehicle drives between 6:00 and 7:00.
-  - With another partition key, your provider returns at least one element for every part, with the value 0 where
-    nothing happens. Example: a metric by district needs an element for each district, also for a district without a
-    robotaxi trip.
+  - With another partition key, the core knows only the parts that hold an element. With the inner aggregator `sum` and
+    without `outer_weights`, your provider returns an element with the value 0 for each empty part, and the filter must
+    keep it. Example: the number of robotaxi trips by district needs an element for each district, also for a district
+    without a trip. In every other case, return no element for an empty part: with `mean`, an element with the value 0
+    would change the metric.
 - With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
   that column can exclude them.
 - `time_bins` needs `partition_key: time_bin` and a `filter.time_window` that ends with a time bin: its length is the
   width of a bin plus a whole number of steps. The first bin starts at `start_s` of the window, not at midnight.
+  The core does not know the width of the bins of the outputs: the link files, for example, are hourly. Give your
+  provider a method `check` (section 4.3) that refuses a start, a width or a step that is not a multiple of it.
 - A part whose weights are all 0 is left out, together with its outer weight. This holds for the inner
   aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
   `kolm_pollak`. If every part is left out, the metric has no value.
@@ -764,7 +784,9 @@ class CarShare:
 ```
 
 ```yaml
-# in metric_definitions.yaml
+# metric_definitions.yaml
+experiment: example-pilot
+version: example-1
 metrics:
   - name: car_share
     provider: "my_metrics:CarShare"
@@ -795,7 +817,7 @@ not `1.0`). Example, the delay per link:
 
 ```yaml
   - {name: delay_per_link, provider: "my_metrics:Delay", partition_key: link, keep_parts: true,
-     inner_aggregator: {name: sum}, sense: minimise, role: diagnostic, unit: s}
+     inner_aggregator: {name: sum}, sense: minimise, role: diagnostic, extensive: true, unit: vehicle-h}
 ```
 
 A metric can also be a money flow of the run, without a provider: `money_flow: Pi` (the operator's profit) or
@@ -840,7 +862,7 @@ class FareRevenue:
 ```
 
 ```yaml
-# in metric_definitions.yaml
+# in metric_definitions.yaml, beside the keys experiment, version and metrics
 money_flows:
   vat_rate: 0.081          # illustrative
   tax: null                # null: this flow is always 0 in the example
@@ -885,8 +907,9 @@ For example, `FareRevenue` accepts only the form `base_plus_distance` and needs 
         return problems
 ```
 
-Check: `zrt validate experiment experiment.yaml` in a folder with these metric definitions, `examples/experiment.yaml`
-and `examples/knob_domains.yaml`. With `form: base_plus_distance`, it prints
+Check: copy the folder `examples`, put `my_money.py` into the copy, and add the key `money_flows` above to its
+`metric_definitions.yaml`. In the copy, run `PYTHONPATH=. zrt validate experiment experiment.yaml`. With
+`form: base_plus_distance`, it prints
 `OK: experiment.yaml is a valid experiment file`. With `form: flat`, it prints
 `error: money flow 'revenue' (provider 'my_money:FareRevenue'): the form is 'flat', and only 'base_plus_distance' is known`.
 
@@ -917,8 +940,8 @@ class MyReport:
         return out
 ```
 
-Use it after the experiments: `zrt report report.yaml --report-builder my_report:MyReport`. Or at the end of an
-experiment: `zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
+Use it after the experiments: `PYTHONPATH=. zrt report report.yaml --report-builder my_report:MyReport`. Or at the end of
+an experiment: `PYTHONPATH=. zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
 With `-v` before the command (`zrt -v report ...`), an error of the report builder comes with its traceback.
 
 Check: `python -c "from zrt.report import load_report_builder; load_report_builder('my_report:MyReport'); print('OK')"`

@@ -460,8 +460,18 @@ class ExperimentFlow:
                 if absent:
                     problems.append(f"money_flows of the metric definitions has no entry for {', '.join(absent)}: "
                                     f"give the provider of each, or write null for a flow that is always 0")
+            problems += [f"knob '{d.knob}' is a free placement rule, which a search cannot choose: give it a "
+                         f"fixed_value in the knob domains"
+                         for d in self.domains.knobs if d.type == "placement" and d.fixed_value is None]
+            if exp.search.reserve >= exp.search.budget_runs:
+                problems.append(f"search.reserve of the experiment file is {exp.search.reserve}, and the budget is "
+                                f"{exp.search.budget_runs} runs: the reserve is a part of the budget, so it must be "
+                                f"smaller")
             delta, count = exp.search.delta, len(defs.objectives())
-            if delta is not None and count and len(delta) != count:
+            if delta is None:
+                log.warning("the search has no delta: its front is P_eps, for tests only (the target of the study "
+                            "has a delta)")
+            elif count and len(delta) != count:
                 problems.append(f"search.delta of the experiment file has {len(delta)} numbers for {count} "
                                 f"objectives: give one per objective")
             missing = [n for n in ("torch", "botorch") if importlib.util.find_spec(n) is None]

@@ -299,8 +299,11 @@ def test_filtered_sum_of_no_element_is_zero():
 
 def test_parts_of_no_element():
     df = table([1.0], mode=["car"], g=["a"], time=[0.0]).iloc[0:0]
-    assert np.isnan(evaluate_metric(defn(partition_key="g", outer_aggregator=agg("mean")), df, None, 1.0))
-    assert evaluate_metric(defn(partition_key="g", outer_aggregator=agg("sum")), df, None, 1.0) == 0.0
+    # every part is empty and has no mean: the metric is missing, whatever the outer aggregator
+    for outer in (agg("mean"), agg("sum")):
+        assert np.isnan(evaluate_metric(defn(partition_key="g", outer_aggregator=outer), df, None, 1.0))
+    sums = defn(partition_key="g", inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    assert evaluate_metric(sums, df, None, 1.0) == 0.0
     d = defn(partition_key="g", outer_aggregator=agg("mean"), outer_weights="count")
     assert np.isnan(evaluate_metric(d, df, None, 1.0))
     # time bins exist without elements: their means are missing, so their sum is missing too
@@ -310,6 +313,15 @@ def test_parts_of_no_element():
     # with no partition key the whole set is one part: its mean is missing, whatever the outer aggregator
     for outer in (agg("sum"), agg("share_above", theta=0.0)):
         assert np.isnan(evaluate_metric(defn(outer_aggregator=outer), df, None, 1.0))
+
+
+def test_an_empty_part_is_left_out_unless_the_inner_aggregator_is_the_sum():
+    df = table([10.0, 10.0], g=["a", "a"])                     # nothing happens in part b
+    with_zero = table([10.0, 10.0, 0.0], g=["a", "a", "b"])    # the same, with an element of value 0 for b
+    sums = defn(partition_key="g", inner_aggregator=agg("sum"), outer_aggregator=agg("mean"))
+    assert evaluate_metric(sums, with_zero, None, 1.0) == 10.0       # (20 + 0) / 2: the provider returns the 0
+    assert evaluate_metric(defn(partition_key="g"), df, None, 1.0) == 10.0       # no mean in b: b is left out
+    assert evaluate_metric(defn(partition_key="g"), with_zero, None, 1.0) == 5.0  # so a 0 for b would be wrong
 
 
 def test_unused_category_is_not_a_part():

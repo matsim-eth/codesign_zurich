@@ -117,7 +117,8 @@ def test_validate_names_the_bad_knob(settings_file, host, tmp_path, capsys):
     path = tmp_path / "experiment.yaml"
     path.write_text(yaml.safe_dump(data))
     assert cli(settings_file, host, "validate", "experiment", str(path)) == 1
-    assert "fleet_size" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "fleet_size" in error and "profile 1:" in error and "profile 0" not in error
 
 
 def test_build_writes_the_run_folder(settings_file, host, tmp_path, capsys):

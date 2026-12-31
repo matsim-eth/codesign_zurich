@@ -81,7 +81,7 @@ def cmd_validate(args: argparse.Namespace, settings: PersonalSettings, factory: 
         domains = load_yaml(path.parent / obj.knob_domains, KnobDomains)
         definitions = load_yaml(path.parent / obj.metric_definitions, MetricDefinitions)
         problems: list[str] = []
-        for i, p in enumerate(obj.profiles):
+        for i, p in enumerate(obj.profiles, start=1):      # as the pre-flight check counts them
             problems += [f"profile {i}: {m}" for m in domains.check_strategy("municipality", p.municipality)]
             problems += [f"profile {i}: {m}" for m in domains.check_strategy("operator", p.operator)]
         problems += domains.check_people(obj.scenario.people_knobs)
