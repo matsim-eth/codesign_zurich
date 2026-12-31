@@ -95,7 +95,7 @@ tolerance $\delta$ on the objectives (Lorenzo, 11, 22 and 30 Dec 2026).
   $\Pi$, $F$ and $G$ hold for these numbers (Lorenzo, 30 Dec 2026).
   \item All the runs of an experiment share one reference run. $F$ and $G$ hold for this run (Lorenzo, 30 Dec 2026).
   \item A policy $x'_M$ beats $x_M$ if $O_\varepsilon(x'_M) \sqsubset_\delta O_\varepsilon(x_M)$, that is, if every
-  worst outcome of $x'_M$ is at most some worst outcome of $x_M$ and, for one $i$, the largest $F_i$ of the worst
+  worst outcome of $x'_M$ is at most some worst outcome of $x_M$ and, for at least one $i$, the largest $F_i$ of the worst
   outcomes of $x'_M$ is smaller than that of $x_M$ by at least $\delta_i$ (Lorenzo, 30 Dec 2026). The person who
   designs an experiment chooses $\delta$, for example from the spread of $F_i$ across seeds.
   \item $\sqsubset_\delta$ is a strict partial order: no set beats itself, and if $\mathcal{A}$ beats $\mathcal{B}$ and
@@ -103,8 +103,8 @@ tolerance $\delta$ on the objectives (Lorenzo, 11, 22 and 30 Dec 2026).
   transitive.
   \item $P_\varepsilon \subseteq P_{\varepsilon,\delta}$, and $P_\varepsilon$ can be empty under the assumption above. If
   $Q_\varepsilon \ne \emptyset$ and every $F_j$ is bounded below on $\mathcal{D}$, then
-  $P_{\varepsilon,\delta} \ne \emptyset$, and some policy of $P_{\varepsilon,\delta}$ beats each policy of
-  $Q_\varepsilon \setminus P_{\varepsilon,\delta}$. The proofs of this item and of the item above are checked in Lean, a
+  $P_{\varepsilon,\delta} \ne \emptyset$, and each policy of $Q_\varepsilon \setminus P_{\varepsilon,\delta}$ is beaten by
+  some policy of $P_{\varepsilon,\delta}$. The proofs of this item and of the item above are checked in Lean, a
   program that checks proofs (\path{phase_1/lean-audit/target-existence/}).
   \item The method that estimates $P_{\varepsilon,\delta}$ is in \texttt{spec.tex}, section \emph{Search driver}.
 \end{itemize}
@@ -151,9 +151,9 @@ People & Added demand: tourists, users of on-demand services & categorical: adde
   \item The sample size $s$ is the share of the real population that a run simulates. $N$ counts the real fleet: a
   run simulates $s \cdot N$ vehicles, rounded to the nearest integer.
   \item The service type (door-to-door or door-to-station) and the rebalancing of idle vehicles are settings that
-  each experiment fixes, not knobs (Lorenzo, 12 Dec 2026). So are the sample size $s$, the number of iterations
-  and the limit on the predicted wait for a robotaxi. $\Pi$, $F$, $G$ and $P_{\varepsilon,\delta}$ depend on all of
-  them, as on $\omega$.
+  each experiment fixes, not knobs (Lorenzo, 12 Dec 2026). So are the sample size $s$, the number of iterations,
+  the wait and the ride time of a robotaxi predicted for the first iteration, and the limit on its predicted wait.
+  $\Pi$, $F$, $G$ and $P_{\varepsilon,\delta}$ depend on all of them, as on $\omega$.
   \item In each iteration of a run, a share of the persons chooses again. The digital twin computes this share from the
   iteration and from the number of iterations, by the rule of its supplier. Another rule is an open option (Lorenzo,
   30 Dec 2026).
@@ -203,7 +203,8 @@ $r_0$ are zero. Let $E(r)$ be the elements of a quantity
 link-bins), each with a value $y_e(r)$ and attributes. Let $E'(r) = \{e \in E(r) : \varphi(e)\}$ be the elements
 that the filter $\varphi$ keeps. Let $\{E'_j(r)\}_{j \in J}$ be the parts of $E'(r)$ that the key $\kappa$ sets. The
 definition of the metric fixes $J$: every time window, every link of the area, every group. So $J$ does not depend on
-$r$, and a part can be empty (Lorenzo, 30 Dec 2026).
+$r$, and a part can be empty (Lorenzo, 30 Dec 2026). One exception: the elements without a value of $\kappa$, if a run
+has any, form one more part; the filter can exclude them.
 
 The time of a link-bin or of a stop-bin is the start of its bin. A metric with the key time bin has a time window
 $[a, b)$ in its filter. Its parts are the windows
@@ -282,12 +283,13 @@ Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\a
   maximise; $\rho > 1$ or $\alpha < 0$ for a quantity to minimise.
   \item The element values of an \emph{extensive} metric are divided by the sample size $s$, once, before the
   aggregation; the finished metric is not divided. A metric is extensive if its elements are link-bins or stop-bins
-  and their values are counts or sums over the sample (vehicles, vehicle-hours, passenger-km, boardings); the tables below
+  and their values are counts or sums over the sample (vehicles, vehicle-hours, passenger-km, boardings), or such a count
+  divided by a quantity that does not depend on the sample (volume/capacity); the tables below
   show this division. A metric of persons, vehicle passages, rides or trips is extensive if $A_{\mathrm{in}}$ is the sum.
   Every other metric is not extensive, for example the share of each mode.
   \item The element difference matches elements by identifier (a person; a link and its bin) in $r$ and $r_0$, keeps only
   the elements present in both runs, and takes their attributes, parts and weights from $r$. A quantity of counts
-  lists every element, also those with value $0$.
+  lists every element, also those with value $0$. If the runs have elements but none in common, the metric is missing.
 \end{itemize}
 
 \needspace{12\baselineskip}

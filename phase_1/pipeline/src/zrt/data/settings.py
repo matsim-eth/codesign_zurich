@@ -1,9 +1,12 @@
 """Personal settings of one collaborator (phase_1/settings.local.yaml)."""
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
 
 import yaml
+from pydantic import ConfigDict, field_validator
 
 from .common import Model
 
@@ -12,6 +15,8 @@ _LOCAL = Path("phase_1") / "settings.local.yaml"
 
 
 class PersonalSettings(Model):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)      # no message shows a personal value
+
     euler_user: str | None = None
     ssh_auth_sock: str | None = None
     euler_share: str = "public"
@@ -20,6 +25,21 @@ class PersonalSettings(Model):
     results_store_dir: str | None = None
     local_cache_dir: str = "~/.cache/zrt"        # raw outputs of the runs; never inside a git repository
     jar_path: str = "$HOME/codesign_zurich/switzerland/target/switzerland.jar"
+
+    @field_validator("results_store_dir", "local_cache_dir")
+    @classmethod
+    def _expand(cls, v: str | None) -> str | None:
+        """Both folders lie on this computer, so `~` and variables such as $HOME are replaced here.
+
+        Otherwise Python would make a folder with the name `$HOME` in the current folder. As on a host, a variable
+        that is not set, or is empty, is an error.
+        """
+        if v is None:
+            return None
+        for name in re.findall(r"\$\{?(\w+)", v):
+            if not os.environ.get(name):
+                raise ValueError(f"the variable {name} is not set, or is empty, on this computer")
+        return os.path.expandvars(os.path.expanduser(v))
 
     @classmethod
     def load(cls, path: Path | None = None) -> PersonalSettings:

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "zrt"
 version = "0.1.0"
 description = "Pipeline of the Zurich robotaxi study: run files, runs on Euler, metrics, search."
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 dependencies = [
     "pydantic>=2.5",
     "pyyaml>=6",

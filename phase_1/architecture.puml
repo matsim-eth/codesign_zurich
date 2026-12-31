@@ -65,7 +65,7 @@ rectangle "**ReportBuilder.build**(report_file, results_dir) -> Path" as I_rep
 
 component "Appliers\nfare, fleet, rebalancing" as k_app <<Kimia>>
 component "Appliers\nservice area, incentives" as i_app <<Ilia>>
-component "Appliers\nservice type, mode choice,\nwaiting-time prediction" as s_app <<Stef>>
+component "Appliers\nservice type, mode choice,\nwaiting-time prediction,\nadded demand" as s_app <<Stef>>
 component "Money flows\nrevenue, operating cost" as k_mf <<Kimia>>
 component "Money flows\ntax, subsidy, incentives" as i_mf <<Ilia>>
 component "Quantities\nsocial metrics" as i_qty <<Ilia>>

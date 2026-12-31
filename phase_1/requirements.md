@@ -29,7 +29,7 @@ On Windows, run the commands of this file in Git Bash, which comes with Git for 
 | LaTeX with `latexmk`, to rebuild the PDFs in `phase_1` | TeX Live (https://tug.org/texlive/), which includes `latexmk`, or MiKTeX (https://miktex.org/download) | `latexmk -v` prints a version |
 | PlantUML and Graphviz, only to change the diagrams `phase_1/*.puml` | PlantUML: the file `plantuml-<version>.jar` of the latest release, from https://github.com/plantuml/plantuml/releases; it runs on the JDK above. Graphviz, which draws the layout: macOS `brew install graphviz`; Debian or Ubuntu `sudo apt install graphviz`; Windows the ZIP archive from https://graphviz.org/download/, unpacked in a folder of your choice. Then set the environment variable `GRAPHVIZ_DOT` to the program `dot` (on Windows `<folder>\bin\dot.exe`) | `java -jar <path of the jar> -testdot` prints the Graphviz version and `Installation seems OK` |
 | Docker, only to run the experiments of the report or to check the container (`phase_1/pipeline/README.md`, section 3.6) | Windows and macOS: Docker Desktop, from https://www.docker.com/products/docker-desktop/. Debian or Ubuntu: Docker Engine, as https://docs.docker.com/engine/install/ says | with Docker started, `docker version` prints a part `Client` and a part `Server` |
-| Python 3.10 or later, for the study's package `phase_1/pipeline` | https://www.python.org/downloads/. macOS: `brew install python`. Debian or Ubuntu: `sudo apt install python3 python3-venv` | `python --version` (or `python3 --version`) prints 3.10 or later |
+| Python 3.10, 3.11, 3.12 or 3.13, for the study's package `phase_1/pipeline`; the fixed versions of its libraries have no ready package for a later Python | https://www.python.org/downloads/. macOS: `brew install python@3.13`, whose command is `python3.13`. Debian or Ubuntu: `sudo apt install python3 python3-venv` | `python --version` (macOS or Linux: `python3 --version` or, for example, `python3.13 --version`) prints one of the four versions. Use this command also to make the environment of the package (`phase_1/pipeline/README.md`, section 1.1) |
 
 If `java -version` or `mvn -v` shows another Java, or `mvn` is not found, set the variables of your shell. Add these
 two lines, with your own folders, to `~/.bashrc` (on macOS, to `~/.zshrc`), then open a new terminal:
@@ -87,6 +87,15 @@ git clone --branch model-v2 git@gitlab.nccr-automation.ch:zurich-robotaxi/model.
 
 Check: `ls -l model/scenario/zurich_population.xml.gz` shows about 224 MB. A file of about 130 bytes is a Git LFS
 pointer: the download did not happen. Then run `git -C model lfs pull`, and check again.
+
+In the same folder, clone the results store, which holds the results of the report's experiments:
+
+```text
+git clone git@gitlab.nccr-automation.ch:zurich-robotaxi/results.git
+```
+
+Check: `ls results` lists `README.md`. Write the location of this clone into `results_store_dir` of your personal
+settings (`codesign_zurich/phase_1/settings.local.yaml`).
 
 ## 4. Euler: access and the model
 
@@ -165,8 +174,11 @@ Check: `ls -l $HOME/nobackup/model/scenario/zurich_population.xml.gz` shows abou
 bytes, Git LFS did not download the large files: run `git -C $HOME/nobackup/model lfs pull`, and check again. If it
 stays small, tell Lorenzo.
 
-On your work computer, write the location of the scenario into `scenario_dir` of your personal settings:
-`/cluster/home/<ETH user name>/nobackup/model/scenario`.
+On your work computer, write two locations on Euler into your personal settings:
+
+- `scenario_dir`: the scenario, `/cluster/home/<ETH user name>/nobackup/model/scenario`;
+- `runs_root`: the root folder of your runs, for example `/cluster/scratch/<ETH user name>/zrt_runs`. A run writes
+  about 2.9 GiB there, and Scratch deletes files after two weeks.
 
 If your clone is in `$HOME/model`, move it when none of your runs waits or runs, because a run reads the scenario there.
 Type these commands in your SSH session on Euler, not in a terminal of your work computer:

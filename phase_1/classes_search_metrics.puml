@@ -35,6 +35,7 @@ package "zrt.search.players" as PP {
     +space_o: StrategySpace
     +epsilon: float
     +n_candidates: int
+    +n_draws: int
     +seed: int
     +num_restarts: int
     +raw_samples: int
@@ -55,10 +56,13 @@ package "zrt.search.players" as PP {
     +k: int
     +h: int
     +feasibility_level: float
+    +hv_approx_min_objectives: int
+    +hv_alpha: float | None
     +num_restarts: int
     +raw_samples: int
     +seed: int
     +model: ModelListGP
+    +rule: str
     +acquisition: str
     +objective_rule: str
     +begin_round(seed) : None
@@ -360,8 +364,8 @@ package "zrt.game.host" as P_gh {
     +code_version: str
     +model_tag: str
     +seed: int
-    +stop_after: int
-    +state_dir: Path
+    +stop_after: int | None
+    +state_dir: Path | None
     +submitted: list[str]
     +run(command, login_shell, check, timeout) : CommandResult
     +expand(path) : str
