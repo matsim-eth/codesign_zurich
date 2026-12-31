@@ -216,13 +216,20 @@ Records D4, D5 and A6 (30 Dec 2026). They bear on the noise pilot and on the mod
   follows this advice.
 - **More runs at policies already tried: tested on the test game, no gain** (own test, 30 Dec 2026; `spec.tex`,
   *Experiments*, *Test game: more runs at earlier policies*). The search gives its runs to new policies, and only the
-  reserve goes back to policies, those of the front. In the test, the 40 runs before the reserve went to the policies
-  whose place on the front, or whose best response, was the most uncertain. In 40 pairs of searches, no variant raised
-  the hypervolume share by more than about half of the standard error of the mean difference. The runs at the most
-  uncertain best responses gave the worst fronts: a mean share of 0.48 in place of 0.65 (standard error of the
-  difference 0.13, five pairs, sample size 0.1). One explanation (own): a good front needs several different good
-  policies, and such runs find no new one. Runs of the follower at the likely choices of the leader are published for
-  one objective and no constraint (Ekmekcioglu et al. 2024, §3: B, work 3).
+  reserve goes back to policies, those of the front. In the test, each search had 150 runs, and the 40 runs before the
+  reserve went to the policies whose place on the front, or whose best response, was the most uncertain. In 40 pairs of
+  searches, no variant raised the hypervolume share by more than about half of the standard error of the mean
+  difference. The runs at the most uncertain best responses gave the worst fronts: a mean share of 0.48 in place of
+  0.65 (standard error of the difference 0.13, five pairs, sample size 0.1). One explanation (own): a good front needs
+  several different good policies, and such runs find no new one. Runs of the follower at the likely choices of the
+  leader are published for one objective and no constraint (Ekmekcioglu et al. 2024, §3: B, work 3).
+- **More runs in all: tested on the test game, the target is not reached** (own test, 31 Dec 2026; `spec.tex`,
+  *Experiments*, *Test game: 300 runs at s = 0.1*). With 300 runs in place of 150, the hypervolume share goes from 0.65
+  to 0.72 and the best-response share from 67 to 81 % (means of five searches; target 90 % for each). More runs give
+  better policies, not a better judgement: a perfect judgement of the policies tried would give 0.95. After 300 runs,
+  the searches refuse 36 % of the truly feasible policies that they tried, most often those near the bound. So twice
+  the budget does not reach the target in the game. Its noise and its numbers are invented: the budget of the study
+  needs the noise pilot.
 - **The noise term of the models also protects the arithmetic.** Without it, a Gaussian process gives wrong estimates
   when points lie very near each other (Huo et al. 2023, §4, pp. 6–9: A6). The models of the search have a noise term of
   at least 10⁻⁴, so they do not have this problem (own check). The joint draws behind the verdict on a constraint have no
