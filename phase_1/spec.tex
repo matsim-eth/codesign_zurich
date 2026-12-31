@@ -456,6 +456,13 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \texttt{extensive} (default true), and only an extensive flow is divided by $s$. In an extensive flow that also
     has a lump sum, the provider multiplies the lump sum by $s$. When the money flows cannot be computed, a metric with
     the key \texttt{money\_flow} is missing too, with the same reason.
+    \item \textbf{Check of a provider} (Lorenzo, 31 Dec 2026; Jira task \emph{Check of the owners' metric code before
+    the runs}): a provider may have a method \texttt{check(name, definition, domains)}, which gives the problems of its
+    entry in the metric definitions, for example a tax with three components and a knob with two rates. It receives the
+    name of the metric or of the money flow, the entry with its form and its parameters, and the knob domains; it reads
+    no output of a run. The pre-flight check of an experiment calls it before the first run (section \emph{Experiment
+    flow}). The method is optional: without it, a wrong parameter shows up only after a run, as a missing metric or as
+    missing money flows.
   \end{itemize}
 \end{itemize}
 \blockhead{Acceptance criteria}
@@ -757,7 +764,11 @@ The targets of the best-response share and of the hypervolume share, at least 90
   settings do not keep. In a pilot, it compares the knobs of each profile with their domains. It also calls the checks
   of the appliers: for a pilot, on each profile; for a search, on the run settings and the fixed knobs, which all its
   runs share. There, a check that raises an error gives a warning only, because it may need a knob that the search has
-  not chosen yet. If the service area can be empty, the domain of $N$ must hold 0. If the experiment file names a file
+  not chosen yet. The flow also calls the check of each provider on its entry of the metric definitions (section
+  \emph{Metric extraction}). An error of such a check is a problem, because the check has all its inputs before the
+  runs; so is a provider that cannot be loaded. The command \texttt{zrt validate experiment} calls the checks of the
+  providers too, and starts no run.
+  If the service area can be empty, the domain of $N$ must hold 0. If the experiment file names a file
   of zones, the check reads it: each zone has its own name and a polygon, and each choice of the service area is the
   name of a zone (Lorenzo, 30 Dec 2026).
   \item \textbf{Implementation} (Lorenzo, 21 Dec 2026): the experiment flow (\texttt{zrt.flow}) writes
@@ -1902,6 +1913,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The unit of an outcome in the search (Jira task \emph{Random draws of constraints with small values}; section \emph{Search driver}): the verdict on a policy does not depend on the unit of the profit or of a constraint; a constraint with the same value in every run has a certain verdict; the stored result of \texttt{zrt container check} is new; 1016 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{e868e6fbe}}
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#26 to \#28 (Jira task \emph{Fixes from Ilia's notes on the pull requests 26 to 28}; sections \emph{Metric extraction}, \emph{Experiment flow} and \emph{Code base}): the new metric record is written before the old table of a diagnostic that fails is removed; a whole-number key of a table has no decimals in every run; the warning about a check that raises an error before a search says what can follow; \path{docs/vdf.md} says which vehicle the events of the VDF engine name; 1023 tests}{\path{phase_1/pipeline/}, \path{docs/vdf.md}}{\texttt{b40532af4}}
 \quadrow{31 Dec 2026}{The unit of a constraint in the choice of the next policies (Jira task \emph{Constraints in any unit: the choice of the next policies}; section \emph{Search driver}): the search divides each constraint by the standard deviation of its values over the policies tried, so the choice does not depend on the unit; a constraint with the same value at every policy tried is left out of the choice; the limit for ``the same value'' does not depend on the unit either; the rule that asked for a unit with a spread of 0.01 or more is removed; on ten searches of the test game, the choice of the next four policies after 100 runs takes 33~s on average on one core of Euler, 84~s without the division, and 34 of the 40 policies keep the true bound in both cases; the stored result of \texttt{zrt container check} is new; the test of the fixed instruction set also knows the names of NumPy 2.4; 1034 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{fdc63d952}}
+\quadrow{31 Dec 2026}{The check of the owners' metric code before the runs (Jira task \emph{Check of the owners' metric code before the runs}; sections \emph{Metric extraction} and \emph{Experiment flow}): a quantity provider or a money-flow provider may have a method \texttt{check}, which gives the problems of its entry in the metric definitions; the pre-flight check of \texttt{zrt experiment} calls it and stops before the first job; \texttt{zrt validate experiment} calls it without a run; a provider that cannot be loaded is a named problem of its entry; 1048 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_search_metrics.puml}}{\texttt{4af773584}}
 \tabend
 
 \Needspace*{0.4\textheight}
