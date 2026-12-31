@@ -15,7 +15,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.zip.GZIPInputStream;
 
@@ -25,15 +27,20 @@ import org.eqasim.core.components.config.EqasimConfigGroup;
 import org.eqasim.core.simulation.EqasimConfigurator;
 import org.eqasim.core.simulation.mode_choice.AbstractEqasimExtension;
 import org.eqasim.core.simulation.mode_choice.parameters.ModeParameters;
+import org.eqasim.core.simulation.modes.drt.mode_choice.DrtModeAvailabilityWrapper;
+import org.eqasim.core.simulation.modes.drt.utils.AdaptConfigForDrt;
+import org.eqasim.core.simulation.modes.drt.utils.CreateDrtVehicles;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.matsim.api.core.v01.Scenario;
+import org.matsim.api.core.v01.population.Person;
 import org.matsim.contribs.discrete_mode_choice.modules.config.DiscreteModeChoiceConfigGroup;
 import org.matsim.core.config.CommandLine.ConfigurationException;
 import org.matsim.core.config.Config;
 import org.matsim.core.config.ConfigUtils;
 import org.matsim.core.controler.Controler;
+import org.matsim.core.router.TripStructureUtils;
 import org.matsim.core.scenario.ScenarioUtils;
 
 public class TestLogsumOutput {
@@ -47,7 +54,7 @@ public class TestLogsumOutput {
 	// Two runs without the option already write the lines of these files in another order, so only the lines are
 	// compared for them
 	private static final List<String> UNORDERED = List.of("events.xml.gz", "eqasim_activities.csv", "eqasim_legs.csv",
-			"eqasim_trips.csv");
+			"eqasim_trips.csv", "eqasim_drt_vehicle_activities.csv", "eqasim_drt_vehicle_movements.csv");
 
 	@Before
 	public void setUp() throws IOException {
@@ -62,6 +69,21 @@ public class TestLogsumOutput {
 
 	private static Config loadConfig() {
 		return ConfigUtils.loadConfig(ROOT + "/input/config.xml");
+	}
+
+	private static Config loadRobotaxiConfig() throws Exception {
+		CreateDrtVehicles.main(new String[] { //
+				"--network-path", ROOT + "/input/network.xml.gz", //
+				"--output-vehicles-path", ROOT + "/input/drt_vehicles.xml.gz", //
+				"--vehicles-number", "50" });
+
+		AdaptConfigForDrt.main(new String[] { //
+				"--input-config-path", ROOT + "/input/config.xml", //
+				"--output-config-path", ROOT + "/input/config_drt.xml", //
+				"--vehicles-paths", ROOT + "/input/drt_vehicles.xml.gz", //
+				"--eqasim-configurator", TestConfigurator.class.getName() });
+
+		return ConfigUtils.loadConfig(ROOT + "/input/config_drt.xml");
 	}
 
 	private static Scenario run(Config config, String outputPath, boolean writeLogsums, String selector)
@@ -91,7 +113,8 @@ public class TestLogsumOutput {
 			@Override
 			protected void installEqasimExtension() {
 				bind(ModeParameters.class);
-				bindModeAvailability("DefaultModeAvailability").to(TestModeAvailability.class);
+				bindModeAvailability("DefaultModeAvailability")
+						.toInstance(new DrtModeAvailabilityWrapper(config, new TestModeAvailability()));
 			}
 		});
 		controller.run();
@@ -106,8 +129,44 @@ public class TestLogsumOutput {
 		run(loadConfig(), ROOT + "/again", true, null);
 
 		File with = new File(ROOT + "/with");
-		File without = new File(ROOT + "/without");
+		checkOnlyTheLogsumsAreNew(with, new File(ROOT + "/without"));
+		assertArrayEquals(read(new File(with, LOGSUMS)), read(new File(ROOT + "/again", LOGSUMS)));
 
+		checkValues(scenario, with);
+	}
+
+	@Test
+	public void countsTheRobotaxi() throws Exception {
+		Scenario scenario = run(loadRobotaxiConfig(), ROOT + "/with", true, null);
+		run(loadRobotaxiConfig(), ROOT + "/without", false, null);
+		run(loadConfig(), ROOT + "/no_robotaxi", true, null);
+
+		File with = new File(ROOT + "/with");
+		checkOnlyTheLogsumsAreNew(with, new File(ROOT + "/without"));
+		checkValues(scenario, with);
+
+		// All utilities of this scenario are 0, so a logsum only counts alternatives: the robotaxi adds some
+		Map<String, Double> values = readLogsums(with);
+		Map<String, Double> valuesWithoutRobotaxi = readLogsums(new File(ROOT + "/no_robotaxi"));
+		assertEquals(valuesWithoutRobotaxi.keySet(), values.keySet());
+
+		int riders = 0;
+
+		for (Person person : scenario.getPopulation().getPersons().values()) {
+			double value = values.get(person.getId().toString());
+			double withoutRobotaxi = valuesWithoutRobotaxi.get(person.getId().toString());
+			assertTrue(person.getId() + " " + value + " " + withoutRobotaxi, value >= withoutRobotaxi - 1e-9);
+
+			if (TripStructureUtils.getLegs(person.getSelectedPlan()).stream().anyMatch(leg -> leg.getMode().equals("drt"))) {
+				assertTrue(person.getId() + " " + value + " " + withoutRobotaxi, value > withoutRobotaxi + 1e-9);
+				riders++;
+			}
+		}
+
+		assertTrue(riders > 0);
+	}
+
+	private static void checkOnlyTheLogsumsAreNew(File with, File without) throws IOException {
 		assertFalse(new File(without, LOGSUMS).exists());
 
 		Set<String> files = list(with);
@@ -123,9 +182,18 @@ public class TestLogsumOutput {
 		}
 
 		assertEquals(List.of(), different);
-		assertArrayEquals(read(new File(with, LOGSUMS)), read(new File(ROOT + "/again", LOGSUMS)));
+	}
 
-		checkValues(scenario, with);
+	private static Map<String, Double> readLogsums(File output) throws IOException {
+		Map<String, Double> values = new TreeMap<>();
+
+		for (String line : Files.readAllLines(new File(output, LOGSUMS).toPath(), StandardCharsets.UTF_8).stream().skip(1)
+				.toList()) {
+			String[] parts = line.split(";");
+			values.put(parts[0], Double.parseDouble(parts[1]));
+		}
+
+		return values;
 	}
 
 	private static void checkValues(Scenario scenario, File output) throws IOException {
