@@ -166,13 +166,16 @@ class "MetricExtractor\n<size:11>zrt.metrics.extractor</size>" as ME {
   interface "QuantityProvider\n<size:11>zrt.metrics.providers</size>" as QuantityProvider {
     +needed_outputs: list[str]
     +elements(outputs, params) : DataFrame
+    +check(name, definition, domains) : list[str], optional
   }
   interface "MoneyFlowProvider\n<size:11>zrt.metrics.providers</size>" as MoneyFlowProvider {
     +needed_outputs: list[str]
     +amount(outputs, run, form, params) : float
+    +check(name, definition, domains) : list[str], optional
   }
   class "provider functions\n<size:11>zrt.metrics.providers</size>" as PF << (M,#FFF3B0) >> {
     +load_object(import_path) : object
+    +provider_problems(definitions, domains, load) : list[str]
   }
 
 package "zrt.metrics.scheme and zrt.metrics.aggregators" as PA {

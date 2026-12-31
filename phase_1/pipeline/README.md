@@ -170,7 +170,7 @@ Write it after the command name. Add `-v` before the command name to see progres
 | Command | What it does | Example |
 |---|---|---|
 | `zrt settings` | shows which personal settings are set | `zrt settings` |
-| `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment` | `zrt validate experiment examples/experiment.yaml` |
+| `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment`. For `experiment`, it also checks the knob values of the profiles and calls the checks of the providers (section 4.3). It starts no run | `zrt validate experiment examples/experiment.yaml` |
 | `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` also checks the knob values against the domains; `--overwrite` moves an old folder to `<run id>.prev-<UTC time>` beside it and builds a new one | `zrt build examples/run_file_robotaxi.yaml` |
 | `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
@@ -249,6 +249,8 @@ Write it after the command name. Add `-v` before the command name to see progres
      of its experiment. The message names the fields that differ;
    - an output that a metric provider needs is not matched by `outputs_to_keep` (bash globs relative to the output
      folder, as the job uses them: `*` does not cross `/`, so `*.csv` does not match `ITERS/it.1/x.csv`);
+   - a provider cannot be loaded, or its check (section 4.3) finds a wrong form or a wrong parameter in the metric
+     definitions. The message names the metric or the money flow, and the provider;
    - the zones file is missing or broken, or a choice of `service_area` is not the name of one of its zones; or the
      form of `service_area` is `streets`;
    - the service area of a search can be empty, and the domain of `fleet_size` does not contain 0: with an empty
@@ -779,6 +781,8 @@ output folder of the run: `*` does not cross `/`, so `*.csv` keeps `modestats.cs
 A pattern that matches a folder keeps the whole folder, but the pre-flight check matches each needed file part by
 part: list the needed files themselves.
 
+A provider can also check its parameters in the metric definitions before the first run (section 4.3).
+
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_metrics:CarShare').needed_outputs)"`
 prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
 
@@ -842,7 +846,7 @@ money_flows:
   tax: null                # null: this flow is always 0 in the example
   subsidy: null
   incentives: null
-  revenue: {provider: "my_money:FareRevenue"}
+  revenue: {provider: "my_money:FareRevenue", form: base_plus_distance}
   operating_cost: null
 ```
 
@@ -851,6 +855,40 @@ reason under `missing`, with the key `money_flows`.
 
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_money:FareRevenue').needed_outputs)"`
 prints `['money.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
+
+**A check before the runs.** A provider can have a method `check(name, definition, domains) -> list[str]`. It finds
+a wrong form or a wrong parameter in the metric definitions before a run uses cluster time. A quantity provider
+(section 4.2) and a money-flow provider can both have it. The arguments are:
+
+- `name`: the name of the metric, or of the money flow (for example `revenue`);
+- `definition`: the entry of the metric definitions that names the provider. A money-flow entry holds `provider`,
+  `form`, `params` and `extensive`. A metric entry holds the keys of the metric, for example `quantity_params`;
+- `domains`: the knob domains of the experiment. `domains.get("fare")` gives the domain of a knob, or `None`.
+
+It returns one message for each problem, and an empty list when nothing is wrong. The program calls it once for each
+entry that names the provider. `zrt experiment` calls it in its pre-flight check and stops with the messages before
+the first run. `zrt validate experiment EXPERIMENT_FILE` calls it too, and starts no run. The method is optional: a
+provider without it is valid. An error that the check raises is a problem too, and so is a provider that cannot be
+loaded. The check gets copies, so it cannot change the experiment.
+
+For example, `FareRevenue` accepts only the form `base_plus_distance` and needs a knob `fare` of dimension 2, as in
+`examples/knob_domains.yaml`. Add this method to the class:
+
+```python
+    def check(self, name, definition, domains):
+        problems = []
+        if definition.form != "base_plus_distance":
+            problems.append(f"the form is '{definition.form}', and only 'base_plus_distance' is known")
+        fare = domains.get("fare")
+        if fare is None or fare.dimension != 2:
+            problems.append("the provider needs a knob 'fare' of dimension 2")
+        return problems
+```
+
+Check: `zrt validate experiment experiment.yaml` in a folder with these metric definitions, `examples/experiment.yaml`
+and `examples/knob_domains.yaml`. With `form: base_plus_distance`, it prints
+`OK: experiment.yaml is a valid experiment file`. With `form: flat`, it prints
+`error: money flow 'revenue' (provider 'my_money:FareRevenue'): the form is 'flat', and only 'base_plus_distance' is known`.
 
 ### 4.4 A report builder (report)
 
