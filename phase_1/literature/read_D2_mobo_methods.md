@@ -413,7 +413,9 @@ minimum improvement γ (App. D, Theorem 1). Future work: correlated objective an
 - No feasible policy yet: the least-total-violation rule (§3) is a simple, tested fallback for the outer search.
   Work 1's Eq. (5) is the EI-based alternative.
 - Constraint scaling: bilog emphasises the sign of a constraint (§3). It is in BoTorch 0.16.1 (`Bilog`). The study's
-  G may mix very different scales; bilog is worth a test in the noise pilot.
+  G may mix very different scales. The search divides each constraint by the standard deviation of its values over the
+  policies tried, so the scales do not matter. Bilog would also damp extreme values; it is worth a test in the noise
+  pilot.
 - Trust regions help in high dimensions (§4.7). The study's knobs are few (record B, item 4), and on a smooth 2D
   problem global BO did better (§4.7). So trust regions are not a priority for the study.
 - Noise: defined but not tested here. The 1 − δ recommendation rule matches work 1, §2.5.

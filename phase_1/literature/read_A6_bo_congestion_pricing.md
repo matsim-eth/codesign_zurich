@@ -174,6 +174,7 @@ is the computed inverse (p. 12). This norm is the square root of the sum of the 
   of K_n + σ²I then lie between σ² and n + σ². So the condition number is at most 1 + n/σ², which is 6·10⁶ for 600
   runs. float64 fails near 10¹⁶.
 - Proposition 1 needs a matrix without noise term. With σ² > 0, the determinant does not go to zero.
+- The line numbers of our code in this file are those of the commit `492cbe055` (30 Dec 2026).
 
 | Protection | Where in our code | Enough alone? |
 |---|---|---|
@@ -233,7 +234,9 @@ largest error of the posterior mean against 60 digits. In the last row, it is th
   from 0.0001 to 10⁶ (check of the main session).
 - The rule for the next policy is qLogNEHVI, the logarithm of the noisy expected hypervolume improvement. It smooths a
   constraint over a width of 10⁻³ in the unit of the constraint. Two objectives alone gave the same policies in every
-  unit (my check, 40 policies). With a constraint, the unit matters below a spread of 0.003 (check of the main session).
+  unit (my check, 40 policies). With a constraint in its own unit, the choice gets worse below a spread of 0.003 (check
+  of the main session). So the search divides each constraint by the standard deviation of its values over the policies
+  tried, and its unit does not matter (Jira task *Constraints in any unit: the choice of the next policies*).
 
 ### What our records say about this paper
 
@@ -275,7 +278,9 @@ The three files of the first two rows were brought up to date on the same day.
   if the factor between the units is a power of two (tests of the package, `tests/test_search.py`).
 - The rule for the next policy, with two objectives and one constraint, 40 policies in each of 12 data sets, 4 proposals
   each: 1 of 48 proposals broke the bound for a constraint with a spread of 1, none for 0.05, 0.01 and 0.003, and 21 for
-  0.001.
+  0.001. With each constraint divided by the standard deviation of its values, 1 of 48 for a spread of 1 and 1 of 48 for
+  0.001 (31 Dec 2026). The factor 0.001 makes rounding errors, and these move some of the policies: 24 of the 48 are
+  the same in both units within 10⁻⁶ of the range of each knob, 32 within 0.01.
 
 ## Answer for the main agent
 
@@ -291,8 +296,9 @@ The three files of the first two rows were brought up to date on the same day.
    - A constraint with a spread of 0.01 or more in its own unit: the draws were at most 5 % too wide.
    - A spread of 0.001: 1.2 to 2.9 times too wide. A probability of 0.91 became 0.66.
    - The error mostly goes to the safe side: it rejects feasible policies. The entry gives the exact condition.
-5. **The search multiplies the constant by the variance of the outcome.** The verdict does not depend on the unit. For
-   the rule that chooses the next policy, state a small share in per cent.
+5. **The search multiplies the constant by the variance of the outcome.** The verdict does not depend on the unit. The
+   rule that chooses the next policy uses each constraint divided by the standard deviation of its values, so the unit
+   does not matter there either.
 6. **If the models later receive the measured noise of a run** (`train_Yvar`), the floor becomes 10⁻⁶, GPyTorch's
    default. The condition number is then at most 6·10⁸ for 600 runs. This is still safe (my reading).
 7. **Do not use its evaluation count for our budget.** The 34 evaluations in 6 dimensions (p. 18) are for one
