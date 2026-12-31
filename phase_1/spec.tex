@@ -306,6 +306,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \texttt{-{}-config:<key> <value>} each), the runner options (\path{runner_options.yaml}, one
     \texttt{-{}-<name> <value>} each), the files that the knobs need, and \path{build_info.yaml}.
     \item The supplied config stays untouched: the run reads it with the overrides.
+    \item When the run keeps the file \path{dmc_logsums.csv} (\texttt{outputs\_to\_keep}), the builder makes the model
+    write it, with the parameter \texttt{eqasim.writeLogsums} (section \emph{Data available for the metrics}).
     \item The settings become overrides directly (iterations, seed, threads, network calibration). Each knob
     that acts on the simulation, and each robotaxi setting that the run sets, needs the applier of its owner, or the
     build stops and names the knob or the setting. The tax and the subsidy act on the money flows only, and need none.
@@ -1312,8 +1314,8 @@ with their own account; nothing in the repository depends on one person (Lorenzo
     \path{ITERS/it.*/*.traffic_light_delay.csv} and \path{ITERS/it.*/*.traffic_light_unsignalizedIntersection.csv}.
     In the stored run, only the last iteration has them.
     \item The events allow any time bin and the emission tools, so a new filter, time bin, group or aggregator needs
-    no new run. The logsum first needs a change of the model, which must come before the search campaign (Jira task
-    \emph{Social metrics: choice and construction}).
+    no new run. The logsum is the exception: only the run itself writes it, and only when \texttt{outputs\_to\_keep}
+    lists \path{dmc_logsums.csv}. So the experiment files of the search campaign list this file.
     \item At the settings of the stored run, a run keeps about 1.0\,GiB, against 2.9\,GiB for its whole folder
     (measured 22 Dec 2026); 600 runs keep about 0.6\,TiB.
     \item The runs of the search campaign keep their outputs on the Work storage of a shareholder group (subsection
@@ -1330,7 +1332,8 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   give the rules, and the values are kept in the private notes of the shared model store (Lorenzo, 12 and 13
   Dec 2026).
   \item \textbf{Build on Euler} (Lorenzo, 13 Dec 2026): the jar for the runs is built on Euler, with the Java and
-  Maven modules of subsection \emph{Euler facts}.
+  Maven modules of subsection \emph{Euler facts} and the command \texttt{clean package} (\path{phase_1/requirements.md},
+  section 4). Without \texttt{clean}, a build over an older jar can give a jar with the old classes, without an error.
 \end{itemize}
 
 \subsection{Euler facts}
@@ -1577,8 +1580,8 @@ implies. Depreciation and interest are spread over a life of 300{,}000\,km.
 \section{Data available for the metrics}
 
 Read on 10 Dec 2026 in the baseline output (\path{data/zurich_scenario/simulation_output/}) and in the code. The
-metrics of \texttt{scoping.tex} can be computed from these data, except the logsum and the revenue of PT (rows
-\emph{Utilities of all alternatives} and \emph{PT fares}); which data a metric uses is decided by its
+metrics of \texttt{scoping.tex} can be computed from these data, except the emissions, which also need emission factors
+(row \emph{Emissions}), and the revenue of PT (row \emph{PT fares}); which data a metric uses is decided by its
 implementation.
 
 \tabstart{L{3.3cm}L{4.5cm}L{6.9cm}}{Data & File or component & Content}
@@ -1588,6 +1591,7 @@ implementation.
 \typerow{Intersection delays per link and hour}{\path{ITERS/it.N/N.traffic_light_delay.csv}, \path{N.traffic_light_unsignalizedIntersection.csv}}{\texttt{linkId} with hourly bins (5--23 h for signals, 0--24 h for unsignalised intersections); unit not stated in the files. The model computes these delays from the link flows per hour, so they do not react to robotaxis}
 \typerow{Vehicle movements with times}{events: \path{output_events.xml.zst}, \path{ITERS/it.N/N.events.xml.zst}}{any time bin; 0.69 GB in the baseline output}
 \typerow{Utility of each person's selected plan}{\path{dmc_utilities.csv}}{\texttt{person\_id;utility}: the utility of the person's last mode choice, with the travel times known at that choice. A person who has not chosen in the run keeps the value of the input population. Written at shutdown (\texttt{UtilitiesWriterHandler})}
+\typerow{Logsum of each person}{\path{dmc_logsums.csv}, when \texttt{eqasim.writeLogsums} is true (\path{docs/mode_choice_logsums.md})}{\texttt{person\_id;logsum}: the sum over the person's tours of $\ln \sum \exp(U)$ over the alternatives of the tour, with the travel times after the last iteration. A tour that the model leaves out of the choice (with a trip outside the area, or with more than eight trips) counts the utility of its modes. \texttt{NaN} for a person whose modes the model never chooses (freight, cross-border and airport agents) and for a person with a tour without a feasible alternative}
 \typerow{Utilities of all alternatives}{\path{ITERS/it.N/N.detailed_utilities.csv}}{written when the logit selector's \texttt{writeDetailedUtilities} is true (\texttt{UtilityWriter}); false in the supplied config; the file holds only the tours chosen again in that iteration}
 \typerow{Trips and legs}{\path{output_trips.csv.zst}, \path{output_legs.csv.zst}}{among others, trips: \texttt{person}, \texttt{trip\_number}, \texttt{trip\_id}, \texttt{dep\_time}, \texttt{trav\_time}, \texttt{wait\_time}, \texttt{traveled\_distance}, \texttt{euclidean\_distance}, \texttt{main\_mode}, \texttt{modes}, the types, links and coordinates of both ends, \texttt{first\_pt\_boarding\_stop}, \texttt{last\_pt\_egress\_stop}; legs: \texttt{person}, \texttt{trip\_id}, \texttt{dep\_time}, \texttt{trav\_time}, \texttt{wait\_time}, \texttt{distance}, \texttt{mode}, the links and coordinates of both ends, \texttt{access\_stop\_id}, \texttt{egress\_stop\_id}, \texttt{transit\_line}, \texttt{transit\_route}, \texttt{vehicle\_id}}
 \typerow{Robotaxi rides}{\path{eqasim_drt_passenger_rides.csv}, when \path{eqasim.analysisInterval} > 0}{\texttt{person\_id}, \texttt{operator\_id}, \texttt{main\_mode}, \texttt{vehicle\_id}, \texttt{origin\_link\_id}, \texttt{origin\_x}, \texttt{origin\_y}, \texttt{destination\_link\_id}, \texttt{destination\_x}, \texttt{destination\_y}, \texttt{departure\_time}, \texttt{arrival\_time}, \texttt{waiting\_time}, \texttt{distance} (\path{core/simulation/modes/drt/analysis/passengers/PassengerAnalysisWriter})}
@@ -1879,6 +1883,28 @@ chooses the implementation and records it here.
   \item The emission model and its data are inputs: changing them needs no change of code.
 \end{itemize}
 
+\subsection{Logsum}
+\begin{itemize}
+  \item \textbf{Serves}: the welfare metrics with the quantity logsum (\texttt{scoping.tex}, \emph{Metrics},
+  \emph{Welfare of people}).
+  \item \textbf{Today} (31 Dec 2026): when the parameter \texttt{eqasim.writeLogsums} is true, the model evaluates the
+  mode choice of every person once more after the last iteration. The parameter is false by default; the run builder sets
+  it when the run keeps the file.
+  \item \textbf{Reads}: the plan of each person after the last iteration, and the utilities of the mode choice with the
+  travel times after the last iteration.
+  \item \textbf{Changes}: nothing in the run. The evaluation works on a copy of each person.
+  \item \textbf{Writes}: \path{dmc_logsums.csv}, one line per person (section \emph{Data available for the metrics};
+  definition and conditions in \path{docs/mode_choice_logsums.md}).
+  \item \textbf{Jira}: task \emph{Logsum of each person as an output of a run}.
+\end{itemize}
+\blockhead{Acceptance criteria}
+\begin{itemize}
+  \item Every other output file of a run is the same with and without the parameter.
+  \item The logsum of a person equals the value computed from the utilities of all alternatives that the model writes
+  itself (\texttt{writeDetailedUtilities}).
+  \item The same seed and the same number of threads give the same file.
+\end{itemize}
+
 \section{Changes}
 
 \tabstart{L{2.4cm}L{6.0cm}L{4.0cm}L{2.0cm}}{Date & Change & Files & Commit}
@@ -1914,6 +1940,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#26 to \#28 (Jira task \emph{Fixes from Ilia's notes on the pull requests 26 to 28}; sections \emph{Metric extraction}, \emph{Experiment flow} and \emph{Code base}): the new metric record is written before the old table of a diagnostic that fails is removed; a whole-number key of a table has no decimals in every run; the warning about a check that raises an error before a search says what can follow; \path{docs/vdf.md} says which vehicle the events of the VDF engine name; 1023 tests}{\path{phase_1/pipeline/}, \path{docs/vdf.md}}{\texttt{b40532af4}}
 \quadrow{31 Dec 2026}{The unit of a constraint in the choice of the next policies (Jira task \emph{Constraints in any unit: the choice of the next policies}; section \emph{Search driver}): the search divides each constraint by the standard deviation of its values over the policies tried, so the choice does not depend on the unit; a constraint with the same value at every policy tried is left out of the choice; the limit for ``the same value'' does not depend on the unit either; the rule that asked for a unit with a spread of 0.01 or more is removed; on ten searches of the test game, the choice of the next four policies after 100 runs takes 33~s on average on one core of Euler, 84~s without the division, and 34 of the 40 policies keep the true bound in both cases; the stored result of \texttt{zrt container check} is new; the test of the fixed instruction set also knows the names of NumPy 2.4; 1034 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{fdc63d952}}
 \quadrow{31 Dec 2026}{The check of the owners' metric code before the runs (Jira task \emph{Check of the owners' metric code before the runs}; sections \emph{Metric extraction} and \emph{Experiment flow}): a quantity provider or a money-flow provider may have a method \texttt{check}, which gives the problems of its entry in the metric definitions; the pre-flight check of \texttt{zrt experiment} calls it and stops before the first job; \texttt{zrt validate experiment} calls it without a run; a provider that cannot be loaded is a named problem of its entry; 1048 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_search_metrics.puml}}{\texttt{4af773584}}
+\quadrow{31 Dec 2026}{The logsum of each person as an output of a run (Jira task \emph{Logsum of each person as an output of a run}; sections \emph{Run builder}, \emph{Data available for the metrics} and \emph{Logsum}): with the parameter \texttt{eqasim.writeLogsums}, the model writes \path{dmc_logsums.csv} after the last iteration, and changes no other output; the run builder sets the parameter when the run keeps the file; the build command of the jar has \texttt{clean}}{\path{core/}, \path{docs/mode_choice_logsums.md}, \path{phase_1/pipeline/}, \path{phase_1/requirements.md}}{\texttt{85b56618a}}
 \tabend
 
 \Needspace*{0.4\textheight}

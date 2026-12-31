@@ -781,6 +781,11 @@ output folder of the run: `*` does not cross `/`, so `*.csv` keeps `modestats.cs
 A pattern that matches a folder keeps the whole folder, but the pre-flight check matches each needed file part by
 part: list the needed files themselves.
 
+The model writes one file only on demand: `dmc_logsums.csv`, the logsum of each person (`docs/mode_choice_logsums.md`).
+When a pattern matches it, as `*.csv` does, the run builder sets the parameter `eqasim.writeLogsums` of the run. This
+needs a jar built at `85b56618a` or later. An older jar stops at the start of the run with the message
+`Parameter writeLogsums in eqasim is not available`.
+
 A provider can also check its parameters in the metric definitions before the first run (section 4.3).
 
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_metrics:CarShare').needed_outputs)"`
