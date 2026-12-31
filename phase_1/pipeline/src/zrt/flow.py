@@ -50,7 +50,7 @@ from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricD
                    from_yaml_text, load_yaml, write_text_atomic, zone_problems)
 from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
 from .hosts import Host, files_are_here
-from .metrics import MetricExtractor, RunOutputs
+from .metrics import MetricExtractor, RunOutputs, provider_problems
 from .report import ReportBuilder, report_after_experiment, report_problems
 from .reproducibility import library_versions, platform_changes, platform_record, run_seed
 
@@ -439,10 +439,15 @@ class ExperimentFlow:
         defs = self.definitions
         keep = exp.run_settings.outputs_to_keep
         for path in self._provider_paths():
-            for needed in self._provider(path).needed_outputs:  # type: ignore[attr-defined]
+            try:
+                provider = self._provider(path)
+            except Exception:  # provider_problems, below, names it
+                continue
+            for needed in provider.needed_outputs:  # type: ignore[attr-defined]
                 if not any(glob_matches(needed, pattern) for pattern in keep):
                     problems.append(f"provider '{path}' needs the output '{needed}', which no pattern of "
                                     f"run_settings.outputs_to_keep matches")
+        problems += provider_problems(self.definitions, self.domains, self._provider)
         if exp.search is not None:
             if not defs.objectives():
                 problems.append("a search needs at least one metric with the role objective")
