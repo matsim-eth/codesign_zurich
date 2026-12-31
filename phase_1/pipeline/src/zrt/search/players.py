@@ -21,7 +21,7 @@ from gpytorch.settings import cholesky_jitter
 
 from zrt.data import Profile, Strategy
 
-from .models import fit_gp, fit_model_list
+from .models import ROUNDING, fit_gp, fit_model_list
 from .optimise import maximise
 from .setorder import set_lt, worst_indices
 from .space import DTYPE, StrategySpace
@@ -44,8 +44,8 @@ def _joint_draws(model, inputs: torch.Tensor, n: int, seed: int) -> tuple[torch.
     The covariance matrix of many near points is almost singular. If its factorisation fails, GPyTorch adds a constant
     to its diagonal, by default 1e-8 in the squared unit of the outcome. This is too much for an outcome with small
     values, whose draws become too wide, and too little for one with large values. Here the constant is a share of the
-    variance of the outcome, so the draws do not depend on its unit. An outcome with the same value in every run (a
-    standard deviation below 1e-8, the limit of `Standardize`) has no variance: its draws are this value.
+    variance of the outcome, so the draws do not depend on its unit. An outcome with the same value in every run, up to
+    rounding (`fit_gp`), has no variance: its draws are this value.
     """
     outcome = model.outcome_transform
     with torch.no_grad():
@@ -55,6 +55,18 @@ def _joint_draws(model, inputs: torch.Tensor, n: int, seed: int) -> tuple[torch.
             return mean, outcome.means.reshape(1, 1).expand(n, len(inputs))
         with cholesky_jitter(double_value=_JITTER * float(outcome.stdvs) ** 2):
             return mean, _sampler(seed, n)(post).reshape(n, len(inputs))
+
+
+def _in_spreads(g: torch.Tensor) -> torch.Tensor:
+    """The columns of g, one per constraint with a row per policy, each divided by its standard deviation.
+
+    The choice of the next policies then does not depend on the unit of a constraint: BoTorch smooths a constraint over
+    a width of 1e-3, and before the first feasible policy the violations of different constraints are added. A column
+    with one value, up to rounding, is left out: such a constraint says nothing about where to look.
+    """
+    spread = g.std(dim=0, correction=0)
+    varies = spread > ROUNDING * g.abs().amax(dim=0)
+    return g[:, varies] / spread[varies]
 
 
 class Player(ABC):
@@ -368,7 +380,7 @@ class Municipality(Player):
         estimated feasible (all constraints together, in a share p of the draws), the policies
         minimise the expected total violation sum_j E[max(G_j, 0)] (the rule of SCBO, Eriksson and Poloczek 2021).
         After that, qLogNEHVI (with one objective, qLogNEI on its nadir) keeps only the policies where these values
-        are <= 0 (outcome constraints).
+        are <= 0 (outcome constraints). Both rules use each constraint divided by its spread (`_in_spreads`).
         """
         dim_m = self.space_m.dim
         if dim_m == 0:
@@ -382,9 +394,9 @@ class Municipality(Player):
         Y = -nad                                                       # BoTorch maximises
         kwargs = {}
         if self.h > 0:
-            gw = torch.stack([a.g_worst for a in analyses])            # (n, h), feasible when <= 0
+            gw = _in_spreads(torch.stack([a.g_worst for a in analyses]))     # (n, at most h), feasible when <= 0
             Y = torch.cat([Y, gw], dim=-1)
-            kwargs["constraints"] = [(lambda Z, j=j: Z[..., self.k + j]) for j in range(self.h)]
+            kwargs["constraints"] = [(lambda Z, j=j: Z[..., self.k + j]) for j in range(gw.shape[1])] or None
         model = fit_model_list(X, Y)
         self._calls += 1
         sampler = _sampler(self._round_seed + self._calls)
@@ -404,11 +416,16 @@ class Municipality(Player):
                         raw_samples=self.raw_samples)
 
     def _propose_violation(self, q: int, X: torch.Tensor, analyses: list[Analysis]) -> torch.Tensor:
-        """q policies that minimise sum_j E[max(G_j, 0)] under a GP of the g_worst of each policy seen."""
+        """q policies that minimise sum_j E[max(G_j, 0)] under a GP of the g_worst of each policy seen.
+
+        If each constraint has the same value at every policy seen, q space-filling policies.
+        """
         self.rule = "violation"
-        gw = torch.stack([a.g_worst for a in analyses])                # (n, h)
-        model = fit_model_list(X, gw)
         self._calls += 1
+        gw = _in_spreads(torch.stack([a.g_worst for a in analyses]))         # (n, at most h)
+        if gw.shape[1] == 0:
+            return self.space_m.sample(q, self._round_seed + self._calls)
+        model = fit_model_list(X, gw)
         objective = GenericMCObjective(lambda Z, X=None: -Z.clamp_min(0.0).sum(dim=-1))
         acq = qSimpleRegret(model, sampler=_sampler(self._round_seed + self._calls), objective=objective)
         return maximise(acq, self.space_m.dim, [(0, self.space_m)], q=q, num_restarts=self.num_restarts,

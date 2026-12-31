@@ -802,8 +802,8 @@ scheme. The bound applies after the sense. "B is at least -5 million CHF per day
   - {name: budget, money_flow: B, sense: maximise, role: constraint, bound: 5000000, unit: CHF}
 ```
 
-The search needs a constraint whose values vary by 0.01 or more between policies. For a constraint on a small share,
-let the provider return per cent, and give the bound in per cent.
+State a constraint in the unit that suits the report, for example a share or per cent, and give its bound in the same
+unit. The search does not need a special unit.
 
 ### 4.3 A money-flow provider (metrics)
 
