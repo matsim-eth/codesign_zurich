@@ -228,7 +228,8 @@ Records D4, D5 and A6 (30 Dec 2026). They bear on the noise pilot and on the mod
   at least 10⁻⁴, so they do not have this problem (own check). The joint draws behind the verdict on a constraint have no
   noise term. The library adds a constant to their matrix. Its default depends on the unit of the constraint: the draws
   of a share with small values are too wide, and a feasible policy can count as infeasible. The search sets the constant
-  to 10⁻⁸ times the variance of the outcome, so the verdict does not depend on the unit (own checks; A6, *Answer*,
+  to 10⁻⁸ times the variance of the outcome, so the verdict does not depend on the unit. The choice of the next policies
+  does not depend on it either: it uses each constraint divided by its standard deviation (own checks; A6, *Answer*,
   items 4 and 5).
 - **Advice for the noise pilot** (own judgement; D4, *Answer*, (c); D5, *Answer*, (d)): 6 strategies with 5 seeds each,
   three with spare and three with scarce capacity. In each group, one strategy looks good or lies near a limit. Add 10

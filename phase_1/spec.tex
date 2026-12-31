@@ -524,15 +524,20 @@ test the interfaces only; how a component meets them is the choice of its owner.
     fails, the library adds a constant to the diagonal. The search sets this constant to $10^{-8}$ times the variance
     of the outcome. The default of the library is $10^{-8}$ in the squared unit of the outcome: too much for small
     values, too little for large ones (\path{phase_1/literature/read_A6_bo_congestion_pricing.md}). A constraint with
-    the same value in every run has a certain verdict.
-    \item \textbf{Constraints of the acquisition} (Lorenzo, 30 Dec 2026). The choice of the next policies needs one
+    the same value in every run has a certain verdict. Values count as the same if their standard deviation is at most
+    $10^{-10}$ times the largest of them.
+    \item \textbf{Constraints of the acquisition} (Lorenzo, 30 and 31 Dec 2026). The choice of the next policies needs one
     number for each constraint. Let $h$ be the number of constraints, and $q_j(x_M)$ the quantile of
     $G_j^{\max}(x_M)$ of level $1 - (1 - p)/h$ over the draws. If $q_j(x_M) \le 0\ \forall j$, each constraint fails in at
     most the share $(1 - p)/h$ of the draws, so the policy counts as feasible. The converse holds for $h = 1$ only.
-    BoTorch smooths each constraint over a width of $10^{-3}$ in the unit of the constraint. So state a constraint in a
-    unit in which its values vary by 0.01 or more between policies, for example a small share in per cent.
+    Let $\tilde q_j$ be $q_j$ divided by its standard deviation over the policies tried. The choice uses $\tilde q_j$,
+    for two reasons. BoTorch smooths each constraint over a width of $10^{-3}$, and before the first feasible policy the
+    search adds the violations of all the constraints. So the choice does not depend on the unit of a constraint, for
+    example CHF or a share (Jira task \emph{Constraints in any unit: the choice of the next policies}). Only the rounding
+    errors of another unit can lead to another policy, as every change in the last digits can. A constraint with the
+    same $q_j$ at every policy tried says nothing about where to look: the choice leaves it out.
     \item \texttt{SearchDriver} chooses the policies with qLogNEHVI on the componentwise maximum of
-    $O_\varepsilon(x_M)$, under the constraints $q_j(x_M) \le 0$, and the operator's responses with qLogNEI (the
+    $O_\varepsilon(x_M)$, under the constraints $\tilde q_j(x_M) \le 0$, and the operator's responses with qLogNEI (the
     logarithm of the noisy expected improvement) on $\Pi$ at fixed $x_M$.
     \item The estimated front is $P_{\varepsilon,\delta}$ over the evaluated policies that count as feasible, with
     their estimated $O_\varepsilon$. If the componentwise maximum of a policy is dominated by the one of another
@@ -589,7 +594,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item A proposal that repeats an evaluated design, or another proposal of its batch, is replaced by the next
     candidate or by a space-filling point.
     \item While no evaluated policy counts as feasible, the policies minimise the expected total violation
-    $\sum_j \mathbb{E}[\max(q_j, 0)]$; afterwards qLogNEHVI chooses them.
+    $\sum_j \mathbb{E}[\max(\tilde q_j, 0)]$; afterwards qLogNEHVI chooses them. If every constraint has the same $q_j$
+    at every policy tried, the policies are space-filling points.
     \item With 4 or more objectives, qLogNEHVI uses an approximate box decomposition of the hypervolume.
     \item With one objective, qLogNEI on the maximum of $O_\varepsilon(x_M)$, under the same constraints, chooses
     the policies: qLogNEHVI needs at least two objectives, and qLogNEI is its single-objective form (Ament et al.
@@ -1895,6 +1901,7 @@ chooses the implementation and records it here.
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#20 to \#25 (Jira task \emph{Fixes from Ilia's notes on the pull requests 20 to 25}; sections \emph{Run builder}, \emph{Run executor}, \emph{Metric extraction}, \emph{Experiment flow} and \emph{Metric definitions}): the pre-flight check compares the profiles of a pilot with the knob domains and calls the checks of the appliers; the copies of the inputs and of the definitions are written whole or not at all; a table of the parts keeps whole-number keys, and the old table of a diagnostic that fails is removed; a failed \texttt{sbatch} is recorded with its real error; the host expands a variable with \texttt{bash}; 1008 tests}{\path{phase_1/pipeline/}}{\texttt{5c6f19b77}}
 \quadrow{30 Dec 2026}{The unit of an outcome in the search (Jira task \emph{Random draws of constraints with small values}; section \emph{Search driver}): the verdict on a policy does not depend on the unit of the profit or of a constraint; a constraint with the same value in every run has a certain verdict; the stored result of \texttt{zrt container check} is new; 1016 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{e868e6fbe}}
 \quadrow{30 Dec 2026}{The notes of the approvals of the pull requests \#26 to \#28 (Jira task \emph{Fixes from Ilia's notes on the pull requests 26 to 28}; sections \emph{Metric extraction}, \emph{Experiment flow} and \emph{Code base}): the new metric record is written before the old table of a diagnostic that fails is removed; a whole-number key of a table has no decimals in every run; the warning about a check that raises an error before a search says what can follow; \path{docs/vdf.md} says which vehicle the events of the VDF engine name; 1023 tests}{\path{phase_1/pipeline/}, \path{docs/vdf.md}}{\texttt{b40532af4}}
+\quadrow{31 Dec 2026}{The unit of a constraint in the choice of the next policies (Jira task \emph{Constraints in any unit: the choice of the next policies}; section \emph{Search driver}): the search divides each constraint by the standard deviation of its values over the policies tried, so the choice does not depend on the unit; a constraint with the same value at every policy tried is left out of the choice; the limit for ``the same value'' does not depend on the unit either; the rule that asked for a unit with a spread of 0.01 or more is removed; on ten searches of the test game, the choice of the next four policies after 100 runs takes 33~s on average on one core of Euler, 84~s without the division, and 34 of the 40 policies keep the true bound in both cases; the stored result of \texttt{zrt container check} is new; the test of the fixed instruction set also knows the names of NumPy 2.4; 1034 tests}{\path{phase_1/pipeline/}, \path{phase_1/literature/}}{\texttt{fdc63d952}}
 \tabend
 
 \Needspace*{0.4\textheight}

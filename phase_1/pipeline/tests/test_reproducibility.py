@@ -49,7 +49,8 @@ except ImportError:
     openblas = None
 print(json.dumps({"threads": torch.get_num_threads(), "capability": torch.backends.cpu.get_cpu_capability(),
                   "openblas": openblas, "l2": os.environ.get("OPENBLAS_L2_SIZE"),
-                  "features": [core.__cpu_features__.get(f) for f in ("FMA3", "AVX2")],
+                  "features": {f: core.__cpu_features__[f] for f in ("FMA3", "AVX2", "X86_V3")
+                               if f in core.__cpu_dispatch__},      # numpy 2.4 has X86_V3 for the other two
                   "record": zrt.reproducibility.platform_record()}))
 """
 
@@ -63,7 +64,7 @@ def test_the_settings_of_the_shell_are_overwritten():
     if not X86_64:
         return
     assert got["capability"] == "DEFAULT"
-    assert got["features"] == [False, False]
+    assert got["features"] and not any(got["features"].values()), got["features"]
     assert got["l2"] == "256"      # no library reports the block size that follows from it
     if got["openblas"] is None:
         pytest.skip("threadpoolctl is missing: the threads and the core of OpenBLAS are not checked")
