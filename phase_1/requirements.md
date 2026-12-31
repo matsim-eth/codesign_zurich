@@ -200,10 +200,24 @@ module load openjdk/25.0.2_10
 module load maven/3.8.4
 git clone --depth 1 --branch cmdp_codesign https://github.com/matsim-eth/codesign_zurich.git $HOME/codesign_zurich
 cd $HOME/codesign_zurich
-mvn -B -Pstandalone -pl switzerland -am package -DskipTests -Drust.router.bundle.skip=true
+mvn -B -Pstandalone -pl switzerland -am clean package -DskipTests -Drust.router.bundle.skip=true
 ```
 
 Check: Maven ends with `BUILD SUCCESS`, and `ls -l switzerland/target/switzerland.jar` shows about 135 MB.
+
+To update the jar later, check first that none of your runs waits or runs (`squeue -u $USER`), because the runs use
+this clone and its jar. Then, in a session with the three `module load` lines above:
+
+```text
+cd $HOME/codesign_zurich
+git pull --ff-only
+mvn -B -Pstandalone -pl switzerland -am clean package -DskipTests -Drust.router.bundle.skip=true
+git rev-parse --short HEAD
+```
+
+Keep the word `clean`. Without it, a build over an older jar gave a jar with the old classes, and Maven reported no
+error (seen on 31 Dec 2026). The last command prints the commit: it is the `code_version` of the run files that use
+this jar.
 
 ### Containers on Euler
 

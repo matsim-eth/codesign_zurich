@@ -140,6 +140,8 @@ JDK 25 and Maven are required; MATSim is version 2026.0. Tests before a review: 
   `bash -l -c "<command>"` for commands that need `module load`. The socket and the user name are in the person's
   `phase_1/settings.local.yaml` (keys `ssh_auth_sock` and `euler_user`). The person types every password,
   passphrase and token (`phase_1/requirements.md`, section 4, *Access for a coding agent*).
+- Build the jar with `clean package` (`phase_1/requirements.md`, section 4). Without `clean`, a build over an older jar
+  gave a jar with the old classes, and Maven reported no error (31 Dec 2026).
 - Every test of `core` and `switzerland` passes or is skipped, on Windows and on Linux (30 Dec 2026). So a failing test
   points to your change. The Jira task *Upstream test failures at 6e20d2348* keeps the causes of the ten failures
   repaired on that day.

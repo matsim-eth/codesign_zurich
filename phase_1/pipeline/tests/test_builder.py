@@ -298,6 +298,29 @@ def sampled_config(value: str) -> str:
 
 
 @pytest.mark.parametrize("reference", [False, True])
+@pytest.mark.parametrize("keep, written", [
+    (["dmc_logsums.csv"], True),
+    (["modestats.csv", "*.csv"], True),
+    (["dmc_*"], True),
+    ([], False),
+    (["modestats.csv", "*.gz"], False),
+    (["ITERS/it.*/*.csv"], False),      # a pattern does not reach from a subfolder to the top
+])
+def test_the_run_writes_the_logsums_when_it_keeps_them(host, keep, written, reference):
+    over = {"is_reference": True, "reference_run": None, "municipality": {"knobs": {}},
+            "operator": {"knobs": {}}} if reference else {}
+    run = run_file(**over, settings={**run_file().settings.model_dump(), "outputs_to_keep": keep})
+    host.files[f"{SCEN}/toy_config.xml"] = sampled_config("0.01")
+    ov = overrides(host, builder(host).build(run))
+    assert ov.get("eqasim.writeLogsums") == (("true", "outputs_to_keep") if written else None)
+
+
+def test_a_config_without_eqasim_gets_no_logsum_parameter(host):
+    run = run_file(settings={**run_file().settings.model_dump(), "outputs_to_keep": ["*.csv"]})
+    assert "eqasim.writeLogsums" not in overrides(host, builder(host).build(run))
+
+
+@pytest.mark.parametrize("reference", [False, True])
 def test_sample_size_must_be_the_one_of_the_scenario(host, reference):
     over = {"is_reference": True, "reference_run": None, "municipality": {"knobs": {}},
             "operator": {"knobs": {}}} if reference else {}

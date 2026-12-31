@@ -31,6 +31,8 @@ public class EqasimConfigGroup extends ReflectiveConfigGroup {
 
 	private final static String USE_PSEUDO_RANDOM_ERRORS = "usePseudoRandomErrors";
 
+	private final static String WRITE_LOGSUMS = "writeLogsums";
+
 	private double sampleSize = 1.0;
 	private DistanceUnit distanceUnit = DistanceUnit.meter;
 
@@ -50,6 +52,8 @@ public class EqasimConfigGroup extends ReflectiveConfigGroup {
 
 	private boolean usePseudoRandomErrors = false;
 
+	private boolean writeLogsums = false;
+
 	public EqasimConfigGroup() {
 		super(GROUP_NAME);
 	}
@@ -63,6 +67,8 @@ public class EqasimConfigGroup extends ReflectiveConfigGroup {
 				"Distance weight in the route choice. This is divided by 10.0 and multiplied by the link length in the disutility.");
 		map.put(SIGMA_ROUTING_RANDOMNESS, "This is the standard deviation of a centered normal distribution from which we sample noise," +
 				" we then multiply this noise by the link disutility during the routing");
+		map.put(WRITE_LOGSUMS, "Write the logsum of each person (dmc_logsums.csv) after the last iteration. This" +
+				" evaluates the mode choice of all persons once more, and changes no plan.");
 		return map;
 	}
 
@@ -112,6 +118,16 @@ public class EqasimConfigGroup extends ReflectiveConfigGroup {
 	@StringSetter(USE_PSEUDO_RANDOM_ERRORS)
 	public void setUsePseudoRandomErrors(boolean usePseudoRandomErrors) {
 		this.usePseudoRandomErrors = usePseudoRandomErrors;
+	}
+
+	@StringGetter(WRITE_LOGSUMS)
+	public boolean getWriteLogsums() {
+		return writeLogsums;
+	}
+
+	@StringSetter(WRITE_LOGSUMS)
+	public void setWriteLogsums(boolean writeLogsums) {
+		this.writeLogsums = writeLogsums;
 	}
 
 	@Override
