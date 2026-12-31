@@ -133,7 +133,7 @@ Decided by Lorenzo on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The
 
 JDK 25 and Maven are required; MATSim is version 2026.0. Tests before a review: in the repository root
 `mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true`; in
-`phase_1/pipeline` (Python 3.10 or later, set-up in its README) `python -m pytest -q`.
+`phase_1/pipeline` (Python 3.10 to 3.13, set-up in its README) `python -m pytest -q`.
 
 - Euler from Claude Code: only through the person's SSH agent, as
   `SSH_AUTH_SOCK=<socket> ssh -o BatchMode=yes <ETH user name>@euler.ethz.ch '<command>'`, with

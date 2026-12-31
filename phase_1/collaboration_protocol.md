@@ -89,6 +89,8 @@ merged.
   mvn -pl switzerland -am test -B -Dmaven.test.failure.ignore=true -Dmatsim.preferLocalDtds=true
   ```
 
+- For a change of the Python package, run its tests too, in the folder `phase_1/pipeline`: `python -m pytest -q` (its
+  README, section 2). GitHub does not run them.
 - GitHub makes one check of the Python package. For every pull request that changes `phase_1/pipeline`, it repeats a
   small search of the test game in the container, and compares it with the stored result
   `phase_1/pipeline/container/check_result.yaml`. Merge only when this check is green.

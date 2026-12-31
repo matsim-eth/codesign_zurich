@@ -19,9 +19,9 @@ class SearchSettings(Model):
     batch_responses: int = Field(2, ge=1)
     seed: int = 0
     delta: list[float] | None = None              # tolerances on the objectives; None: the front P_eps
-    # the probability with which a policy must respect each constraint at every eps-best response
+    # the probability with which a policy must respect all the constraints together, at every eps-best response
     feasibility_level: float = Field(0.95, gt=0, lt=1)
-    reserve: int = Field(0, ge=0)                 # last runs of the budget: repeats of the worst responses of the front
+    reserve: int = Field(0, ge=0)                 # last runs of the budget: at the worst responses of the front
     hv_approx_min_objectives: int = Field(4, ge=1)   # from this number of objectives, qLogNEHVI is approximate
     hv_alpha: float | None = Field(None, ge=0)       # its approximation level; None: BoTorch's value, at least 1e-3
 

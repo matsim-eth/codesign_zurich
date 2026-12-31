@@ -397,6 +397,31 @@ def test_settings_cache_dir_and_jar_path_and_template(tmp_path):
     assert keys == set(PersonalSettings.model_fields)
 
 
+@pytest.mark.parametrize("key", ["results_store_dir", "local_cache_dir"])
+def test_the_folders_of_this_computer_take_variables(tmp_path, monkeypatch, key):
+    monkeypatch.setenv("ZRT_TEST_FOLDER", tmp_path.as_posix())
+    monkeypatch.setenv("ZRT_TEST_EMPTY", "")
+    monkeypatch.delenv("ZRT_TEST_UNSET", raising=False)
+    f = tmp_path / "settings.local.yaml"
+    for text in ("$ZRT_TEST_FOLDER/results", "${ZRT_TEST_FOLDER}/results"):
+        f.write_text(f"{key}: {text}\n", encoding="utf-8")
+        assert getattr(PersonalSettings.load(f), key) == f"{tmp_path.as_posix()}/results"
+    f.write_text(f"{key}: ~/results\n", encoding="utf-8")
+    assert getattr(PersonalSettings.load(f), key) == os.path.expanduser("~/results")
+    for name in ("ZRT_TEST_UNSET", "ZRT_TEST_EMPTY"):
+        f.write_text(f"{key}: ${name}/my_folder\n", encoding="utf-8")
+        with pytest.raises(ValidationError, match=f"the variable {name} is not set, or is empty") as error:
+            PersonalSettings.load(f)
+        assert "my_folder" not in str(error.value)      # the message shows no personal path
+
+
+def test_the_folders_on_euler_keep_their_variables(tmp_path):
+    f = tmp_path / "settings.local.yaml"
+    f.write_text("runs_root: $SCRATCH/zrt_runs\nscenario_dir: $HOME/scenario\n", encoding="utf-8")
+    s = PersonalSettings.load(f)
+    assert (s.runs_root, s.scenario_dir) == ("$SCRATCH/zrt_runs", "$HOME/scenario")      # Euler replaces them
+
+
 def test_settings_load_default_path(tmp_path, monkeypatch):
     (tmp_path / "phase_1").mkdir()
     (tmp_path / "phase_1" / "settings.template.yaml").write_text("euler_user:\n", encoding="utf-8")

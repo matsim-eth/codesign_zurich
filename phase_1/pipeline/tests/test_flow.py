@@ -690,7 +690,7 @@ def test_preflight_of_a_search_leaves_a_check_of_a_free_knob_to_the_builder(tmp_
     flow, _ = _checked_flow(tmp_path, SEARCH, Checker("service_type", check))
     with caplog.at_level("WARNING", logger="zrt.flow"):
         assert flow.preflight() == []
-    warnings = [r.getMessage() for r in caplog.records if r.name == "zrt.flow"]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "zrt.flow" and "appliers" in r.getMessage()]
     assert len(warnings) == 1 and "KeyError" in warnings[0] and "'fare'" in warnings[0]
     assert "every run of the search fails when it is built, after the reference run" in warnings[0]
 
@@ -1667,6 +1667,18 @@ def test_a_missing_output_folder_gives_a_failed_evaluation(tmp_path, caplog):
 
 # -- pre-flight of a search and of the people's knobs ---------------------------------------------------
 
+def test_preflight_warns_about_a_search_without_delta(tmp_path, caplog):
+    pytest.importorskip("torch")
+    pytest.importorskip("botorch")
+    host, _ = make_host(tmp_path)
+    without = {k: v for k, v in SEARCH["search"].items() if k != "delta"}
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        assert make_flow(tmp_path, host, {"search": {**without, "delta": [0.1, 0.1]}}).preflight() == []
+        assert "no delta" not in caplog.text
+        assert make_flow(tmp_path, host, {"search": without}).preflight() == []
+    assert "the search has no delta: its front is P_eps, for tests only" in caplog.text
+
+
 def test_preflight_names_a_delta_of_another_length(tmp_path):
     pytest.importorskip("torch")
     pytest.importorskip("botorch")
@@ -1678,6 +1690,33 @@ def test_preflight_names_a_delta_of_another_length(tmp_path):
     with pytest.raises(ValueError, match="search.delta"):
         flow.run()
     assert submitted == []
+
+
+def test_preflight_names_a_reserve_that_takes_the_whole_budget(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"search": {**SEARCH["search"], "reserve": 12}})
+    problems = [p for p in flow.preflight() if "reserve" in p]
+    assert len(problems) == 1 and "is 12" in problems[0] and "12 runs" in problems[0]
+    with pytest.raises(ValueError, match="reserve"):
+        flow.run()
+    assert submitted == []
+    smaller = make_flow(tmp_path, host, {"search": {**SEARCH["search"], "reserve": 11}})
+    assert not any("reserve" in p for p in smaller.preflight())
+
+
+@pytest.mark.parametrize("extra, named", [({}, True), ({"fixed_value": {"rule": "uniform"}}, False)])
+def test_preflight_of_a_search_names_a_free_placement_rule(tmp_path, extra, named):
+    host, submitted = make_host(tmp_path)
+    domains = {**DOMAINS, "knobs": DOMAINS["knobs"] + [{"knob": "start_points", "type": "placement", **extra}]}
+    flow = make_flow(tmp_path, host, SEARCH, domains=domains)
+    problems = [p for p in flow.preflight() if "placement" in p]
+    assert len(problems) == named and all("start_points" in p and "fixed_value" in p for p in problems)
+    if named:
+        with pytest.raises(ValueError, match="free placement rule"):
+            flow.run()
+    assert submitted == []
+    pilot = make_flow(tmp_path, host, {}, domains=domains)     # its profiles give the values
+    assert not any("placement" in p for p in pilot.preflight())
 
 
 def test_preflight_names_the_libraries_that_cannot_be_imported(tmp_path, monkeypatch):
