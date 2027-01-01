@@ -449,18 +449,21 @@ class ExperimentFlow:
                     problems.append(f"provider '{path}' needs the output '{needed}', which no pattern of "
                                     f"run_settings.outputs_to_keep matches")
         problems += provider_problems(self.definitions, self.domains, self._provider)
+        absent = [] if defs.money_flows is None else [
+            n for n in type(defs.money_flows).model_fields
+            if n != "vat_rate" and n not in defs.money_flows.model_fields_set]
+        if absent and exp.search is None:
+            log.warning("money_flows of the metric definitions has no entry for %s: the pilot counts each of them "
+                        "as 0", ", ".join(absent))
         if exp.search is not None:
             if not defs.objectives():
                 problems.append("a search needs at least one metric with the role objective")
             if defs.money_flows is None:
                 problems.append("a search needs money_flows in the metric definitions "
                                 "(without them the profit is undefined)")
-            else:
-                absent = [n for n in type(defs.money_flows).model_fields
-                          if n != "vat_rate" and n not in defs.money_flows.model_fields_set]
-                if absent:
-                    problems.append(f"money_flows of the metric definitions has no entry for {', '.join(absent)}: "
-                                    f"give the provider of each, or write null for a flow that is always 0")
+            elif absent:
+                problems.append(f"money_flows of the metric definitions has no entry for {', '.join(absent)}: "
+                                f"give the provider of each, or write null for a flow that is always 0")
             problems += [f"knob '{d.knob}' is a free placement rule, which a search cannot choose: give it a "
                          f"fixed_value in the knob domains"
                          for d in self.domains.knobs if d.type == "placement" and d.fixed_value is None]

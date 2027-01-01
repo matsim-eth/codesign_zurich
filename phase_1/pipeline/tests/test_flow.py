@@ -1983,7 +1983,7 @@ def test_preflight_names_the_libraries_that_cannot_be_imported(tmp_path, monkeyp
     assert submitted == []
 
 
-def test_preflight_names_the_money_flows_without_an_entry(tmp_path):
+def test_preflight_names_the_money_flows_without_an_entry(tmp_path, caplog):
     host, submitted = make_host(tmp_path)
     flow = make_flow(tmp_path, host, SEARCH)
     path = tmp_path / "exp" / "metrics.yaml"
@@ -1993,7 +1993,9 @@ def test_preflight_names_the_money_flows_without_an_entry(tmp_path):
     assert "revenue" not in problems[0]
     pilot = make_flow(tmp_path, host, {})
     path.write_text(yaml.safe_dump(METRICS), encoding="utf-8")
-    assert pilot.preflight() == []                                  # a pilot needs none
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        assert pilot.preflight() == []                              # a pilot goes on, and says what it counts as 0
+    assert "no entry for tax, subsidy, incentives: the pilot counts each of them as 0" in caplog.text
     nulls = {**METRICS, "money_flows": {**METRICS["money_flows"], "tax": None, "subsidy": None, "incentives": None}}
     complete = make_flow(tmp_path, host, SEARCH, metrics=nulls)
     assert not any("money_flows" in p for p in complete.preflight())

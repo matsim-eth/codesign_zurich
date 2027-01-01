@@ -233,9 +233,9 @@ $m(r_0) > 0$; otherwise the metric is missing.
 \midrule
 \endhead
 Quantity & $y$ & the quantities of each metric, below, with their parameters (for example the pollutant $\pi$, or the vehicle categories that a link-bin counts) \\
-Filter & $\varphi$ & area (a polygon), vehicle categories or modes (of passages and rides), persons, time window $[a, b)$ \\
+Filter & $\varphi$ & area (a polygon), vehicle categories or modes (of passages and rides), PT lines, persons, time window $[a, b)$ \\
 Time bins & $\Delta$, $\Delta_{\mathrm{step}}$ & width $\Delta$, step $\Delta_{\mathrm{step}}$: $\Delta_{\mathrm{step}} = \Delta$ gives disjoint bins, $\Delta_{\mathrm{step}} < \Delta$ sliding windows \\
-Partition key & $\kappa$ & time bin, link, area, person group, none \\
+Partition key & $\kappa$ & time bin, link, area, person group, vehicle category or mode, none \\
 Inner aggregator & $A_{\mathrm{in}}$ & an aggregator over the elements of one part \\
 Outer aggregator & $A_{\mathrm{out}}$ & an aggregator over the parts \\
 Inner weights & $w^{\mathrm{in}}$ & none (weight 1), or an attribute of the elements: link length, volume \\
@@ -277,8 +277,8 @@ Kolm--Pollak $\alpha$ & $K_\alpha(y) = -\frac{1}{\alpha} \ln(\sum_i w_i \exp(-\a
   \item A part without a value is left out of $A_{\mathrm{out}}$. If every part is left out, the metric is missing.
   \item $K_\alpha(y + \lambda\mathbf{1}) = K_\alpha(y) + \lambda$ for $\lambda \in \mathbb{R}$; mean, quantile, min
   and max have the same property. The utility of a person is defined up to an additive constant of that person:
-  compare utilities by the element difference, or by the difference of means or sums. Use $M_\rho$ only for
-  positive quantities.
+  compare utilities by the element difference or, if both runs have the same persons with the same weights, by the
+  difference of means or sums. Use $M_\rho$ only for positive quantities.
   \item Inequality aversion (more weight on the worse elements): $\rho < 1$ or $\alpha > 0$ for a quantity to
   maximise; $\rho > 1$ or $\alpha < 0$ for a quantity to minimise.
   \item The element values of an \emph{extensive} metric are divided by the sample size $s$, once, before the
