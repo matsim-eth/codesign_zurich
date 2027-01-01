@@ -222,8 +222,8 @@ code 2.
 - An experiment file has `profiles` (a pilot) or `search`, not both. A file with neither is refused. Check:
   `zrt validate experiment FILE` prints `OK`.
 - A run whose submission fails also leaves a run record with the status `failed`, with `zrt run` and
-  `zrt submit --wait`. `zrt experiment` tries the submission again. When no job can be submitted, it stops and keeps the
-  runs that wait (section 3.2).
+  `zrt submit --wait`; the record of an earlier job in the folder stays as it is. `zrt experiment` tries the submission
+  again. When no job can be submitted, it stops and keeps the runs that wait (section 3.2).
 - A run folder never has two jobs at a time. So after a stop of `zrt run` or `zrt submit --wait`, for example a closed
   laptop, `zrt submit --wait RUN_FOLDER` goes on waiting for the job that waits or runs. If the job has ended already,
   the command submits a new one, and the run is simulated again. When you build a folder again while its old job waits
@@ -343,7 +343,7 @@ The results folder holds:
 | `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far, the paths of the input copies |
 | `inputs/experiment.yaml`, `inputs/knob_domains.yaml`, `inputs/metric_definitions.yaml` | byte-for-byte copies of the experiment file, the knob domains and the metric definitions, made before the first run |
 | `evaluations.yaml` | every evaluation so far |
-| `pending.yaml` | the batch being run: its runs, profiles and job identifiers |
+| `pending.yaml` | the batch being run: its runs, profiles and job identifiers, and the evaluations of the runs that have ended |
 | `inputs/zones.geojson` | the copy of the zones file, if the experiment file names one |
 | `inputs/game.yaml` | with `--host game` only: the copy of the game file |
 | `flow.lock` | exists only while the command runs: its process id and start time (UTC) |
@@ -374,8 +374,9 @@ built, for example because an applier refuses its knob value, gives a failed run
 **A short interruption of the connection.** When a call to Euler fails while the flow checks or builds a run folder,
 submits a run or copies its outputs, the flow tries it again once a minute, 10 times in all. When a copy still fails, the
 flow goes on with the other runs of the batch, and tries the copy again in the same way after them. So an interruption
-of some minutes makes no run fail and does not stop the flow. The first failure prints a warning with the reason. Only
-the first calls of a command, before it checks or builds a run folder, have no second try: run the command again.
+of some minutes makes no run fail and does not stop the flow. The first failure prints a warning with the reason. When
+the connection goes silent in the middle of a call, the call ends after about 2 minutes, and counts as failed. Only the
+first calls of a command, before it checks or builds a run folder, have no second try: run the command again.
 
 **No job can be submitted.** When Euler does not answer for a longer time, or refuses every job that still waits, the
 flow stops with the reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its
@@ -391,7 +392,9 @@ under the same identifiers. If the flow runs as a job on Euler (section 3.3), se
   this run fail, at the first try. It does not stop the flow.
 - When the cause is a run setting of the experiment file, for example a wrong `code_version` or a wrong `share` in
   `resources`, do not wait for the 10 tries: stop the command with Ctrl-C, correct the setting, and add `--overwrite` to
-  the command. The kept runs are then built again with the new settings, under the same identifiers.
+  the command. The kept runs are then built again with the new settings, under the same identifiers. Do not wait either
+  when the first warning names a variable of `scenario_dir` or `jar_path` that is not set on Euler: correct it, and run
+  the same command again, without `--overwrite`.
 - When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. So the flow
   asks Slurm for a job of the same run folder that waits or runs, at the next polls and before each submission, and it
   uses this job. If the folder has been built again since, the flow cancels the job and submits a new one.
@@ -451,9 +454,10 @@ You have three ways to go on:
 
 The flow writes `pending.yaml` before it runs a batch: the run identifiers and profiles of the batch, the job
 identifier of each run once it is submitted, and the evaluation of each run once it has ended. A run that ended
-is never run again. One stop is an exception: a stop between the submission of a job and the record of its identifier.
-The next call then looks for the job. It uses the job if it still waits or runs; if the job has ended, it submits the
-run again. The reference run is always built and submitted again in this case. When the command stops inside a batch,
+is never run again. There is one exception: a job whose identifier the flow does not know, because the command stopped
+just after the submission, or because the answer of `sbatch` was lost. The flow then looks for the job. It uses the job
+if it still waits or runs; if the job has ended, it submits the run again. After such a stop, the reference run is
+always built and submitted again. When the command stops inside a batch,
 the next call finishes that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits
 the runs that were not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then
 the search goes on.

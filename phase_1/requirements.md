@@ -192,7 +192,8 @@ Check: `git -C $HOME/nobackup/model describe --tags` prints `model-v2`. Then cha
 
 - The clone keeps the token in the file `$HOME/nobackup/model/.git/config`. Your Euler home is private: only you can read it.
 - Every later Git command in this clone that changes its files, such as `git checkout` or `git pull`, needs Git LFS:
-  run the two `module load` commands above first, in each new login.
+  run the two `module load` commands above first, in each new login. Change the clone only when none of your runs waits
+  or runs, and after your experiment has ended: an experiment stops when the clone is at another tag.
 - When the token expires, Git answers `Authentication failed`. Ask Lorenzo for a new token, and put it into the
   clone:
 

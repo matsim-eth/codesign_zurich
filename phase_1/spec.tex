@@ -395,16 +395,21 @@ test the interfaces only; how a component meets them is the choice of its owner.
     is simulated again. So that a job does not end unseen while its run waits behind other runs, the orchestrator also
     asks at the next polls after an \texttt{sbatch} without a clear answer, until \texttt{squeue} answers.
     \item The exit status 255 of \texttt{ssh} means that the connection failed. It is an error of the host for every
-    command, never the answer of the command.
+    command, never the answer of the command. \texttt{ssh} and \texttt{scp} also end with it about 2 minutes after the
+    connection has gone silent in the middle of a call, so no call waits for a network that has gone away.
     \item A submission that the host or Slurm refuses is tried again at the next polls. As long as a job of the given runs
     waits or runs, there is no limit, because the jobs survive a long outage too. Without such a job, the orchestrator
     ends with an error after 10 polls in a row (about 10 minutes at one poll per minute). The runs that still wait have no
     record then (section \emph{Experiment flow}, \emph{No job can be submitted}). The records of the other runs are final.
+    The commands for one run, \texttt{zrt run} and \texttt{zrt submit -{}-wait}, submit it once: when the submission is
+    refused, the run has a record with the status failed. If its folder holds the record of an earlier job, this record
+    stays, and the command ends with the error.
     \item An error that belongs to one run, for example a value that the job script refuses, makes this run fail at the
     first try, and the other runs go on.
     \item A location of the personal settings may hold a variable, for example \texttt{\$SCRATCH}. The host expands it
     with \texttt{bash}, whatever the login shell of the account is. If the variable is not set on the host, or is empty,
-    the program stops with its name. The two folders on the computer that runs the experiment
+    the program names it and stops; for \texttt{scenario\_dir} and \texttt{jar\_path}, an experiment stops after the 10
+    tries, and its first warning names the variable. The two folders on the computer that runs the experiment
     (\texttt{results\_store\_dir} and \texttt{local\_cache\_dir}) follow the same rule, with the variables of that
     computer.
   \end{itemize}
@@ -412,7 +417,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
 \blockhead{Acceptance criteria}
 \begin{itemize}
   \item Every run that the program waits for leaves a run record, also when its submission fails; its status is
-  completed, failed or cancelled. One exception: when no job can be submitted, the runs that still wait have no record.
+  completed, failed or cancelled. One exception: when no job of an experiment can be submitted, its runs that still wait
+  have no record.
   \item A run folder has at most one job that waits or runs, also when the answer of \texttt{sbatch} is lost.
   \item A run started by any collaborator from the same run folder and code version uses the same inputs and
   the same random seed.
@@ -697,7 +703,8 @@ test the interfaces only; how a component meets them is the choice of its owner.
   \item \textbf{Replaced parts}:
   \begin{itemize}
     \item A game host implements \texttt{zrt.hosts.Host} on the work computer. It answers \texttt{sbatch},
-    \texttt{sacct} and the version checks, and runs the game on the run folder. Its job table lies in
+    \texttt{sacct}, \texttt{squeue}, \texttt{scancel} and the version checks, and runs the game on the run folder. Its job
+    table lies in
     \path{<local_cache_dir>/game/jobs/<experiment_id>}, so that a resumed process finds the jobs of the
     stopped one.
     \item Game providers implement the provider interfaces of \texttt{zrt.metrics} on the game's outputs. Appliers of the
@@ -864,9 +871,13 @@ The targets of the best-response share and of the hypervolume share, at least 90
   identifiers.
   \begin{itemize}
     \item The rule covers the building of the run folders too, because a lost connection stops a batch there first.
+    \item An error of the scenario copy stops the flow in the same way, at the first try. Every run of the experiment has
+    such an error, for example when the copy is at another model tag or when its config is missing. So no run fails for
+    it: otherwise a search would lose its whole budget at once.
     \item The rule also holds when other runs of the batch have ended. These runs keep their results, and the next call
     does not simulate them again.
-    \item As long as a job of the batch waits or runs, the flow does not stop (section \emph{Run executor}).
+    \item As long as a job of the batch waits or runs, a refused submission is tried again without a limit (section
+    \emph{Run executor}).
     \item An error that belongs to one run always makes this run fail. Otherwise a batch of one run with such an error
     would stop the experiment for ever.
     \item The cause can be a run setting, for example a share that Slurm does not know. So a kept run is built again
@@ -944,8 +955,9 @@ The targets of the best-response share and of the hypervolume share, at least 90
   process left \path{flow.lock}, the person removes it first.
   \item When one call to the host is lost after the flow has begun to build the first run folder, the experiment goes on
   without a stop, with the same runs, the same results and one job for each run.
-  \item A completed run is not simulated again, with two exceptions: the reference run, when its scenario or its settings
-  changed or its outputs are missing; and, in a pilot, a run whose evaluation failed, in the same cases.
+  \item A completed run is not simulated again, with three exceptions: the reference run, when its scenario or its
+  settings changed or its outputs are missing; in a pilot, a run whose evaluation failed, in the same cases; and a run
+  whose job ended before the flow knew the number of this job (section \emph{Run executor}).
   \item When the pre-flight check finds a problem, the flow submits no job.
 \end{itemize}
 
@@ -2037,7 +2049,7 @@ chooses the implementation and records it here.
 \quadrow{1 Jan 2027}{The repository is polished, and the framework, the specification, the guides and the code are traced against each other, row by row (Jira task \emph{Polish the repository, and trace the framework, the specification and the code against each other}). Code: a sliding window whose width is not a multiple of its step could hold one time bin too many, by rounding; when the connection is lost during \texttt{sbatch}, the message says that the job may run; the domain of \texttt{fleet\_size} refuses a dimension other than 1; the pre-flight check of a pilot warns when a money flow has no entry. Rules written down: the empty parts of link-bins (section \emph{Metric extraction}), the reference point of the acquisition and the size of the first design (section \emph{Search driver}), what the comparison of the test game refuses (section \emph{Test game}), and the characters of the identifiers (section \emph{Data objects}); 1082 tests}{\path{phase_1/}, \path{CLAUDE.md}}{\texttt{52987d73e}}
 \quadrow{1 Jan 2027}{A batch without a job is kept (Jira task \emph{The flow stops and keeps the batch when no job can be submitted}; sections \emph{Run executor} and \emph{Experiment flow}): when the cluster does not answer, or refuses every job of a batch, the flow stops, no run counts as failed, and the same command submits the same runs later; a start of a stopped experiment during an outage changes nothing; the exit status 255 of \texttt{ssh} is an error of the host for every command; a kept run is built again when its run file is not the present one; 1121 tests}{\path{phase_1/pipeline/}}{\texttt{0dd8d0b2e}}
 \quadrow{1 Jan 2027}{The tax may charge driving (Jira task \emph{Scoping: the tax may also charge driving}): in \texttt{scoping.tex}, the tax rates charge the use of public ground or driving, and the rate per vehicle-km has no area, because a run gives one distance for each vehicle movement}{\path{phase_1/scoping.tex}}{\texttt{b3a22260f}}
-\quadrow{1 Jan 2027}{The flow bridges a short interruption of the connection (Jira task \emph{A short interruption of the connection fails no run and submits no run twice}; sections \emph{Run builder}, \emph{Run executor} and \emph{Experiment flow}), after three review notes of Ilia: the building of a run folder, a refused submission and the copy of outputs are tried again, 10 times in all; before each submission the executor asks Slurm for a job of the same run folder that waits or runs, and uses it; an error of an applier makes its own run fail, and no other one; when the cluster refuses the last runs of a batch, the flow also stops and keeps them; 1162 tests}{\path{phase_1/pipeline/}}{\texttt{8ca21992a}, \texttt{9f9b67b49}, \texttt{b0f3a62be}, \texttt{b0278158f}}
+\quadrow{1 Jan 2027}{The flow bridges a short interruption of the connection (Jira task \emph{A short interruption of the connection fails no run and submits no run twice}; sections \emph{Run builder}, \emph{Run executor} and \emph{Experiment flow}), after three review notes of Ilia: the building of a run folder, a refused submission and the copy of outputs are tried again, 10 times in all; before each submission the executor asks Slurm for a job of the same run folder that waits or runs, and uses it; an error of an applier makes its own run fail, and no other one; when the cluster refuses the last runs of a batch, the flow also stops and keeps them; an error of the scenario copy stops the flow in the same way, and makes no run fail; a call to the host ends when the connection goes silent in the middle; 1165 tests}{\path{phase_1/pipeline/}, \path{phase_1/requirements.md}, \path{phase_1/classes_pipeline.puml}}{\texttt{8ca21992a}, \texttt{9f9b67b49}, \texttt{b0f3a62be}, \texttt{b0278158f}, \texttt{126857377}, \texttt{b337fc814}}
 \tabend
 
 \Needspace*{0.4\textheight}
