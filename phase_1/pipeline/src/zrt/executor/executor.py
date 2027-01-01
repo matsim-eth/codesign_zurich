@@ -50,6 +50,10 @@ class _UnknownJob(ExecutorError):
     """sacct gave an empty answer, as it does for a short time after a submission."""
 
 
+class _UnclearSubmission(ExecutorError):
+    """sbatch ended with an error, without an answer or without a job id: its job may wait or run all the same."""
+
+
 def _is_logged(count: int, exc: Exception) -> bool:
     """Whether the polling error number `count` in a row is logged."""
     return count % POLL_LOG_EVERY == 0 or (count == 1 and not isinstance(exc, _UnknownJob))
@@ -138,8 +142,12 @@ class RunExecutor:
             return {}
         return yaml.safe_load(self.host.read_text(folder.build_info_file)) or {}
 
-    def _job_in_queue(self, folder: RunFolder, built_at: str | None) -> str | None:
-        """The id of a waiting or running job of this build of the folder, or None.
+    def find_job(self, folder: RunFolder) -> JobHandle | None:
+        """The job of the present build of the folder that waits or runs, or None."""
+        return self._job_in_queue(folder, self._build_info(folder).get("built_at"))
+
+    def _job_in_queue(self, folder: RunFolder, built_at: str | None) -> JobHandle | None:
+        """The waiting or running job of this build of the folder, or None.
 
         Every other job of the folder would write into it too: it is cancelled. A job in the state COMPLETING is left
         out, because it is ending: it is neither used nor cancelled. There is no filter of squeue for the states, so
@@ -165,7 +173,10 @@ class RunExecutor:
             done = self.host.run(f"scancel {job_id}", login_shell=True, check=False, timeout=60)
             if done.returncode != 0:
                 raise ExecutorError(f"scancel of job {job_id} of run '{folder.run_id}' failed: {done.stderr.strip()}")
-        return used
+        if used is None:
+            return None
+        log.warning("the job of run %s is in the queue already as job %s: it is used", folder.run_id, used)
+        return JobHandle(run_id=folder.run_id, job_id=used, folder=folder)
 
     def submit(self, folder: RunFolder) -> JobHandle:
         """Render the job script of the folder, write it, and submit it with sbatch.
@@ -184,8 +195,7 @@ class RunExecutor:
         self._check_sources(run, scenario_dir)
         queued = self._job_in_queue(folder, built_at)
         if queued is not None:
-            log.warning("the job of run %s is in the queue already as job %s: it is used", folder.run_id, queued)
-            return JobHandle(run_id=folder.run_id, job_id=queued, folder=folder)
+            return queued
         self.host.write_text(folder.job_script, script)
         try:
             result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True,
@@ -195,15 +205,16 @@ class RunExecutor:
                 problem = f"the call of sbatch for run '{folder.run_id}' failed on the host: {exc}."
             else:
                 problem = f"the answer of sbatch for run '{folder.run_id}' did not come (time-out {_SBATCH_TIMEOUT} s)."
-            raise ExecutorError(
+            raise _UnclearSubmission(
                 f"{problem} Its job may run all the same: the next submission of this run looks for it and uses it. "
                 f"To look for it yourself: 'squeue -u $USER -n {_job_name(folder.run_id)}'"
             ) from exc
         if result.returncode != 0:
-            raise ExecutorError(f"sbatch failed for run '{folder.run_id}': {result.stderr.strip() or result.stdout.strip()}")
+            raise _UnclearSubmission(f"sbatch failed for run '{folder.run_id}': "
+                                     f"{result.stderr.strip() or result.stdout.strip()}")
         job_id = result.stdout.strip().split(";")[0].strip()
         if not _JOB_ID.fullmatch(job_id):
-            raise ExecutorError(f"sbatch gave no job id for run '{folder.run_id}': '{result.stdout.strip()}'")
+            raise _UnclearSubmission(f"sbatch gave no job id for run '{folder.run_id}': '{result.stdout.strip()}'")
         log.info("submitted run %s as job %s", folder.run_id, job_id)
         return JobHandle(run_id=folder.run_id, job_id=job_id, folder=folder)
 

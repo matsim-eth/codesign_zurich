@@ -1,14 +1,16 @@
 """Tests of the orchestration of many runs, with a scripted fake host."""
 from __future__ import annotations
 
+import re
 import subprocess
 
 import pytest
-from test_executor import RUNS_ROOT, SlurmFakeHost, make_run, make_settings, prepare  # noqa: F401
+import yaml
+from test_executor import (BUILT_AT, RUNS_ROOT, SlurmFakeHost, make_run, make_settings, prepare)  # noqa: F401
 
 from zrt.data import RunRecord, from_yaml_text
 from zrt.executor import ExecutorError, Orchestrator, RunExecutor
-from zrt.hosts import ConnectionLost, HostError
+from zrt.hosts import CommandResult, ConnectionLost, HostError
 
 
 class CountingExecutor(RunExecutor):
@@ -359,3 +361,76 @@ def test_at_most_max_parallel_tries_per_look_and_the_runs_behind_a_refused_one_g
     orch.run_all(folders)
     assert looks[:2] == [ids[:2], ids[2:]]
     assert all(len(look) <= 2 and len(look) == len(set(look)) for look in looks)
+
+
+# ---------------------------------------------------------------- sbatch gives no clear answer
+
+class UnclearHost(SlurmFakeHost):
+    """The first sbatch gives `answer`, not a job id. squeue lists every job, also the one of this first call when
+    `accepts` is true; the errors of `squeue_errors` are raised by its calls, one each (None: the call answers)."""
+
+    def __init__(self, answer):
+        super().__init__()
+        self.answer = answer
+        self.accepts = True
+        self.squeue_errors: list[Exception | None] = []
+        self.queued: list[tuple[str, str]] = []                # job id, job script
+
+    def run(self, command, *, login_shell=False, check=True, timeout=None):
+        if command.startswith("squeue "):
+            self.commands.append((command, login_shell))
+            error = self.squeue_errors.pop(0) if self.squeue_errors else None
+            if error is not None:
+                raise error
+            return CommandResult(0, "".join(f"{job}|PENDING|{script}|{BUILT_AT}\n" for job, script in self.queued
+                                            if re.search(r"-n zrt-(\S+)", command)[1] in script), "")
+        result = super().run(command, login_shell=login_shell, check=check, timeout=timeout)
+        if command.startswith("sbatch "):
+            answer, self.answer = self.answer, None
+            if answer is None or self.accepts:
+                self.queued.append((result.stdout.split(";")[0], command.split(" ", 2)[2].strip("'")))
+            if isinstance(answer, Exception):
+                raise answer
+            return result if answer is None else answer
+        return result
+
+
+def unclear_setup(answer=ConnectionLost("ssh: connection timed out")):
+    """Three runs, one job at a time."""
+    host = UnclearHost(answer)
+    folders = [prepare(host, make_run(run_id=f"e1-r{i:04d}")) for i in (1, 2, 3)]
+    for folder in folders:
+        host.files[folder.build_info_file] = yaml.safe_dump({"model_version": "model-test", "built_at": BUILT_AT})
+    return host, folders, Orchestrator(RunExecutor(make_settings(), host), 1, sleep=lambda s: None)
+
+
+def _run_unclear(folders, orch) -> list[tuple[str, str]]:
+    """The jobs in the order in which they became known."""
+    jobs: list[tuple[str, str]] = []
+    records = orch.run_all(folders, on_submit=lambda f, h: jobs.append((f.run_id[-1], h.job_id)))
+    assert [r.status for r in records] == ["completed"] * 3
+    return jobs
+
+
+@pytest.mark.parametrize("answer", [subprocess.TimeoutExpired("sbatch", 300),
+                                    ConnectionLost("ssh: connection timed out"),
+                                    CommandResult(1, "", "sbatch: error: Socket timed out on send/recv operation"),
+                                    CommandResult(0, "\n", "")])
+def test_a_job_without_a_clear_answer_is_found_before_the_next_run_is_submitted(answer):
+    host, folders, orch = unclear_setup(answer)
+    assert _run_unclear(folders, orch) == [("1", "1001"), ("2", "1002"), ("3", "1003")]
+    assert _sbatch_runs(host) == [f.run_id for f in folders]
+
+
+def test_a_job_without_a_clear_answer_is_looked_for_until_slurm_answers():
+    host, folders, orch = unclear_setup()
+    host.squeue_errors = [None, ConnectionLost("ssh: connection timed out")]   # the first call is before sbatch
+    assert _run_unclear(folders, orch) == [("2", "1002"), ("1", "1001"), ("3", "1003")]
+    assert _sbatch_runs(host) == [f.run_id for f in folders]
+
+
+def test_without_a_job_in_the_queue_the_run_is_submitted_again_at_its_turn():
+    host, folders, orch = unclear_setup()
+    host.accepts = False
+    assert _run_unclear(folders, orch) == [("2", "1002"), ("3", "1003"), ("1", "1004")]
+    assert [r[-1] for r in _sbatch_runs(host)] == ["1", "2", "3", "1"]

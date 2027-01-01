@@ -9,7 +9,7 @@ from zrt.builder.builder import RunFolder
 from zrt.data import RunRecord
 
 from .executor import (MAX_POLL_ERRORS, MAX_TRIES, ExecutorError, JobHandle, PollErrors, RunExecutor, _is_logged,
-                       _of_host)
+                       _of_host, _UnclearSubmission)
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +37,12 @@ class Orchestrator:
         the job is polled and not submitted again.
         A submission that fails with an error of the run itself fails the run at once. A run that the host or Slurm
         refuses goes to the end of the queue and is tried again at the next polls, without limit while a job is
-        pending or running. After MAX_TRIES polls in a row with a refusal and no such job, the runs that wait are
-        given up: they get a failed record when a job of these folders is known (one in `handles`, or one submitted);
-        otherwise ExecutorError is raised with the error of the last refusal, they have no record and no callback for
-        them was called.
+        pending or running. When the answer of sbatch was not clear, the next polls look for the job of the run before
+        its turn comes: when a job ends before it is found, its run is simulated a second time.
+        After MAX_TRIES polls in a row with a refusal and no such job, the runs that wait are given up: they get a
+        failed record when a job of these folders is known (one in `handles`, or one submitted); otherwise
+        ExecutorError is raised with the error of the last refusal, they have no record and no callback for them was
+        called.
         """
         records: dict[int, RunRecord] = {}
         active: dict[int, JobHandle] = dict(handles or {})
@@ -49,8 +51,20 @@ class Orchestrator:
         known = bool(handles)                       # whether a job of these folders is known
         last_error: dict[int, Exception] = {}       # of each run that the host or Slurm refused
         refusals: dict[int, int] = {}               # the refusals in a row of each run
+        unclear: set[int] = set()                   # refused runs whose job may wait or run all the same
         last: Exception | None = None               # the error of the last refusal, of any run
         idle = 0                                    # looks in a row with a refused run and no job at their end
+
+        def started(i: int, handle: JobHandle) -> None:
+            nonlocal known, idle
+            active[i] = handle
+            known, idle = True, 0
+            refusals.pop(i, None)
+            if on_submit is not None:
+                try:
+                    on_submit(folders[i], handle)
+                except Exception as exc:
+                    log.warning("the job of run %s could not be passed on: %s", folders[i].run_id, exc)
 
         def final(i: int, record: RunRecord) -> None:
             records[i] = record
@@ -61,17 +75,28 @@ class Orchestrator:
                     log.warning("the record of run %s could not be passed on: %s", folders[i].run_id, exc)
 
         while queue or active:
+            for i in [i for i in queue if i in unclear]:
+                try:
+                    handle = self.executor.find_job(folders[i])
+                except Exception:                   # asked again at the next poll
+                    continue
+                unclear.discard(i)
+                if handle is not None:
+                    queue.remove(i)
+                    started(i, handle)
             refused: list[int] = []
             while queue and len(active) + len(refused) < self.max_parallel:
                 i = queue.pop(0)
                 try:
-                    active[i] = self.executor.submit(folders[i])
+                    handle = self.executor.submit(folders[i])
                 except Exception as exc:
                     if not _of_host(exc):
                         log.warning("submission of run %s failed: %s", folders[i].run_id, exc)
                         final(i, self.executor.failure_record(folders[i], str(exc)))
                         continue
                     refused.append(i)
+                    if isinstance(exc, _UnclearSubmission):
+                        unclear.add(i)
                     last_error[i] = exc
                     last = exc
                     refusals[i] = refusals.get(i, 0) + 1
@@ -79,14 +104,8 @@ class Orchestrator:
                         log.warning("submission of run %s failed, it is tried again at the next polls (%d in a row): "
                                     "%s", folders[i].run_id, refusals[i], exc)
                     continue
-                known = True
-                refusals.pop(i, None)
-                idle = 0
-                if on_submit is not None:
-                    try:
-                        on_submit(folders[i], active[i])
-                    except Exception as exc:
-                        log.warning("the job of run %s could not be passed on: %s", folders[i].run_id, exc)
+                unclear.discard(i)
+                started(i, handle)
             queue += refused                        # after the submissions: no run is tried twice at one look
             for i, handle in list(active.items()):
                 try:

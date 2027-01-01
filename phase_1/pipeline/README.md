@@ -387,9 +387,9 @@ the same identifiers. If the flow runs as a job on Euler (section 3.3), send its
 - When the cause is a run setting of the experiment file, for example a wrong `code_version` or a wrong `share` in
   `resources`, do not wait for the 10 tries: stop the command with Ctrl-C, correct the setting, and add `--overwrite` to
   the command. The kept runs are then built again with the new settings, under the same identifiers.
-- When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. So before each
-  submission the flow asks Slurm for a job of the same run folder that waits or runs, and it uses this job. If the
-  folder has been built again since, the flow cancels the job and submits a new one.
+- When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. So the flow
+  asks Slurm for a job of the same run folder that waits or runs, at the next polls and before each submission, and it
+  uses this job. If the folder has been built again since, the flow cancels the job and submits a new one.
 - When Euler does not answer while the flow finishes an interrupted batch, the flow also stops after the 10 tries. It
   leaves the batch as it is, and the jobs that run are not lost.
 
