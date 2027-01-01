@@ -1,6 +1,7 @@
 """The run builder: turn a run file into a run folder on a host."""
 from __future__ import annotations
 
+import fnmatch
 import logging
 import math
 import posixpath
@@ -23,6 +24,9 @@ from .matsim_config import MatsimConfig
 log = logging.getLogger(__name__)
 
 _REL_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./-]*")
+
+# the logsum of each person: the model writes this file only on demand, because it evaluates every person once more
+LOGSUMS_FILE = "dmc_logsums.csv"
 
 
 @dataclass(frozen=True)
@@ -148,6 +152,10 @@ class RunBuilder:
         draft.set("controller.lastIteration", s.iterations - 1, "iterations")
         draft.set("global.randomSeed", s.seed, "seed")
         draft.set("global.numberOfThreads", s.resources.cpus, "resources.cpus")
+        # a config without the module, as in the test game, belongs to a program that does not know the parameter
+        if ("eqasim" in context.config.modules()
+                and any(fnmatch.fnmatchcase(LOGSUMS_FILE, pattern) for pattern in s.outputs_to_keep)):
+            draft.set("eqasim.writeLogsums", "true", "outputs_to_keep")
         if s.network_calibration:
             draft.set("eqasim:networkCalibration.calibrate", ",".join(s.network_calibration),
                       "network_calibration")

@@ -14,6 +14,7 @@ import org.eqasim.core.simulation.mode_choice.cost.ZeroCostModel;
 import org.eqasim.core.simulation.mode_choice.epsilon.EpsilonModule;
 import org.eqasim.core.simulation.mode_choice.epsilon.EpsilonProvider;
 import org.eqasim.core.simulation.mode_choice.filters.OutsideFilter;
+import org.eqasim.core.simulation.mode_choice.logsum.LogsumModule;
 import org.eqasim.core.simulation.mode_choice.parameters.ModeParameters;
 import org.eqasim.core.simulation.mode_choice.utilities.EqasimUtilityEstimator;
 import org.eqasim.core.simulation.mode_choice.utilities.UtilityEstimator;
@@ -102,6 +103,10 @@ public class EqasimModeChoiceModule extends AbstractEqasimExtension {
 		bindHomeFinder(HOME_FINDER).to(EqasimHomeFinder.class);
 
 		install(new EpsilonModule());
+
+		if (EqasimConfigGroup.get(getConfig()).getWriteLogsums()) {
+			install(new LogsumModule());
+		}
 
 		// default binding that should be overridden
 		bind(ModeParameters.class).toInstance(new ModeParameters());
