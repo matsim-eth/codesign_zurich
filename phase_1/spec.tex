@@ -2019,7 +2019,8 @@ vehicles per day, so their units need a check first.
 Five runs without the robotaxi that differ in the seed, with $s = 0.1$ (section \emph{Experiments},
 \emph{Pilot: noise across random seeds, first part}). Run 1 also has an earlier version of the code, which simulates the
 same but does not write the logsums. The values are those of iteration 40. The totals are those of the
-sample, not divided by $s$. A standard deviation from five runs is itself uncertain by about 35\,\%.
+sample, not divided by $s$. A standard deviation from five runs is itself uncertain by about 35\,\%, and one from
+four runs by about 41\,\%.
 
 \tabstart{L{6.3cm}L{4.1cm}L{4.3cm}}{Output & Mean of the runs & Standard deviation}
 \typerow{Mode shares: bike, car, car passenger, PT, walk}{10.88, 35.04, 9.61, 22.14, 22.34\,\%}{0.006, 0.019, 0.011, 0.007, 0.018 points}
@@ -2034,6 +2035,9 @@ sample, not divided by $s$. A standard deviation from five runs is itself uncert
 \tabend
 
 \begin{itemize}
+  \item \textbf{Other trips of the residents}: 3.6\,\% of their trips have none of the five modes. 2.5\,\% start and end
+  at the same place (\path{walk_loop}, \path{bike_loop} and \path{car_loop}), and 1.1\,\% are the way to work of persons
+  who work at home (\path{remote_walk}).
   \item \textbf{Random numbers of the mode choice}: they are the same in all runs (section \emph{Reference
   configuration}), so the table does not hold their part. Alone, free random numbers would give the shares of the
   residents a standard deviation of 0.07 to 0.13 points (a first-order estimate from the probabilities of the
