@@ -128,11 +128,15 @@ def rec(monkeypatch):
     return r
 
 
+# with these options, a connection that goes silent in the middle of a call ends with 255
+ALIVE = ["-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3"]
+
+
 def test_ssh_run_command_line(rec):
     h = SshHost("u", ssh_auth_sock="/tmp/agent.sock", connect_timeout=7)
     h.run("echo 1", timeout=5)
     args, kw = rec.calls[0]
-    assert args == ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=7", "u@euler.ethz.ch", "echo 1"]
+    assert args == ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=7", *ALIVE, "u@euler.ethz.ch", "echo 1"]
     assert kw["env"]["SSH_AUTH_SOCK"] == "/tmp/agent.sock"
     assert kw["timeout"] == 5
 
@@ -240,7 +244,7 @@ def test_ssh_expand(monkeypatch):
 def test_ssh_put(rec, tmp_path):
     SshHost("u", hostname="h.example").put(tmp_path, "/r/dest")
     args, _ = rec.calls[0]
-    assert args == ["scp", "-r", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", str(tmp_path),
+    assert args == ["scp", "-r", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", *ALIVE, str(tmp_path),
                     "u@h.example:/r/dest"]  # no shell quoting: scp uses SFTP
 
 
@@ -288,10 +292,10 @@ def test_ssh_get_with_a_windows_path_uses_cwd_and_a_relative_target(monkeypatch,
     local = tmp_path / "cache" / "run1"
     SshHost("u", hostname="h.example").get("/r/e/run1/outputs", local)
     args, kw = calls[0]
-    assert args[:6] == ["scp", "-r", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
-    assert args[6] == "u@h.example:/r/e/run1/outputs"
+    assert args[:-2] == ["scp", "-r", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", *ALIVE]
+    assert args[-2] == "u@h.example:/r/e/run1/outputs"
     assert kw["cwd"] == str(local.parent)
-    assert args[7] == Path(args[7]).name and ":" not in args[7] and args[7].startswith("run1.part-")
+    assert args[-1] == Path(args[-1]).name and ":" not in args[-1] and args[-1].startswith("run1.part-")
     assert (local / "sub" / "f.txt").read_text() == "data"
     assert [p.name for p in local.parent.iterdir()] == ["run1"]  # the temporary name is gone
 

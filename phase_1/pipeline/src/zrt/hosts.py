@@ -220,8 +220,18 @@ class SshHost:
                               env=self._env(), cwd=cwd)
         return CommandResult(done.returncode, _decode(done.stdout), _decode(done.stderr))
 
+    def _options(self) -> list[str]:
+        """No question to the person, and exit status 255 when the host does not answer.
+
+        A connection can go silent in the middle of a call, for example when the network changes. Without the last two
+        options, ssh and scp wait on; with them they end after about 2 minutes. The ssh server answers their messages
+        itself, so a long command that prints nothing goes on.
+        """
+        return ["-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}",
+                "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3"]
+
     def _ssh_args(self, command: str) -> list[str]:
-        return ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}", self.target, command]
+        return ["ssh", *self._options(), self.target, command]
 
     def run(self, command: str, *, login_shell: bool = False, check: bool = True,
             timeout: float | None = None, input: str | None = None) -> CommandResult:
@@ -250,7 +260,7 @@ class SshHost:
         self.run(f"mkdir -p {shlex.quote(path)}")
 
     def _scp_base(self) -> list[str]:
-        return ["scp", "-r", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}"]
+        return ["scp", "-r", *self._options()]
 
     def put(self, local: Path, remote: str) -> None:
         # Modern scp speaks SFTP, which does not run the remote shell: no quoting, a safe path instead.
