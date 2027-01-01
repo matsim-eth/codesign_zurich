@@ -237,11 +237,11 @@ Only for the experiments of the report that you run on Euler itself. Euler gives
 request. In your SSH session on Euler:
 
 ```text
-get-access
+get-access apptainer
 ```
 
-Answer its questions, and choose Apptainer. Check: `id | grep ID-HPC-SINGULARITY` prints a line. The rest is in
-`phase_1/pipeline/README.md`, section 3.6.
+Answer its question with `y`. The access can take up to 90 minutes. Check, in a new SSH session:
+`id | grep ID-HPC-SINGULARITY` prints a line. The rest is in `phase_1/pipeline/README.md`, section 3.6.
 
 ## 5. Check 2: a short run of the baseline
 
