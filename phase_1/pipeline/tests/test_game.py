@@ -508,7 +508,8 @@ def test_a_resumed_flow_polls_a_job_that_the_first_process_submitted(tmp_path):
     assert set(host1.submitted) | set(host2.submitted) == {f"game-quick-r{i:04d}" for i in range(10)} | {"game-quick-ref"}
 
 
-def test_a_search_with_a_refused_batch_goes_on_as_an_uninterrupted_one(tmp_path):
+@pytest.mark.parametrize("accepted", [7, 8])        # the reference run, the 6 runs of the design, a run of the next batch
+def test_a_search_with_refused_runs_goes_on_as_an_uninterrupted_one(tmp_path, accepted):
     whole_file = small_game_experiment(tmp_path / "whole", 3)
     flow, host = game_experiment(tmp_path / "whole", whole_file)
     expected = flow.run()
@@ -517,15 +518,17 @@ def test_a_search_with_a_refused_batch_goes_on_as_an_uninterrupted_one(tmp_path)
     flow1, host1 = game_experiment(tmp_path / "cut", cut_file)
     submit = host1._sbatch
 
-    def refuse_after_the_design(script):
-        if len(host1.submitted) >= 7:               # the reference run and the 6 runs of the design
+    def refuse(script):
+        if len(host1.submitted) >= accepted:
             return CommandResult(1, "", "sbatch: error: refused")
         return submit(script)
 
-    host1._sbatch = refuse_after_the_design
+    host1._sbatch = refuse
     with pytest.raises(RuntimeError, match=r"(?s)no job could be submitted.*The batch is kept"):
         flow1.run()
     assert len(load_yaml(flow1.evaluations_path, EvaluationFile).evaluations) == 6
+    kept = load_yaml(flow1.pending_path, PendingBatch).runs
+    assert len([r for r in kept if r.evaluation is not None]) == accepted - 7
     flow2, host2 = game_experiment(tmp_path / "cut", cut_file)
     assert flow2.run() == expected
     assert load_yaml(flow2.evaluations_path, EvaluationFile).evaluations == \

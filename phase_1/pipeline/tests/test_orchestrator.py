@@ -78,14 +78,13 @@ def test_records_follow_input_order_when_jobs_end_out_of_order():
     assert [r.run_id for r in records] == ids[::-1]
 
 
-def test_failed_submission_gives_failed_record_and_others_go_on():
+def test_a_refused_run_has_no_record_and_the_others_go_on():
     host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0002"})
-    records = orch.run_all(folders)
-    assert [r.run_id for r in records] == ids
-    assert [r.status for r in records] == ["completed", "failed", "completed", "completed", "completed"]
-    assert "invalid account" in records[1].message
-    assert records[1].slurm_job_id is None
-    assert from_yaml_text(host.files[folders[1].record_file], RunRecord).status == "failed"
+    records: dict[str, str] = {}
+    with pytest.raises(ExecutorError, match=r"submitted \(runs waiting: 1, tries: 10\): .*invalid account"):
+        orch.run_all(folders, on_record=lambda f, r: records.update({f.run_id: r.status}))
+    assert records == {i: "completed" for i in ids if i != "e1-r0002"}
+    assert folders[1].record_file not in host.files
     assert ex.max_active <= 2
 
 
@@ -119,25 +118,27 @@ def test_the_error_names_the_reason_of_the_last_refusal():
     assert "connection timed out" not in str(e.value)
 
 
-def test_runs_refused_before_the_first_accepted_job_fail_after_its_job_is_passed_on():
+def test_the_jobs_of_the_other_runs_are_passed_on_before_the_refused_runs_stop_the_call():
     host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0001", "e1-r0002"}, n=4)
     events: list[tuple[str, str]] = []
-    records = orch.run_all(folders, on_record=lambda f, r: events.append(("record", f.run_id)),
-                           on_submit=lambda f, h: events.append(("submit", f.run_id)))
-    assert [r.status for r in records] == ["failed", "failed", "completed", "completed"]
-    assert events[:2] == [("submit", ids[2]), ("submit", ids[3])]
-    assert events[-2:] == [("record", ids[0]), ("record", ids[1])]             # given up after the jobs have ended
-    assert sorted(i for kind, i in events if kind == "record") == ids          # once per run
-    assert from_yaml_text(host.files[folders[0].record_file], RunRecord).status == "failed"
+    with pytest.raises(ExecutorError, match="runs waiting: 2"):
+        orch.run_all(folders, on_record=lambda f, r: events.append(("record", f.run_id)),
+                     on_submit=lambda f, h: events.append(("submit", f.run_id)))
+    assert sorted(events) == [(kind, i) for kind in ("record", "submit") for i in ids[2:]]
+    assert not any(f.record_file in host.files for f in folders[:2])
+    host.fail_sbatch = set()
+    assert [r.status for r in orch.run_all(folders[:2])] == ["completed"] * 2
 
 
-def test_with_a_job_of_an_earlier_process_refused_runs_are_recorded_as_failed():
+def test_with_a_job_of_an_earlier_process_the_refused_runs_have_no_record():
     host, folders, ex, orch, ids = setup(n=3)
     first = ex.submit(folders[0])
     host.fail_sbatch = set(ids[1:])
-    records = orch.run_all(folders, handles={0: first})
-    assert [r.status for r in records] == ["completed", "failed", "failed"]
-    assert from_yaml_text(host.files[folders[2].record_file], RunRecord).status == "failed"
+    records: dict[str, str] = {}
+    with pytest.raises(ExecutorError, match="runs waiting: 2"):
+        orch.run_all(folders, handles={0: first}, on_record=lambda f, r: records.update({f.run_id: r.status}))
+    assert records == {ids[0]: "completed"}
+    assert not any(f.record_file in host.files for f in folders[1:])
 
 
 def test_no_answer_of_sbatch_for_every_run_says_that_the_job_may_run():
@@ -251,7 +252,8 @@ def test_sleeps_use_the_poll_interval():
 def test_callbacks_are_called_once_per_run_with_the_final_record():
     states = {"e1-r0001": ["RUNNING", "RUNNING", "COMPLETED"], "e1-r0002": ["COMPLETED"],
               "e1-r0003": ["PENDING", "FAILED"]}
-    host, folders, ex, orch, ids = setup(states=states, fail_sbatch={"e1-r0004"}, n=4, max_parallel=2)
+    host, folders, ex, orch, ids = setup(states=states, n=4, max_parallel=2)
+    _own_error(orch, ids[3])
     seen: list[tuple[str, str]] = []
     jobs: dict[str, str] = {}
     records = orch.run_all(folders, on_record=lambda f, r: seen.append((f.run_id, r.status)),
@@ -342,23 +344,24 @@ def test_a_long_refusal_while_another_job_runs_fails_no_run():
     assert _sbatch_runs(host).count(ids[1]) == 21
 
 
-def test_refused_runs_are_given_up_ten_looks_after_the_last_job_has_ended():
+def test_a_refused_run_stops_the_call_ten_looks_after_the_last_job_has_ended():
     host, folders, ex, orch, ids = setup(states={"e1-r0001": ["RUNNING"] * 15 + ["COMPLETED"]},
                                          fail_sbatch={"e1-r0002"}, n=2)
     sleeps: list[float] = []
     orch.sleep = sleeps.append
     at: dict[str, int] = {}
-    records = orch.run_all(folders, on_record=lambda f, r: at.update({f.run_id: len(sleeps)}))
-    assert [r.status for r in records] == ["completed", "failed"]
-    assert "invalid account" in records[1].message
-    assert at[ids[1]] - at[ids[0]] == 9                    # the look in which the job ends is the first of the ten
+    with pytest.raises(ExecutorError, match=r"\(runs waiting: 1, tries: 10\): .*invalid account"):
+        orch.run_all(folders, on_record=lambda f, r: at.update({f.run_id: len(sleeps)}))
+    assert list(at) == [ids[0]]
+    assert len(sleeps) - at[ids[0]] == 9                   # the look in which the job ends is the first of the ten
 
 
 def test_at_most_max_parallel_tries_per_look_and_the_runs_behind_a_refused_one_get_their_turn():
     host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0001", "e1-r0002"}, n=4)
     looks: list[list[str]] = []
     orch.sleep = lambda s: looks.append(_sbatch_runs(host)[sum(map(len, looks)):])
-    orch.run_all(folders)
+    with pytest.raises(ExecutorError, match="runs waiting: 2"):
+        orch.run_all(folders)
     assert looks[:2] == [ids[:2], ids[2:]]
     assert all(len(look) <= 2 and len(look) == len(set(look)) for look in looks)
 

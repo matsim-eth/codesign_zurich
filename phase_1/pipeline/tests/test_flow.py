@@ -2684,13 +2684,24 @@ def test_a_batch_with_every_job_refused_is_kept_and_the_same_command_submits_it(
     assert flow2.failed == []
 
 
-def test_one_refused_job_beside_an_accepted_one_is_a_failed_run(tmp_path):
+def test_one_refused_run_beside_an_ended_one_is_kept_and_the_same_command_submits_it(tmp_path):
     host, submitted = make_host(tmp_path)
-    _refuse_sbatch(host).add("toy-r0000")
+    refused = _refuse_sbatch(host)
+    refused.add("toy-r0000")
     flow = make_flow(tmp_path, host, _two())
-    flow.run()
-    assert _statuses(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
-    assert flow.failed == ["toy-r0000"] and _pending(flow).done
+    with pytest.raises(RuntimeError, match=r"(?s)\(runs waiting: 1, tries: 10\).*kept.*submits the runs that wait"):
+        flow.run()
+    pending = _pending(flow)
+    assert not pending.done and not flow.evaluations_path.exists()
+    assert pending.runs[0].evaluation is None and pending.runs[0].job_id is None
+    assert pending.runs[1].evaluation.status == "completed"
+    assert not (flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml").exists()
+    refused.clear()
+    flow2 = make_flow(tmp_path, host, _two())
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0001", "toy-r0000"]
+    assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+    assert flow2.failed == [] and _pending(flow2).done
 
 
 def test_a_connection_lost_while_the_whole_batch_is_built_keeps_the_batch(tmp_path):

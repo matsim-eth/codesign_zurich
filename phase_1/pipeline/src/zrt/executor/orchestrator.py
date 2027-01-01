@@ -31,34 +31,32 @@ class Orchestrator:
         """Run every folder; the records come in the order of the folders.
 
         `on_record(folder, record)` is called once per run, as soon as its record is final: the job ended, the
-        submission failed, or the polling failed too often. `on_submit(folder, handle)` is called once per job,
-        as soon as it is submitted. An error in a callback is logged and does not stop the other runs.
+        submission failed with an error of the run itself, or the polling failed too often. `on_submit(folder, handle)`
+        is called once per job, as soon as it is submitted. An error in a callback is logged and does not stop the
+        other runs.
         `handles` maps the index of a folder to the handle of its job, submitted by an earlier call (a resume):
         the job is polled and not submitted again.
         A submission that fails with an error of the run itself fails the run at once. A run that the host or Slurm
         refuses goes to the end of the queue and is tried again at the next polls, without limit while a job is
         pending or running. When the answer of sbatch was not clear, the next polls look for the job of the run before
         its turn comes: when a job ends before it is found, its run is simulated a second time.
-        After MAX_TRIES polls in a row with a refusal and no such job, the runs that wait are given up: they get a
-        failed record when a job of these folders is known (one in `handles`, or one submitted); otherwise
-        ExecutorError is raised with the error of the last refusal, they have no record and no callback for them was
-        called.
+        After MAX_TRIES polls in a row with a refusal and no such job, ExecutorError is raised with the error of the
+        last refusal. The runs that still wait have no record then, and no callback was called for them; the records of
+        the other runs are final and were passed to `on_record`.
         """
         records: dict[int, RunRecord] = {}
         active: dict[int, JobHandle] = dict(handles or {})
         errors: dict[int, PollErrors] = {}
         queue = [i for i in range(len(folders)) if i not in active]
-        known = bool(handles)                       # whether a job of these folders is known
-        last_error: dict[int, Exception] = {}       # of each run that the host or Slurm refused
         refusals: dict[int, int] = {}               # the refusals in a row of each run
         unclear: set[int] = set()                   # refused runs whose job may wait or run all the same
         last: Exception | None = None               # the error of the last refusal, of any run
         idle = 0                                    # looks in a row with a refused run and no job at their end
 
         def started(i: int, handle: JobHandle) -> None:
-            nonlocal known, idle
+            nonlocal idle
             active[i] = handle
-            known, idle = True, 0
+            idle = 0
             refusals.pop(i, None)
             if on_submit is not None:
                 try:
@@ -97,7 +95,6 @@ class Orchestrator:
                     refused.append(i)
                     if isinstance(exc, _UnclearSubmission):
                         unclear.add(i)
-                    last_error[i] = exc
                     last = exc
                     refusals[i] = refusals.get(i, 0) + 1
                     if _is_logged(refusals[i], exc):
@@ -132,10 +129,6 @@ class Orchestrator:
                 break
             if active or refused:
                 self.sleep(self.poll_seconds)
-        if queue:                                   # given up
-            if not known:
-                raise ExecutorError(f"no job could be submitted (runs waiting: {len(queue)}, tries: {MAX_TRIES}): "
-                                    f"{last}")
-            for i in sorted(queue):
-                final(i, self.executor.failure_record(folders[i], str(last_error.get(i, last))))
+        if queue:
+            raise ExecutorError(f"no job could be submitted (runs waiting: {len(queue)}, tries: {MAX_TRIES}): {last}")
         return [records[i] for i in range(len(folders))]

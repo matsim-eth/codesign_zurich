@@ -222,8 +222,8 @@ code 2.
 - An experiment file has `profiles` (a pilot) or `search`, not both. A file with neither is refused. Check:
   `zrt validate experiment FILE` prints `OK`.
 - A run whose submission fails also leaves a run record with the status `failed`, with `zrt run` and
-  `zrt submit --wait`. `zrt experiment` tries the submission again, and it stops and keeps the batch when no job of a
-  batch can be submitted (section 3.2).
+  `zrt submit --wait`. `zrt experiment` tries the submission again. When no job can be submitted, it stops and keeps the
+  runs that wait (section 3.2).
 - A run folder never has two jobs at a time. So after a stop of `zrt run` or `zrt submit --wait`, for example a closed
   laptop, `zrt submit --wait RUN_FOLDER` goes on waiting for the job that runs. When you build a folder again while its
   old job waits or runs, the next submission cancels the old job.
@@ -375,13 +375,14 @@ submits a run or copies its outputs, the flow tries it again once a minute, 10 t
 minutes makes no run fail and does not stop the flow. The first failure prints a warning with the reason. Only the first
 calls of a command, before it checks or builds a run folder, have no second try: run the command again.
 
-**No job can be submitted.** When Euler does not answer for a longer time, or refuses every job of a batch each time,
-the flow stops with the reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its
-budget. Remove the cause, or wait until Euler answers, and run the same command again: it submits the same runs, under
-the same identifiers. If the flow runs as a job on Euler (section 3.3), send its job script again.
+**No job can be submitted.** When Euler does not answer for a longer time, or refuses every job that still waits, the
+flow stops with the reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its
+budget. Remove the cause, or wait until Euler answers, and run the same command again: it submits the runs that wait,
+under the same identifiers. If the flow runs as a job on Euler (section 3.3), send its job script again.
 
-- As long as another job of the batch waits or runs, the flow goes on trying, without a limit. A run that Euler still
-  refuses 10 times after the last of these jobs has ended counts as failed.
+- As long as another job of the batch waits or runs, the flow goes on trying, without a limit. Without such a job, it
+  stops after 10 tries in a row, about 10 minutes.
+- The runs of the batch that have ended keep their results. The next call does not simulate them again.
 - An error that belongs to one run, such as a value that the job script refuses or an error of an applier, always makes
   this run fail, at the first try. It does not stop the flow.
 - When the cause is a run setting of the experiment file, for example a wrong `code_version` or a wrong `share` in

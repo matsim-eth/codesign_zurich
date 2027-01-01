@@ -850,8 +850,8 @@ class ExperimentFlow:
         order of its profiles, and pending.yaml is marked done after that. When the outputs of a run cannot be read,
         the other runs are settled first; then RuntimeError names the runs, and pending.yaml keeps the batch.
 
-        When the host or Slurm refuses every job and no job of the batch is known, RuntimeError is raised and the batch
-        is kept: its runs without an evaluation and without a job stay in pending.yaml, and a later call submits them.
+        When the host or Slurm refuses the runs that still wait (`Orchestrator.run_all`), RuntimeError is raised and the
+        batch is kept: the evaluations of the ended runs are in pending.yaml, and a later call submits the other runs.
         """
         defs = self.definitions
         objective_names = [m.name for m in defs.objectives()]
@@ -903,7 +903,8 @@ class ExperimentFlow:
             problems.append(f"the outputs of the runs {', '.join(errors)} cannot be copied or read ({reasons}): "
                             f"start the same command again; it evaluates these runs without new jobs")
         if kept is not None:
-            problems.append(f"{kept}. The batch is kept: start the same command again later, it submits the same runs")
+            problems.append(f"{kept}. The batch is kept: start the same command again later, it submits the runs that "
+                            f"wait")
         if problems:
             raise RuntimeError(". ".join(problems))
         new = [results[i] for i in range(len(runs))]
