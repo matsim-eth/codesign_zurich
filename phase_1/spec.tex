@@ -2016,8 +2016,9 @@ vehicles per day, so their units need a check first.
 
 \subsection{Noise between random seeds}
 
-Five runs without the robotaxi that differ only in the seed, with $s = 0.1$ (section \emph{Experiments},
-\emph{Pilot: noise across random seeds, first part}). The values are those of iteration 40. The totals are those of the
+Five runs without the robotaxi that differ in the seed, with $s = 0.1$ (section \emph{Experiments},
+\emph{Pilot: noise across random seeds, first part}). Run 1 also has an earlier version of the code, which simulates the
+same but does not write the logsums. The values are those of iteration 40. The totals are those of the
 sample, not divided by $s$. A standard deviation from five runs is itself uncertain by about 35\,\%.
 
 \tabstart{L{6.3cm}L{4.1cm}L{4.3cm}}{Output & Mean of the runs & Standard deviation}
@@ -2034,8 +2035,9 @@ sample, not divided by $s$. A standard deviation from five runs is itself uncert
 
 \begin{itemize}
   \item \textbf{Random numbers of the mode choice}: they are the same in all runs (section \emph{Reference
-  configuration}), so the table does not hold their part. They would add 0.07 to 0.13 points to the shares of the
-  residents (estimate from the probabilities of the alternatives, without a run).
+  configuration}), so the table does not hold their part. Alone, free random numbers would give the shares of the
+  residents a standard deviation of 0.07 to 0.13 points (a first-order estimate from the probabilities of the
+  alternatives, without a run).
   \item \textbf{Long waiting times}: in each run, 34 to 47 of the 39,053 residents wait more than 2~h. They have 6 to
   9\,\% of all waiting hours, and they make the mean noisy. With the time of each person cut at 2~h, the standard
   deviation is 0.4\,\% of the mean.
