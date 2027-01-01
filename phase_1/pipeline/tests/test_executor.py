@@ -1,6 +1,7 @@
 """Tests of the Slurm script, the sacct parsing and the run executor. No ssh, sbatch or sacct is called."""
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 import shlex
@@ -658,6 +659,24 @@ def test_message_names_the_folders_of_the_settings_in_a_group_storage():
     assert message == "<scenario_dir>/a.xml, <model clone>/b, <jar repository>/c, <runs_root>/d, $HOME/e"
     inside = make_settings(scenario_dir="$HOME/model/scenario")      # a folder in the home keeps its place there
     assert clean_message("/home/u/model/x", SlurmFakeHost(), inside) == "$HOME/model/x"
+
+
+def _as_git_bash(path: Path) -> str:
+    """The path as a program of Git Bash writes it on Windows: /c for the drive C."""
+    return re.sub("^([A-Za-z]):", lambda m: "/" + m[1].lower(), path.as_posix())
+
+
+@pytest.mark.parametrize("write", [str, lambda p: repr(str(p))[1:-1], Path.as_posix, _as_git_bash],
+                         ids=["as the system writes it", "quoted", "with slashes", "as Git Bash writes it"])
+@pytest.mark.parametrize("host", [SlurmFakeHost(), None], ids=["with a host", "without a host"])
+def test_message_names_the_folders_of_this_computer(write, host):
+    home = Path(os.path.expanduser("~"))
+    other = Path(f"{home}x")                      # the home of somebody whose name begins in the same way
+    settings = make_settings(results_store_dir=str(home / "store"), local_cache_dir="~/.cache/zrt")
+    paths = [home / "a.py", home / "store" / "b", home / ".cache" / "zrt" / "c", other / "d"]
+    message = clean_message("; ".join(f"no file '{write(p)}'" for p in paths), host, settings)
+    expected = ["~/a.py", "<results_store_dir>/b", "<local_cache_dir>/c", write(other / "d")]
+    assert re.sub(r"[\\/]+", "/", message) == re.sub(r"[\\/]+", "/", "; ".join(f"no file '{p}'" for p in expected))
 
 
 def test_polling_errors_are_retried_then_the_run_completes():

@@ -16,19 +16,24 @@ log = logging.getLogger(__name__)
 _FLOWS = ("tax", "subsidy", "incentives", "revenue", "operating_cost")
 
 
-def _describe(exc: Exception) -> str:
-    """Type and message of an exception, shortened to 300 characters."""
-    text = f"{type(exc).__name__}: {exc}"
-    return text if len(text) <= 300 else text[:297] + "..."
-
-
 class MetricExtractor:
     """Calls the providers named in the definitions and applies the scheme."""
 
-    def __init__(self, definitions: MetricDefinitions, loader: Callable[[str], object] = load_object) -> None:
+    def __init__(self, definitions: MetricDefinitions, loader: Callable[[str], object] = load_object,
+                 clean: Callable[[str], str] = str) -> None:
+        """`clean` changes the text of an error before the record keeps it, for example to hide personal paths."""
         self.definitions = definitions
         self._loader = loader
+        self._clean = clean
         self._cache: dict[str, object] = {}
+
+    def _describe(self, exc: Exception) -> str:
+        """Type and message of an exception, shortened to 300 characters.
+
+        The text is cut after the cleaning: a personal path that is cut in its middle is not recognised.
+        """
+        text = self._clean(f"{type(exc).__name__}: {exc}")
+        return text if len(text) <= 300 else text[:297] + "..."
 
     def _provider(self, import_path: str) -> object:
         if import_path not in self._cache:
@@ -79,16 +84,16 @@ class MetricExtractor:
                 try:
                     diagnostics[defn.name] = self._write_parts(defn, provider, outputs, reference, tables_dir)
                 except Exception as exc:
-                    log.warning("metric %s: %s", defn.name, _describe(exc))
-                    missing[defn.name] = [_describe(exc)]
+                    log.warning("metric %s: %s", defn.name, self._describe(exc))
+                    missing[defn.name] = [self._describe(exc)]
                 continue
             value = None
             try:  # one failing metric must not lose the rest of the record
                 elems, ref_elems = self._elements(defn, provider, outputs, reference)
                 f = float(evaluate_metric(defn, elems, ref_elems, s))
             except Exception as exc:
-                log.warning("metric %s: %s", defn.name, _describe(exc))
-                missing[defn.name] = [_describe(exc)]
+                log.warning("metric %s: %s", defn.name, self._describe(exc))
+                missing[defn.name] = [self._describe(exc)]
             else:
                 if math.isfinite(f):
                     value = f
@@ -152,7 +157,7 @@ class MetricExtractor:
                     amount /= 1 + mf.vat_rate
                 amounts[name] = amount / s if fd.extensive else amount
             except Exception as exc:
-                failed.append(f"{name}: {_describe(exc)}")
+                failed.append(f"{name}: {self._describe(exc)}")
                 continue
             if not math.isfinite(amounts[name]):
                 failed.append(f"{name}: not a finite number")
@@ -166,7 +171,7 @@ class MetricExtractor:
                     C=amounts["operating_cost"],
                 )
             except ValueError as exc:
-                failed.append(_describe(exc))
+                failed.append(self._describe(exc))
         log.warning("money flows: %s", "; ".join(failed))
         missing["money_flows"] = failed
         return None

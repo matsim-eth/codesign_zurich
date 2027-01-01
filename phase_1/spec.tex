@@ -1166,9 +1166,9 @@ Layout (Lorenzo, 21 Dec 2026): \path{run_file.yaml}, \path{overrides.yaml}, \pat
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{run identifier}{from the run file}{---}
 \typerow{status}{completed, failed or cancelled}{one of the three}
-\typerow{start and end time}{when the run started and ended}{empty when the run was not built or not submitted, or its job was given up}
+\typerow{start and end time}{when the run started and ended}{empty when the run was not built or not submitted, or its job was given up; the start is also empty when the job was cancelled before it started}
 \typerow{code version}{the commit of the run file}{as in the run settings}
-\typerow{model version}{the git tag of the shared model store that the run read}{a tag of the shared model store (section \emph{Using Euler}); empty in the same cases as the times}
+\typerow{model version}{the git tag of the shared model store that the run read}{a tag of the shared model store (section \emph{Using Euler}); empty in the same cases as the end time}
 \typerow{outputs}{where the kept outputs are stored}{relative to the root folder of the runs (key \texttt{runs\_root} of the personal settings)}
 \typerow{message}{the reason of a failure}{present when the status is failed}
 \typerow{Slurm job}{the number of the job}{present for a run that was submitted}
@@ -1381,8 +1381,9 @@ with their own account; nothing in the repository depends on one person (Lorenzo
   \texttt{runs\_root} of the personal settings), outside the repository.
   \item \textbf{Relative locations}: run records store locations relative to the root folder of the runs (key
   \texttt{runs\_root} of the personal settings); metric records and experiment entries store them relative to their
-  results folder. No record holds a personal path: the message of a run record names the folders of the personal
-  settings, the home folder and the scratch folder without their paths.
+  results folder. No record holds a personal path: the messages in the run records and in the metric records name the
+  folders of the personal settings, the home folders and the scratch folder without their paths. This covers the host
+  and the computer that runs the experiment.
   \item \textbf{Own scenario copy} (Lorenzo, 13 Dec 2026): each person who runs keeps their own copy of the
   scenario inputs in their storage on Euler, cloned from a tagged version of the shared model store, and points
   to it in their personal settings. The clone lies in \path{$HOME/nobackup/model}: Euler makes no backup of a folder
@@ -1508,7 +1509,10 @@ Shareholders can buy any amount of Project or Work storage; cluster support give
   \item \textbf{Size of a run}: the folder of the stored run (iterations 0 to 40) takes 2.9 GiB; the
   scenario inputs take 0.4 GiB (measured 10 Dec 2026 in \path{data/zurich_scenario/}).
   \item \textbf{Scratch is temporary}: outputs and records kept only on Scratch are deleted after two weeks
-  (rule \emph{Raw outputs}).
+  (rule \emph{Raw outputs}). Nobody counts on this deletion (Lorenzo, 1 Jan 2027): the two weeks seem to count from the
+  last use of a file, so a file that somebody reads again stays longer (observed on 1 Jan 2027 on the outputs of the
+  first pilots). So each person deletes their own files there when the study does not need them: they fill the limit
+  of files, and run outputs hold the synthetic population.
   \item \textbf{Scenario copy}: each person's copy of the scenario inputs (0.4 GiB) fits in their Home; Scratch
   deletes files after two weeks, so it keeps no copy that must last.
   \item \textbf{Public share}: it allows at most 48 cores and 128 GiB of memory; the baseline run set 48
@@ -2048,8 +2052,9 @@ chooses the implementation and records it here.
 \quadrow{1 Jan 2027}{A failed evaluation in a pilot (Jira task \emph{Metrics of a finished pilot run: compute them again, without a new simulation}; section \emph{Experiment flow}): when the evaluation of a completed run has failed, the next call of \texttt{zrt experiment} repeats the evaluation from the kept outputs, without a job; it simulates the profile again only when the outputs of the run are missing, or when the scenario or the settings of the run have changed; each entry of the list of profiles needs a completed run of its own. The outputs also count as missing when the output folder holds no file; the reference run and \texttt{zrt extract} follow the same rule. A warning when the settings of a finished run cannot be compared with the present ones, because its run folder is gone; 1075 tests}{\path{phase_1/pipeline/}}{\texttt{3b4ee1015}, \texttt{a269db595}, \texttt{422a11c6c}, \texttt{3c588d0e5}}
 \quadrow{1 Jan 2027}{The repository is polished, and the framework, the specification, the guides and the code are traced against each other, row by row (Jira task \emph{Polish the repository, and trace the framework, the specification and the code against each other}). Code: a sliding window whose width is not a multiple of its step could hold one time bin too many, by rounding; when the connection is lost during \texttt{sbatch}, the message says that the job may run; the domain of \texttt{fleet\_size} refuses a dimension other than 1; the pre-flight check of a pilot warns when a money flow has no entry. Rules written down: the empty parts of link-bins (section \emph{Metric extraction}), the reference point of the acquisition and the size of the first design (section \emph{Search driver}), what the comparison of the test game refuses (section \emph{Test game}), and the characters of the identifiers (section \emph{Data objects}); 1082 tests}{\path{phase_1/}, \path{CLAUDE.md}}{\texttt{52987d73e}}
 \quadrow{1 Jan 2027}{A batch without a job is kept (Jira task \emph{The flow stops and keeps the batch when no job can be submitted}; sections \emph{Run executor} and \emph{Experiment flow}): when the cluster does not answer, or refuses every job of a batch, the flow stops, no run counts as failed, and the same command submits the same runs later; a start of a stopped experiment during an outage changes nothing; the exit status 255 of \texttt{ssh} is an error of the host for every command; a kept run is built again when its run file is not the present one; 1121 tests}{\path{phase_1/pipeline/}}{\texttt{0dd8d0b2e}}
-\quadrow{1 Jan 2027}{The tax may charge driving (Jira task \emph{Scoping: the tax may also charge driving}): in \texttt{scoping.tex}, the tax rates charge the use of public ground or driving, and the rate per vehicle-km has no area, because a run gives one distance for each vehicle movement}{\path{phase_1/scoping.tex}}{\texttt{b3a22260f}}
+\quadrow{1 Jan 2027}{The tax may charge driving (Jira task \emph{Scoping: the tax may also charge driving}): in \texttt{scoping.tex}, the tax rates charge the use of public ground or driving, and the rate per vehicle-km has no area, because the file of the vehicle movements gives one distance for each movement}{\path{phase_1/scoping.tex}}{\texttt{b3a22260f}}
 \quadrow{1 Jan 2027}{The flow bridges a short interruption of the connection (Jira task \emph{A short interruption of the connection fails no run and submits no run twice}; sections \emph{Run builder}, \emph{Run executor} and \emph{Experiment flow}), after three review notes of Ilia: the building of a run folder, a refused submission and the copy of outputs are tried again, 10 times in all; before each submission the executor asks Slurm for a job of the same run folder that waits or runs, and uses it; an error of an applier makes its own run fail, and no other one; when the cluster refuses the last runs of a batch, the flow also stops and keeps them; an error of the scenario copy stops the flow in the same way, and makes no run fail; a call to the host ends when the connection goes silent in the middle; 1165 tests}{\path{phase_1/pipeline/}, \path{phase_1/requirements.md}, \path{phase_1/classes_pipeline.puml}}{\texttt{8ca21992a}, \texttt{9f9b67b49}, \texttt{b0f3a62be}, \texttt{b0278158f}, \texttt{126857377}, \texttt{b337fc814}}
+\quadrow{1 Jan 2027}{No record holds a path of a person's computer (Jira task \emph{Check of the scoping, the specification and the code after the changes of 1 Jan 2027}; section \emph{Using Euler}): in the message of a run record and in the errors of a metric record, the home folder, \texttt{results\_store\_dir} and \texttt{local\_cache\_dir} of the computer that runs the experiment are replaced by their names. \texttt{scoping.tex} says when the sum of the logsums of a person can fall. Each person deletes their own files on Scratch (section \emph{What the Euler facts mean for the study}); 1131 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/requirements.md}}{\texttt{ce047d3e7}}
 \tabend
 
 \Needspace*{0.4\textheight}

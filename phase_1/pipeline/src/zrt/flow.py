@@ -237,7 +237,8 @@ class ExperimentFlow:
     @property
     def extractor(self) -> MetricExtractor:
         if self._extractor is None:
-            self._extractor = MetricExtractor(self.definitions)
+            self._extractor = MetricExtractor(self.definitions,
+                                              clean=lambda text: clean_message(text, None, self.settings))
         return self._extractor
 
     @property
