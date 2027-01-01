@@ -404,6 +404,61 @@ def test_reference_is_reused_only_when_completed_with_its_outputs(tmp_path):
     assert submitted == ["toy-ref"] * 4                    # a cleanup left its folder without the files
 
 
+def _without_money(tmp_path: Path, host: FakeHost, run_id: str) -> None:
+    """Make the run `run_id` write no money.csv, as a run without a robotaxi writes no robotaxi file."""
+    pattern, sbatch = next(r for r in host.responses if r[0].pattern == "sbatch")
+
+    def submit(command: str) -> CommandResult:
+        result = sbatch(command)
+        (tmp_path / "outputs" / run_id / "money.csv").unlink(missing_ok=True)
+        for path in [p for p in host.files if p.endswith(f"/{run_id}/outputs/money.csv")]:
+            del host.files[path]
+        return result
+
+    host.responses.insert(0, (pattern, submit))
+
+
+def _only_money(monkeypatch) -> None:
+    """Every provider reads money.csv only."""
+    class Share(MoneyProvider):
+        def elements(self, outputs: RunOutputs, params: dict) -> pd.DataFrame:
+            return pd.DataFrame({"element": ["x"], "value": [self.amount(outputs, None, None, {})]})
+
+    monkeypatch.setitem(PROVIDERS, "toy:share", Share("revenue"))
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_a_reference_run_without_the_files_of_the_providers_is_reused(tmp_path, monkeypatch, remote):
+    """The reference run has no robotaxi: when every provider reads robotaxi files, it writes none of them."""
+    host, submitted = make_host(tmp_path)
+    where = {}
+    if remote:
+        _remote_outputs(tmp_path, host)
+        where["outputs_for"] = None
+    _without_money(tmp_path, host, "toy-ref")
+    _only_money(monkeypatch)
+    for _ in range(3):
+        flow = make_flow(tmp_path, host, _one_profile(), **where)
+        flow.run()
+        assert flow.failed == [] and submitted == ["toy-ref", "toy-r0000"]
+
+
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_a_reference_run_that_a_cleanup_removed_before_its_first_copy_runs_again(tmp_path, left):
+    """Another computer, or a new cache folder: there is no local copy yet."""
+    host, submitted = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    for path in [p for p in host.files if "/toy-ref/outputs/" in p]:
+        del host.files[path]
+        if left == "empty folder":
+            host.dirs.add(path.rsplit("/", 1)[0])
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    assert submitted == ["toy-ref"]                         # the local copy is there
+    make_flow(tmp_path, host, {}, outputs_for=None, cache_dir=tmp_path / "cache2").run()
+    assert submitted == ["toy-ref", "toy-ref"]
+
+
 def test_build_exception_gives_a_failed_evaluation(tmp_path):
     host, submitted = make_host(tmp_path)
     flow = make_flow(tmp_path, host, {})
@@ -1320,6 +1375,17 @@ def test_a_run_whose_outputs_are_gone_is_simulated_again(tmp_path, monkeypatch, 
     assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
     assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")] and flow.failed == []
     assert any("toy-r0000" in r.getMessage() and "are gone" in r.getMessage() for r in caplog.records)
+
+
+def test_a_run_without_the_files_of_the_providers_is_evaluated_again_and_not_simulated(tmp_path, monkeypatch):
+    """Its other files show that no cleanup removed them: a new simulation would write none of them either."""
+    host, submitted = make_host(tmp_path)
+    _without_money(tmp_path, host, "toy-r0000")
+    _only_money(monkeypatch)
+    for _ in range(2):
+        flow = make_flow(tmp_path, host, _one_profile())
+        flow.run()
+        assert flow.failed == ["toy-r0000"] and submitted == ["toy-ref", "toy-r0000"]
 
 
 def test_a_run_with_other_settings_is_simulated_again(tmp_path, monkeypatch, caplog):
@@ -2396,9 +2462,12 @@ def test_extract_leaves_out_a_run_whose_profile_is_no_longer_valid(tmp_path):
     assert "pydantic" not in reason and "\n" not in reason
 
 
-def test_extract_leaves_out_a_run_without_outputs(tmp_path):
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_extract_leaves_out_a_run_without_outputs(tmp_path, left):
     host, _ = _pilot(tmp_path)
     (tmp_path / "outputs" / "toy-r0000").rename(tmp_path / "moved")
+    if left == "empty folder":
+        (tmp_path / "outputs" / "toy-r0000" / "ITERS").mkdir(parents=True)
     done = _extract(tmp_path, host)
     assert list(done.left_out) == ["toy-r0000"] and done.left_out["toy-r0000"].startswith("no outputs")
     assert done.written == ["toy-r0001"]
@@ -2432,12 +2501,15 @@ def test_extract_stops_at_a_provider_that_cannot_be_loaded(tmp_path):
 
 @pytest.mark.parametrize("damage, message", [
     ("outputs", "outputs of the reference run toy-ref are gone"),
+    ("files", "outputs of the reference run toy-ref are gone"),
     ("record", "reference run toy-ref has no completed record"),
 ])
 def test_extract_needs_the_reference_run(tmp_path, damage, message):
     host, submitted = _pilot(tmp_path)
-    if damage == "outputs":
+    if damage in ("outputs", "files"):
         (tmp_path / "outputs" / "toy-ref").rename(tmp_path / "moved")
+        if damage == "files":
+            (tmp_path / "outputs" / "toy-ref").mkdir()
     else:
         (tmp_path / "results" / "runs" / "toy-ref" / "run_record.yaml").rename(tmp_path / "moved.yaml")
     before = _files(tmp_path / "results")

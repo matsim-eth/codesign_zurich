@@ -37,6 +37,7 @@ import logging
 import math
 import os
 import re
+import shlex
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -609,6 +610,8 @@ class ExperimentFlow:
         fresh = not cache.exists()
         if fresh and not self.host.exists(folder.outputs_dir):
             raise FileNotFoundError(f"the output folder {folder.outputs_dir} of run {folder.run_id} does not exist")
+        if fresh and not self.host.run(f"find {shlex.quote(folder.outputs_dir)}/ -type f -print -quit").stdout.strip():
+            raise FileNotFoundError(f"the output folder {folder.outputs_dir} of run {folder.run_id} holds no file")
         cache.mkdir(parents=True, exist_ok=True)
         # only what the providers read is copied; a file of the same job that is needed since then is added
         for needed in self._needed_outputs():
@@ -1167,20 +1170,17 @@ class ExperimentFlow:
         if not batch.done and left:
             log.warning("a batch is not finished, its runs are left out: %s", ", ".join(left))
 
-    def _existing(self, outputs: RunOutputs) -> RunOutputs:
-        if not Path(outputs.root).is_dir():
-            raise FileNotFoundError(f"{outputs.root} does not exist")
-        return outputs
-
     def _with_files(self, outputs: RunOutputs) -> RunOutputs:
-        """`outputs`, when at least one of the files that the providers need is left; else FileNotFoundError.
+        """`outputs`, when the run has left a file; else FileNotFoundError.
 
-        A cleanup of the scratch storage can remove the files of a run and leave its folders.
+        A cleanup of the scratch storage can remove the files of a run and leave its folders. Any file counts: a run
+        without a robotaxi, such as the reference run, may write none of the files that the providers need. A local
+        copy is made only from a folder that holds a file (`_default_outputs`), so it counts even when it is empty.
         """
-        self._existing(outputs)
-        needed = self._needed_outputs()
-        if needed and not any(outputs.exists(name) for name in needed):
-            raise FileNotFoundError(f"{outputs.root} holds none of the files {', '.join(needed)}")
+        if not outputs.root.is_dir():
+            raise FileNotFoundError(f"{outputs.root} does not exist")
+        if outputs.root != self._cache_path(outputs.run_id) and not any(p.is_file() for p in outputs.root.rglob("*")):
+            raise FileNotFoundError(f"{outputs.root} holds no file")
         return outputs
 
     def _stored_reference(self) -> RunOutputs:
@@ -1191,7 +1191,7 @@ class ExperimentFlow:
             raise ValueError(f"the reference run {self.reference_id} has no completed record in {path.parent}: run "
                              f"the experiment first with 'zrt experiment'")
         try:
-            return self._existing(self._reference_outputs(self._folder(self.reference_id), record))
+            return self._with_files(self._reference_outputs(self._folder(self.reference_id), record))
         except FileNotFoundError as exc:
             raise ValueError(f"the outputs of the reference run {self.reference_id} are gone ({exc}): restore them, "
                              f"or run the experiment again with a new experiment id") from exc
@@ -1212,7 +1212,7 @@ class ExperimentFlow:
             done.left_out[run_id] = f"its profile makes no valid run: {_reasons(exc)}"
             return
         try:
-            outputs = self._existing(self.outputs_for(self._folder(run_id), record))
+            outputs = self._with_files(self.outputs_for(self._folder(run_id), record))
         except FileNotFoundError as exc:
             done.left_out[run_id] = f"no outputs ({exc})"
             return
