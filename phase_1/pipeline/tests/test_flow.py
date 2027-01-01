@@ -489,6 +489,36 @@ def test_a_long_build_error_is_cut_after_the_personal_paths_are_removed(tmp_path
     assert message == ("RuntimeError while building: " + "x" * 494)[:500]
 
 
+def _file_at_home(name: str) -> FileNotFoundError:
+    return FileNotFoundError(2, "No such file or directory", str(Path(os.path.expanduser("~")) / name))
+
+
+def test_no_record_holds_a_personal_path_of_this_computer(tmp_path):
+    """Neither the record of a run that an applier stops nor the one of a metric whose provider misses a file."""
+    class NoStreets(Setter):
+        def apply(self, value, draft, context):
+            if value == 0.5:
+                raise _file_at_home("my_streets.geojson")
+            super().apply(value, draft, context)
+
+    class NoFile(ShareProvider):
+        def elements(self, outputs, params):
+            raise _file_at_home(".cache/zrt/toy/modestats.csv")
+
+    host, _ = make_host(tmp_path)
+    registry = ApplierRegistry([NoStreets("tax_rates"), *(Setter(k) for k in KNOBS if k != "tax_rates")])
+    flow = make_flow(tmp_path, host, {}, registry=registry)
+    flow._extractor = None                                         # the flow makes its own extractor
+    flow.extractor._loader = {**PROVIDERS, "toy:share": NoFile()}.__getitem__
+    evaluations = flow.simulate([profile(0.5, 0.3, 4.0, 5), profile(0.2, 0.3, 4.0, 5)])
+    assert [e.status for e in evaluations] == ["failed", "failed"]
+    run, metrics = flow._record_path("toy-r0000"), flow._metric_path("toy-r0001")
+    assert "No such file or directory: '~" in load_yaml(run, RunRecord).message
+    assert "No such file or directory: '<local_cache_dir>" in load_yaml(metrics, MetricRecord).missing["car_share"][0]
+    user = Path(os.path.expanduser("~")).name
+    assert user not in run.read_text(encoding="utf-8") and user not in metrics.read_text(encoding="utf-8")
+
+
 def test_search_resume_passes_the_prior_evaluations(tmp_path, monkeypatch):
     pytest.importorskip("torch")
     pytest.importorskip("botorch")

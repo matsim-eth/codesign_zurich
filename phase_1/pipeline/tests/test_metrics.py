@@ -628,6 +628,17 @@ class Broken(ToyQuantity):
         raise KeyError("x" * 1000)
 
 
+def test_the_text_of_an_error_is_cleaned_before_it_is_cut(tmp_path):
+    class Lost(ToyQuantity):
+        def elements(self, outputs, params):
+            raise ValueError("x" * 280 + " /home/ann/cache/trips.csv")
+
+    defs = MetricDefinitions(experiment="x", version="v1", metrics=[defn(name="lost", provider="toy:L")])
+    r = make_outputs(tmp_path, "r", [1.0])
+    rec = MetricExtractor(defs, lambda p: Lost(), clean=lambda t: t.replace("/home/ann", "~")).extract(make_run(), r, r)
+    assert rec.missing["lost"] == [("ValueError: " + "x" * 280 + " ~/cache/trips.csv")[:297] + "..."]
+
+
 def test_extractor_one_failing_metric_keeps_the_others(tmp_path, caplog):
     defs = MetricDefinitions(
         experiment="x", version="v1",

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import posixpath
 import re
 import shlex
@@ -74,13 +75,35 @@ def _repository_of(jar: str) -> str:
     return posixpath.dirname(posixpath.dirname(posixpath.dirname(jar)))
 
 
-def clean_message(message: str, host: Host, settings: PersonalSettings) -> str:
+def _hide_local_folders(message: str, settings: PersonalSettings) -> str:
+    """The message with names for the personal folders of this computer.
+
+    A message can hold a path with /, with \\ or with \\\\ (the quoted form of Windows), and the programs of Git Bash
+    write /c for the drive C: all are found.
+    """
+    folders = {"<results_store_dir>": settings.results_store_dir or "", "<local_cache_dir>": settings.local_cache_dir,
+               "~": os.path.expanduser("~")}
+    for name, path in sorted(folders.items(), key=lambda p: -len(p[1])):  # the longest first
+        parts = [re.escape(part) for part in re.split(r"[\\/]+", path.rstrip("\\/"))]
+        if len(parts) > 1:
+            if re.fullmatch(r"[A-Za-z]:", parts[0]):
+                parts[0] = f"(?:{parts[0]}|/{parts[0][0]})"
+            pattern = r"(?<![\w.$~>-])" + r"[\\/]+".join(parts) + r"(?![\w-])"
+            message = re.sub(pattern, lambda _, n=name: n, message, flags=re.IGNORECASE if os.name == "nt" else 0)
+    return message
+
+
+def clean_message(message: str, host: Host | None, settings: PersonalSettings) -> str:
     """The message without personal paths.
 
     The root folder of the runs, the home and the scratch folder of the host become <runs_root>, $HOME and $SCRATCH.
     Then the other folders of the settings, when they lie elsewhere (for example in the storage of a group), become
-    <scenario_dir>, <model clone> and <jar repository>.
+    <scenario_dir>, <model clone> and <jar repository>. Last, the folders of this computer become <results_store_dir>,
+    <local_cache_dir> and ~ (its home folder). Without a host, only these last folders are replaced.
     """
+    if host is None:
+        return _hide_local_folders(message, settings)
+
     def expand(path: str | None) -> str:
         try:
             return host.expand(path).rstrip("/") if path else ""
@@ -95,7 +118,7 @@ def clean_message(message: str, host: Host, settings: PersonalSettings) -> str:
         for name, path in sorted(names.items(), key=lambda p: -len(p[1])):  # the longest first
             if len(path) > 1:
                 message = message.replace(path, name)
-    return message
+    return _hide_local_folders(message, settings)
 
 
 class RunExecutor:
