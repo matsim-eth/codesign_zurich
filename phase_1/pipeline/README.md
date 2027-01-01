@@ -614,8 +614,9 @@ zrt experiment examples/game/experiment.yaml --host game --container
 
 **On Euler.** Euler has no Docker. It has Apptainer, which runs the same image from one file.
 
-1. Once, in your SSH session on Euler: ask for access with `get-access`. Check: `id | grep ID-HPC-SINGULARITY` prints a
-   line.
+1. Once, in your SSH session on Euler: ask for access with `get-access apptainer`, and answer its question with `y`.
+   Euler says that the access can take up to 90 minutes; in our test it took 10. Check, in a new SSH session:
+   `id | grep ID-HPC-SINGULARITY` prints a line.
 2. On your work computer, with Docker started, in `phase_1/pipeline`: `zrt container build --sif <folder>`. It needs 5
    to 10 minutes and downloads the program Apptainer (158 MB) at the first use. Check: the folder has the file
    `zrt-<id>.sif`, of about 400 MB.
@@ -624,10 +625,24 @@ zrt experiment examples/game/experiment.yaml --host game --container
    ```bash
    ssh <your euler_user>@euler.ethz.ch 'mkdir -p ~/.cache/zrt/container'
    scp <folder>/zrt-<id>.sif <your euler_user>@euler.ethz.ch:.cache/zrt/container/
+   sha256sum <folder>/zrt-<id>.sif
+   ssh <your euler_user>@euler.ethz.ch 'sha256sum .cache/zrt/container/zrt-<id>.sif'
    ```
 
-4. On Euler, add `--container` to the command of the job script (section 3.3). The flow job then needs
-   no other change. Check: `search_result.yaml` has the entry `container`.
+   Check: the last two commands give the same number. With a file that is not complete, the container stops with
+   "Something went wrong trying to read the squashfs image".
+4. Once, on Euler: repeat the small search of the check in a job. Place: `phase_1/pipeline`, with your environment
+   active (section 1.4).
+
+   ```bash
+   sbatch --account=public --cpus-per-task=1 --mem-per-cpu=4000 --time=00:30:00 --output=check-%j.log --wrap "zrt container check"
+   ```
+
+   It takes less than a minute after the start of the job. Check: the last line of `check-<job id>.log` says that the
+   container gives the stored result.
+5. For an experiment, add `--container` to the command of the job script (section 3.3). The flow job then needs
+   no other change (tested on 1 Jan 2027 with a pilot of two runs). Check, for a search: `search_result.yaml` has the
+   entry `container`.
 
 **When the download of the packages fails.** On some computers, a security program replaces the certificates of the web
 sites, and the build stops with `CERTIFICATE_VERIFY_FAILED`. Then download the packages with the pip of your computer, on one
