@@ -201,9 +201,9 @@ Write it after the command name. Add `-v` before the command name to see progres
   stops with a message. When you run the same experiment again with an input file that changed, it stops with
   the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
   evaluations already stored are kept, and they were computed with the old inputs. The reference run runs again
-  when its scenario or its settings changed (of the resources, only `cpus` counts), or when its outputs are missing. To
-  compute the
-  metrics of finished runs again with new definitions, use `zrt extract` (section 3.7). The inputs are
+  when its scenario or its settings changed (of the resources, only `cpus` counts), or when its outputs are missing
+  (section 3.2). To compute the metrics of finished runs again with new definitions, use `zrt extract` (section 3.7).
+  The inputs are
   checked once, at the start of the command. With `--host game`, the game file `game.yaml` is an input too. When a
   search goes on after a stop, on another platform or with other versions, it also stops; `--accept-platform` lets it
   go on (section 3.2). `--container` runs the experiment in the container (section 3.6).
@@ -278,8 +278,10 @@ Write it after the command name. Add `-v` before the command name to see progres
    - with `--host euler`, the cache folder is inside a git repository;
    - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
 2. **The reference run**, once. It has no robotaxi and no knob of the municipality or of the operator. Its record
-   is reused later only if its status is `completed`, its output folder still holds files that the providers need, and
-   its run file holds the present scenario and settings (of the resources, only `cpus` counts).
+   is reused later only if its status is `completed`, files that the providers need are left in its output folder or in
+   the local copy, and its run file holds the present scenario and settings (of the resources, only `cpus` counts).
+   When the run folder is gone and the local copy is there, the command cannot compare the settings: it warns and uses
+   the copy. This holds for the runs of a pilot too.
    Its job is recorded in `reference_job.yaml` when it is submitted: after a stop, the next call waits for that
    job instead of submitting a second one.
 3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
@@ -368,7 +370,7 @@ line names no failed run.
 
 **Outputs that cannot be read.** When the outputs of a completed run cannot be copied or read, the flow stops with a
 message that names the run. Run the same command again: it goes on without a new run. When the output folder of a
-run does not exist, the run counts as failed.
+run does not exist and there is no local copy of its files, the run counts as failed.
 
 **A new version of `zrt`.** Finish an experiment with the version of the package that started it: do not update your
 branch (`git pull`) before its last run has ended. A new version can give the runs other seeds or other run files, and
