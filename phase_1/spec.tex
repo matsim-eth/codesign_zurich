@@ -1447,9 +1447,9 @@ baseline run.
     \item \texttt{TestScenarioAttributeCleaner}, changed by two lines;
     \item \texttt{TestMobisWalkTravelTime}, changed by one line.
   \end{itemize}
-  \item \textbf{Content of \texttt{core}}: the branch differs from \texttt{6e20d2348} in three classes, five tests and
-  the page \path{docs/vdf.md} (30 Dec 2026, Jira task \emph{Upstream test failures at 6e20d2348}). The supplied jars do
-  not have these changes:
+  \item \textbf{Content of \texttt{core}}: the branch differs from \texttt{6e20d2348} in two points. The first is a
+  repair of three classes, with five tests and the page \path{docs/vdf.md} (30 Dec 2026, Jira task \emph{Upstream test
+  failures at 6e20d2348}). The second is the output of the logsum. The supplied jars do not have these changes:
   \begin{itemize}
     \item \texttt{VDFEngine}: this engine also moves drivers who are not in the population, such as the drivers of
     robotaxis. When a person leaves a vehicle, the event names the same vehicle as the events on the links; in
@@ -1457,7 +1457,11 @@ baseline run.
     \item \texttt{EqasimTrafficModule}: a config without the group \path{eqasim:intersectionDelays} stays without it.
     The runs of the study have the group, so nothing changes for them;
     \item \texttt{RunStandaloneModeChoice}: the tool closes its two statistics files and its two log files when the mode
-    choice ends. A simulation that it starts next writes its own log files.
+    choice ends. A simulation that it starts next writes its own log files;
+    \item the logsum (31 Dec 2026; section \emph{Interfaces of the code changes}, \emph{Logsum}): four classes in
+    \path{simulation/mode_choice/logsum/}, a parameter of \texttt{EqasimConfigGroup} that
+    \texttt{EqasimModeChoiceModule} reads, two tests and the page \path{docs/mode_choice_logsums.md}. By default the
+    parameter is off, and nothing changes.
   \end{itemize}
   \item \textbf{The runner}: \path{ch_cmdp/RunSimulation} only calls \path{ch_cmdp/runtime/SimulationRunner}, which
   holds the setup of a run: the command line, the config with the robotaxi option, the scenario and its

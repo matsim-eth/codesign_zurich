@@ -21,9 +21,9 @@ The utilities follow the rules of the selector `MultinomialLogit`: a utility abo
 | Case | Value |
 |---|---|
 | A tour that the tour filters keep out of the choice (for example a tour with a trip outside the area) | The tour keeps the modes of the plan. It has one alternative, so its logsum is the utility of these modes |
-| A person without trips | 0 |
 | A person whose subpopulation has no strategy `DiscreteModeChoice` with a positive weight (for example freight) | `NaN`: the model never chooses the modes of this person |
-| A person with a tour without a feasible alternative | `NaN`, with a warning in the log |
+| Any other person without trips | 0 |
+| Any other person with a tour without a feasible alternative | `NaN`, with a warning in the log |
 
 A level of the logsum has no meaning, because a constant can be added to all utilities. Compare the logsums of the same
 person in two runs.
