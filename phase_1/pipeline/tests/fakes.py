@@ -40,6 +40,9 @@ class FakeHost:
                 result = CommandResult(0, DEFAULT_HEAD + "\n", "")
             elif command.startswith("mv "):
                 self._move(*shlex.split(command)[1:3])
+            elif command.startswith("find "):       # the first file below a folder, as `-type f -print -quit` gives it
+                folder = shlex.split(command)[1].rstrip("/") + "/"
+                result = CommandResult(0, next((f"{f}\n" for f in self.files if f.startswith(folder)), ""), "")
         if check and result.returncode != 0:
             raise HostError(f"command failed (exit {result.returncode}): {command}\n{result.stderr.strip()}")
         return result
