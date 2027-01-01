@@ -1353,8 +1353,9 @@ with their own account; nothing in the repository depends on one person (Lorenzo
     \path{ITERS/it.*/*.traffic_light_delay.csv} and \path{ITERS/it.*/*.traffic_light_unsignalizedIntersection.csv}.
     In the stored run, only the last iteration has them.
     \item The events allow any time bin and the emission tools, so a new filter, time bin, group or aggregator needs
-    no new run. The logsum is the exception: only the run itself writes it, and only when \texttt{outputs\_to\_keep}
-    lists \path{dmc_logsums.csv}. So the experiment files of the search campaign list this file.
+    no new run. The logsum is the exception: only the run itself writes it, and only when a pattern of
+    \texttt{outputs\_to\_keep} matches \path{dmc_logsums.csv}. So the experiment files of the search campaign list this
+    file.
     \item At the settings of the stored run, a run keeps about 1.0\,GiB, against 2.9\,GiB for its whole folder
     (measured 22 Dec 2026); 600 runs keep about 0.6\,TiB.
     \item The runs of the search campaign keep their outputs on the Work storage of a shareholder group (subsection

@@ -806,7 +806,9 @@ part: list the needed files themselves.
 The model writes one file only on demand: `dmc_logsums.csv`, the logsum of each person (`docs/mode_choice_logsums.md`).
 When a pattern matches it, as `*.csv` does, the run builder sets the parameter `eqasim.writeLogsums` of the run. This
 needs a jar built at `85b56618a` or later. An older jar stops at the start of the run with the message
-`Parameter writeLogsums in eqasim is not available`.
+`Parameter writeLogsums in eqasim is not available`. A person who never chooses modes, for example a freight driver,
+has the logsum `NaN`: return no element for such a person, because one element with the value `NaN` makes the metric
+missing.
 
 A provider can also check its parameters in the metric definitions before the first run (section 4.3).
 
