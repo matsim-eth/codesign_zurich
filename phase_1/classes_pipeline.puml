@@ -288,6 +288,7 @@ package "zrt.builder" as P_build {
     +relative_outputs() : str
   }
   class BuildError
+  class ScenarioError
   interface Applier {
     +name: str
     +apply(value, draft, context) : None
@@ -408,6 +409,7 @@ package "zrt.hosts" as P_hosts {
 RunBuilder -down-> ApplierRegistry
 RunBuilder .down.> RunFolder
 RunBuilder ..> BuildError
+BuildError <|-- ScenarioError
 ApplierRegistry -down-> Applier
 ApplierRegistry -down-> Check
 Applier ..> RunFolderDraft

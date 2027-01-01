@@ -385,6 +385,8 @@ under the same identifiers. If the flow runs as a job on Euler (section 3.3), se
 - As long as another job of the batch waits or runs, the flow goes on trying, without a limit. Without such a job, it
   stops after 10 tries in a row, about 10 minutes.
 - The runs of the batch that have ended keep their results. The next call does not simulate them again.
+- An error of the scenario copy, for example another model tag or a missing config, is in every run of the experiment. So
+  no run fails for it: the flow stops at once and keeps the batch. Correct the copy, and run the same command again.
 - An error that belongs to one run, such as a value that the job script refuses or an error of an applier, always makes
   this run fail, at the first try. It does not stop the flow.
 - When the cause is a run setting of the experiment file, for example a wrong `code_version` or a wrong `share` in

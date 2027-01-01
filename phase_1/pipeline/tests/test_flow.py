@@ -2684,6 +2684,30 @@ def test_a_batch_with_every_job_refused_is_kept_and_the_same_command_submits_it(
     assert flow2.failed == []
 
 
+@pytest.mark.parametrize("cause", ["another model tag", "no config"])
+def test_an_error_of_the_scenario_copy_fails_no_run(tmp_path, cause):
+    """Every run has this error: if it made runs fail, a search would lose its whole budget at once."""
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two())
+    flow.ensure_reference()
+    if cause == "another model tag":
+        config, reason = None, "found 'model-v3'"
+        host.responses.insert(0, (re.compile("describe --tags"), lambda _: CommandResult(0, "model-v3\n", "")))
+    else:
+        config, reason = host.files.pop(f"{SCEN}/toy_config.xml"), "toy_config.xml' is missing"
+    for _ in range(2):                                   # a new batch, then a restart that builds the kept one
+        with pytest.raises(RuntimeError, match=rf"{reason}.*Every run of the experiment has.*The batch is kept"):
+            make_flow(tmp_path, host, _two()).run()
+        _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
+    if config is None:
+        host.responses.pop(0)
+    else:
+        host.files[f"{SCEN}/toy_config.xml"] = config
+    make_flow(tmp_path, host, _two()).run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
 def test_one_refused_run_beside_an_ended_one_is_kept_and_the_same_command_submits_it(tmp_path):
     host, submitted = make_host(tmp_path)
     refused = _refuse_sbatch(host)

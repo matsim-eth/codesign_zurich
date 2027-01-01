@@ -47,7 +47,7 @@ from typing import TypeVar
 import yaml
 from pydantic import ValidationError
 
-from .builder import ApplierRegistry, BuildError, RunBuilder, RunFolder
+from .builder import ApplierRegistry, BuildError, RunBuilder, RunFolder, ScenarioError
 from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, MetricRecord, Model,
                    PersonalSettings, Profile, RunFile, RunRecord, RunSettings, SearchResult, Strategy, dump_yaml,
                    from_yaml_text, load_yaml, write_text_atomic, zone_problems)
@@ -65,7 +65,11 @@ _T = TypeVar("_T")
 
 
 def _host_failed(what: str, exc: Exception) -> RuntimeError:
-    """The error that ends a call when an error of the host stays; `what` says what is kept or not done."""
+    """The error that ends a call when an error of the host, or of the scenario copy on it, stays; `what` says what is
+    kept or not done."""
+    if isinstance(exc, ScenarioError):
+        return RuntimeError(f"{exc}. Every run of the experiment has this error. {what}: remove the cause, and start "
+                            f"the same command again")
     return RuntimeError(f"the host gives an error or no answer ({type(exc).__name__}: {exc}). {what}: start the same "
                         f"command again later")
 
@@ -823,11 +827,11 @@ class ExperimentFlow:
             try:
                 self._retire_cache(run.run_id)
                 folders[i] = self._build(run)
+            except (ScenarioError, *HOST_ERRORS) as exc:     # no job of the batch is submitted yet
+                raise _host_failed("The batch is kept", exc) from exc
             except BuildError as exc:
                 log.warning("run %s cannot be built: %s", run.run_id, exc)
                 results[i] = self._failed(run, str(exc), profiles[i].seed)[1]
-            except HOST_ERRORS as exc:     # no job of the batch is submitted yet
-                raise _host_failed("The batch is kept", exc) from exc
             except Exception as exc:  # a failure while building one run must not stop the experiment
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
                 results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}", profiles[i].seed,
@@ -963,7 +967,8 @@ class ExperimentFlow:
         that is not the whole folder of its run (`_is_built`; without a job, also one with other settings) is moved
         aside and built again; its job, if it has one, is cancelled and the run is submitted again. The run ids of the
         batch are the ones it had, in the order of its profiles. An error of the host while a folder is checked or
-        built stops with RuntimeError: pending.yaml keeps the batch, and a later call finishes it.
+        built, or an error of the scenario copy, stops with RuntimeError: pending.yaml keeps the batch, and a later call
+        finishes it.
         """
         batch = self._pending
         if batch is None:
@@ -993,7 +998,7 @@ class ExperimentFlow:
                         batch.runs[i].job_id = None
                         self._save_pending(batch)
                     folder = self._build(run)
-            except HOST_ERRORS as exc:     # its job may run well: record nothing
+            except (ScenarioError, *HOST_ERRORS) as exc:     # its job may run well: record nothing
                 raise _host_failed("The batch is kept", exc) from exc
             except Exception as exc:
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
