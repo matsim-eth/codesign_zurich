@@ -189,6 +189,8 @@ class RunExecutor:
             parts = line.strip().split("|", 3)                 # id, state, job script, comment
             if len(parts) != 4 or parts[1] == "COMPLETING" or parts[2] != folder.job_script:
                 continue
+            if not _JOB_ID.fullmatch(parts[0]):          # the id becomes a part of the next commands
+                raise ExecutorError(f"squeue gave no job id for run '{folder.run_id}': '{parts[0]}'")
             if used is None and built_at is not None and parts[3] == built_at:
                 used = parts[0]
             else:

@@ -391,8 +391,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
     this folder that wait or run, that is, the jobs with the same path of the job script. The Slurm comment of a job holds
     the time at which its run folder was built (\texttt{built\_at} of \path{build_info.yaml}). A job with the build time of
     the folder belongs to the same run: the executor uses it and submits nothing. It cancels every other job of the
-    folder. If \texttt{squeue} does not answer, nothing is submitted. A job that has ended is not in this list, so its run
-    is simulated again. So that a job does not end unseen while its run waits behind other runs, the orchestrator also
+    folder. If \texttt{squeue} does not answer, or gives a job id that is not a number, nothing is submitted. A job that
+    has ended is not in this list, so its run is simulated again.
+    So that a job does not end unseen while its run waits behind other runs, the orchestrator also
     asks at the next polls after an \texttt{sbatch} without a clear answer, until \texttt{squeue} answers.
     \item The exit status 255 of \texttt{ssh} means that the connection failed. It is an error of the host for every
     command, never the answer of the command. \texttt{ssh} and \texttt{scp} also end with it about 2 minutes after the
@@ -404,8 +405,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
     The commands for one run, \texttt{zrt run} and \texttt{zrt submit -{}-wait}, submit it once: when the submission is
     refused, the run has a record with the status failed. If its folder holds the record of an earlier job, this record
     stays, and the command ends with the error.
-    \item An error that belongs to one run, for example a value that the job script refuses, makes this run fail at the
-    first try, and the other runs go on.
+    \item An error that the program finds in one run, for example a value that the job script refuses, makes this run
+    fail at the first try, and the other runs go on. A refusal by Slurm is no such error, also when it lasts, because
+    the program cannot know whether it passes.
     \item A location of the personal settings may hold a variable, for example \texttt{\$SCRATCH}. The host expands it
     with \texttt{bash}, whatever the login shell of the account is. If the variable is not set on the host, or is empty,
     the program names it and stops; for \texttt{scenario\_dir} and \texttt{jar\_path}, an experiment stops after the 10
@@ -2055,6 +2057,7 @@ chooses the implementation and records it here.
 \quadrow{1 Jan 2027}{The tax may charge driving (Jira task \emph{Scoping: the tax may also charge driving}): in \texttt{scoping.tex}, the tax rates charge the use of public ground or driving, and the rate per vehicle-km has no area, because the file of the vehicle movements gives one distance for each movement}{\path{phase_1/scoping.tex}}{\texttt{b3a22260f}}
 \quadrow{1 Jan 2027}{The flow bridges a short interruption of the connection (Jira task \emph{A short interruption of the connection fails no run and submits no run twice}; sections \emph{Run builder}, \emph{Run executor} and \emph{Experiment flow}), after three review notes of Ilia: the building of a run folder, a refused submission and the copy of outputs are tried again, 10 times in all; before each submission the executor asks Slurm for a job of the same run folder that waits or runs, and uses it; an error of an applier makes its own run fail, and no other one; when the cluster refuses the last runs of a batch, the flow also stops and keeps them; an error of the scenario copy stops the flow in the same way, and makes no run fail; a call to the host ends when the connection goes silent in the middle; 1165 tests}{\path{phase_1/pipeline/}, \path{phase_1/requirements.md}, \path{phase_1/classes_pipeline.puml}}{\texttt{8ca21992a}, \texttt{9f9b67b49}, \texttt{b0f3a62be}, \texttt{b0278158f}, \texttt{126857377}, \texttt{b337fc814}}
 \quadrow{1 Jan 2027}{No record holds a path of a person's computer (Jira task \emph{Check of the scoping, the specification and the code after the changes of 1 Jan 2027}; section \emph{Using Euler}): in the message of a run record and in the errors of a metric record, the home folder, \texttt{results\_store\_dir} and \texttt{local\_cache\_dir} of the computer that runs the experiment are replaced by their names. \texttt{scoping.tex} says when the sum of the logsums of a person can fall. Each person deletes their own files on Scratch (section \emph{What the Euler facts mean for the study}); 1131 tests}{\path{phase_1/pipeline/}, \path{phase_1/scoping.tex}, \path{phase_1/requirements.md}}{\texttt{ce047d3e7}}
+\quadrow{1 Jan 2027}{Three more review notes of Ilia on the interruptions of the connection (Jira task \emph{Three notes of Ilia's review of pull request 46: refused jobs, slow commands, job numbers}; section \emph{Run executor}): the executor checks that the job id in an answer of \texttt{squeue} is a number, before it uses or cancels the job. The README says that a refusal by Slurm makes no run fail, also when it lasts, and what happens when a command of an applier needs more time than its time-out; 1181 tests}{\path{phase_1/pipeline/}}{\texttt{2f2517d56}}
 \tabend
 
 \Needspace*{0.4\textheight}

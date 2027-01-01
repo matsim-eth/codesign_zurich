@@ -916,6 +916,16 @@ def test_a_failing_squeue_or_scancel_submits_nothing(command):
     assert not host.sent("sbatch") and folder.job_script not in host.files
 
 
+@pytest.mark.parametrize("comment", [BUILT_AT, "(null)"])
+@pytest.mark.parametrize("job_id", ["", "77_[1-5]", "77; echo x"])
+def test_a_job_id_of_squeue_that_is_no_number_is_neither_used_nor_cancelled(job_id, comment):
+    host, folder, ex = queue_setup()
+    host.queued = [(job_id, "PENDING", folder.job_script, comment)]
+    with pytest.raises(ExecutorError, match="squeue gave no job id for run 'e1-r0001'"):
+        ex.submit(folder)
+    assert not host.sent("scancel") and not host.sent("sbatch") and folder.job_script not in host.files
+
+
 def test_after_a_lost_answer_of_sbatch_the_next_submission_uses_the_job():
     host, folder, ex = queue_setup()
     host.lose_answer = True
