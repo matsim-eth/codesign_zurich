@@ -1178,6 +1178,9 @@ def test_complete_adds_the_fixed_knobs_to_a_copy():
                    "operator": {"knobs": {"fare": 1.0}, "forms": {"fare": "per_km"}}}]},
 ])
 def test_preflight_needs_an_applier_for_a_fixed_knob(tmp_path, extra):
+    if "search" in extra:
+        pytest.importorskip("torch")
+        pytest.importorskip("botorch")
     host, _ = make_host(tmp_path)
     flow = make_flow(tmp_path, host, extra, domains=_fixed(fleet_size=5),
                      registry=ApplierRegistry([Setter(k) for k in KNOBS if k != "fleet_size"]))

@@ -45,6 +45,10 @@ On macOS or Linux, the first two lines are `python3 -m venv .venv` and `source .
 `python3 --version` prints another version than these four, use the command of one of them, for example `python3.13`.
 Git ignores the folder `.venv`.
 
+On a Mac with an Intel processor, the third line fails: the fixed version of PyTorch has no ready package for it
+(checked on 1 Jan 2027). Install without the search there: `pip install -c constraints.txt -e ".[dev]"`. Then run a
+search in the container, with the option `--container` (section 3.6).
+
 Check: `zrt --help` prints the list of commands.
 
 The search needs PyTorch and BoTorch (the extra `search`). Without them, everything else works. Only the search
@@ -171,9 +175,12 @@ Without them, they are skipped.
 
 Give another settings file with `--settings FILE` before the command name. `zrt validate`, `zrt container build` and
 `zrt report --experiments-root` use no personal setting and work without the file.
-The option `--host` is `euler` (default) or `local` (`zrt experiment` and `zrt extract` also take `game`, section 3.5).
-Write it after the command name. Add `-v` before the command name to see progress messages. A command that fails prints
-`error: ...` and exits with code 1. An error in the command line itself, such as an unknown option, exits with code 2.
+The option `--host` says where the runs are. `euler` (default): on Euler, which your computer reaches over SSH. `local`:
+on the computer where you type the command. Use `local` on Euler itself (section 3.3); a work computer has no Slurm to
+start a run. `zrt experiment` and `zrt extract` also take `game`, for the test game (section 3.5).
+Write the option after the command name. Add `-v` before the command name to see progress messages. A command that fails
+prints `error: ...` and exits with code 1. An error in the command line itself, such as an unknown option, exits with
+code 2.
 
 | Command | What it does | Example |
 |---|---|---|
@@ -447,18 +454,35 @@ python -m zrt -v experiment $HOME/<your folder>/my_experiment.yaml --host local
     48, the first run waits forever: `squeue -u $USER -o "%i %j %T %r"` shows the reason
     `QOSMaxCpuPerUserLimit`. Runs of 47 cores run one at a time; n runs at a time need at most 47/n cores each,
     rounded down.
-- **On Euler, inside `tmux`, on a login node** (not tested). Place: your SSH session on Euler, after section 1.4.
+- **On Euler, inside `tmux`, on a login node** (tested on 1 Jan 2027 with the test game). Only for a small experiment:
+  the login nodes are for light tasks, and a search is heavy for them. Place: your SSH session on Euler, after
+  section 1.4. Euler has 50 login nodes, and each new login can reach another one. A `tmux` session stays on the node
+  where you start it. So note the name of the node first:
 
 ```bash
+hostname                                    # the name of the node, for example eu-login-09
 tmux new -s zrt
-source $HOME/zrt-venv/bin/activate          # after the two module load lines
-cd $HOME/zrt_code/phase_1/pipeline
-zrt experiment my_experiment.yaml --host local
 ```
 
-  Leave with `Ctrl-b` then `d`. Come back later with `tmux attach -t zrt`. Check: after you reattach, the
-  command still runs, and the results folder grows. BoTorch is heavy for a login node, so keep the search small
-  there.
+  Then, inside the session:
+
+```bash
+module load stack/2024-06 gcc/12.2.0
+module load python/3.11.6
+source $HOME/zrt-venv/bin/activate
+cd $HOME/zrt_code/phase_1/pipeline
+zrt -v experiment $HOME/<your folder>/my_experiment.yaml --host local
+```
+
+  Leave with `Ctrl-b` then `d`. To come back, log in from your work computer to the same node, then attach:
+
+```bash
+ssh -o HostKeyAlias=euler.ethz.ch <your euler_user>@<name of the node>.euler.ethz.ch
+tmux attach -t zrt
+```
+
+  All login nodes have the key of `euler.ethz.ch`; the option makes SSH compare the node with this key. Check: after
+  you attach again, the command still runs, and the results folder grows. At the end, `exit` closes the session.
 
 The results of an experiment on Euler stay in `results_store_dir` on Euler. The README of the results store says
 how they enter the store.
@@ -597,8 +621,9 @@ zrt experiment examples/game/experiment.yaml --host game --container
 
 **On Euler.** Euler has no Docker. It has Apptainer, which runs the same image from one file.
 
-1. Once, in your SSH session on Euler: ask for access with `get-access`. Check: `id | grep ID-HPC-SINGULARITY` prints a
-   line.
+1. Once, in your SSH session on Euler: ask for access with `get-access apptainer`, and answer its question with `y`.
+   Euler says that the access can take up to 90 minutes; in our test it took 10. Check, in a new SSH session:
+   `id | grep ID-HPC-SINGULARITY` prints a line.
 2. On your work computer, with Docker started, in `phase_1/pipeline`: `zrt container build --sif <folder>`. It needs 5
    to 10 minutes and downloads the program Apptainer (158 MB) at the first use. Check: the folder has the file
    `zrt-<id>.sif`, of about 400 MB.
@@ -607,10 +632,24 @@ zrt experiment examples/game/experiment.yaml --host game --container
    ```bash
    ssh <your euler_user>@euler.ethz.ch 'mkdir -p ~/.cache/zrt/container'
    scp <folder>/zrt-<id>.sif <your euler_user>@euler.ethz.ch:.cache/zrt/container/
+   sha256sum <folder>/zrt-<id>.sif
+   ssh <your euler_user>@euler.ethz.ch 'sha256sum .cache/zrt/container/zrt-<id>.sif'
    ```
 
-4. On Euler, add `--container` to the command of the job script (section 3.3). The flow job then needs
-   no other change. Check: `search_result.yaml` has the entry `container`.
+   Check: the last two commands give the same number. With a file that is not complete, the container stops with
+   "Something went wrong trying to read the squashfs image".
+4. Once, on Euler: repeat the small search of the check in a job. Place: `phase_1/pipeline`, with your environment
+   active (section 1.4).
+
+   ```bash
+   sbatch --account=public --cpus-per-task=1 --mem-per-cpu=4000 --time=00:30:00 --output=check-%j.log --wrap "zrt container check"
+   ```
+
+   It takes less than a minute after the start of the job. Check: the last line of `check-<job id>.log` says that the
+   container gives the stored result.
+5. For an experiment, add `--container` to the command of the job script (section 3.3). The flow job then needs
+   no other change (tested on 1 Jan 2027 with a pilot of two runs). Check, for a search: `search_result.yaml` has the
+   entry `container`.
 
 **When the download of the packages fails.** On some computers, a security program replaces the certificates of the web
 sites, and the build stops with `CERTIFICATE_VERIFY_FAILED`. Then download the packages with the pip of your computer, on one
@@ -732,9 +771,25 @@ fault of the check, every run of the search fails when it is built, after the re
                 for s in run.settings.service_type.stations if area is not None and ZONE_OF_STATION[s] not in area]
 ```
 
-Check: build a run file that sets the knob, then read the overrides. Place: `phase_1/pipeline`, with
-`my_appliers.py` on `PYTHONPATH`. `zrt build` prints `built <folder>`, and the file `<folder>/overrides.yaml` on
-the host lists `robotaxi.fleetSize` with the source `fleet_size`.
+Check: build a run that has the knob, then read its overrides. This starts no run. Place: `phase_1/pipeline`, with the
+first example above in `my_appliers.py`. Copy `examples/run_file_robotaxi.yaml` to `my_run.yaml`, and add these lines at
+its end:
+
+```yaml
+operator:
+  knobs:
+    fleet_size: 100
+```
+
+Then:
+
+```bash
+PYTHONPATH=. zrt build my_run.yaml --applier my_appliers:FleetSize
+ssh <your euler_user>@euler.ethz.ch 'cat <folder>/overrides.yaml'
+```
+
+The first command prints `built <folder>`. The second lists the key `robotaxi.fleetSize` with the value `'100'` and the
+source `fleet_size`. Without `--applier`, the first command stops with `no applier for knob 'fleet_size'`.
 
 ### 4.2 A quantity provider (metrics)
 
