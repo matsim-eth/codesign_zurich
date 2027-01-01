@@ -50,7 +50,10 @@ class QuantityProvider(Protocol):
     needed_outputs: list[str]
 
     def elements(self, outputs: RunOutputs, params: dict) -> pandas.DataFrame:
-        """One row per element: column "element" (unique), "value", optional "time" and attributes."""
+        """One row per element: column "element" (unique), "value", optional "time" and attributes.
+
+        "time" is in seconds after midnight; for a link or a stop in a time bin, the start of the bin.
+        """
         ...
 
 

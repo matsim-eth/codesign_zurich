@@ -49,8 +49,9 @@ def _windows(defn: MetricDefinition, df: pd.DataFrame) -> list[tuple[tuple[float
     times = df["time"].to_numpy(dtype=float)
     order = np.argsort(times, kind="stable")
     times = times[order]
+    starts = window.start_s + k * step
     # with step == width, a bin ends exactly where the next one starts
-    starts, ends = window.start_s + k * step, window.start_s + (k + width / step) * step
+    ends = window.start_s + (k + 1) * step if step == width else starts + width
     first = np.searchsorted(times, starts, side="left")
     end = np.searchsorted(times, ends, side="left")
     return [((float(a), float(b)), df.iloc[np.sort(order[i:j])]) for a, b, i, j in zip(starts, ends, first, end)]

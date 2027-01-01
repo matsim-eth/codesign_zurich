@@ -140,6 +140,8 @@ class RunExecutor:
         try:
             result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True,
                                    check=False, timeout=_SBATCH_TIMEOUT)
+            if result.returncode == 255:    # the exit status of ssh itself: sbatch may have accepted the job
+                raise HostError(result.stderr.strip() or "ssh ended with the exit status 255")
         except (subprocess.TimeoutExpired, HostError) as exc:
             if isinstance(exc, HostError):
                 problem = f"the call of sbatch for run '{folder.run_id}' failed on the host: {exc}."

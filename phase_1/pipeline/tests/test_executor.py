@@ -793,6 +793,19 @@ def test_sbatch_with_an_error_of_the_host_names_it_in_the_failed_record():
     assert len([c for c, _ in host.commands if c.startswith("sbatch")]) == 1
 
 
+def test_a_connection_lost_during_sbatch_says_that_the_job_may_run():
+    host = SlurmFakeHost()
+    folder = prepare(host, make_run())
+    host_run = host.run
+    lost = CommandResult(255, "", "Connection closed by remote host.\n")
+    host.run = lambda c, **k: lost if c.startswith("sbatch") else host_run(c, **k)
+    ex, _ = make_executor(host)
+    record = ex.run(folder)
+    assert record.status == "failed" and record.slurm_job_id is None
+    assert "Connection closed by remote host." in record.message and "job may run" in record.message
+    assert "squeue -u $USER -n zrt-e1-r0001" in record.message
+
+
 def test_empty_answers_of_sacct_end_after_the_limit_of_the_host_errors(monkeypatch):
     monkeypatch.setattr("zrt.executor.executor.MAX_POLL_ERRORS", 30)
     host = SlurmFakeHost(states={"e1-r0001": [""]})
