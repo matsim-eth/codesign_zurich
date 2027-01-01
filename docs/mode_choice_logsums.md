@@ -26,7 +26,8 @@ The utilities follow the rules of the selector `MultinomialLogit`: a utility abo
 | Any other person with a tour without a feasible alternative | `NaN`, with a warning in the log |
 
 A level of the logsum has no meaning, because a constant can be added to all utilities. Compare the logsums of the same
-person in two runs.
+person in two runs, and read the differences over groups of persons. The difference of a single person carries noise:
+the logsum of a later tour depends on the modes that are drawn for the earlier tours (see *Tours of one person* below).
 
 ## What the values refer to
 

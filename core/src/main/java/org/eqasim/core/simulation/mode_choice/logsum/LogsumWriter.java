@@ -30,7 +30,9 @@ import com.google.inject.Provider;
 public class LogsumWriter implements ShutdownListener {
 	public static final String FILE_NAME = "dmc_logsums.csv";
 
-	// Before all other shutdown listeners: they may close the routers and the caches that the evaluation needs
+	// Before the shutdown listeners of the other modules: they may close the routers and the caches that the evaluation
+	// needs. MATSim calls its own listeners earlier in any case: when the evaluation starts, the final files are written,
+	// and the Swiss runner has undone its temporary changes of the attributes, the network and the bicycle routes
 	private static final double PRIORITY = Double.MAX_VALUE;
 
 	private final static Logger logger = LogManager.getLogger(LogsumWriter.class);
