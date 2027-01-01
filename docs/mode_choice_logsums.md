@@ -42,7 +42,8 @@ person in two runs.
 
 - The parameter needs the selector `MultinomialLogit`, the model type `Tour` or `EfficientTour`, and
   `eqasim.usePseudoRandomErrors = false`. Otherwise the simulation stops at its start with a message.
-- The evaluation works on a copy of each person. It changes no plan and no other output file.
+- The evaluation works on a copy of each person. It changes no plan and no result in another output file. Only the files
+  of the settings name the parameter.
 - An error in the evaluation does not stop the simulation: the log has the error, the file is missing, and all other
   outputs are written.
 - The same seed and the same number of threads give the same file. With another number of threads, the noise of the
