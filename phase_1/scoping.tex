@@ -122,7 +122,7 @@ for all runs; $f$ and $d$ hold the values of the parameters of these forms (Lore
 \rowcolor{headgrey} Owner & Knob & Type & Acts on \\
 \midrule
 \endhead
-Municipality & Tax rates $\gamma$ on the operator for the use of public ground & real vector, $\gamma \ge 0$ & money flows: $T$ \\
+Municipality & Tax rates $\gamma$ on the operator for the use of public ground or for driving & real vector, $\gamma \ge 0$ & money flows: $T$ \\
 Municipality & Subsidy rates $\psi$ to the operator & real vector, $\psi \ge 0$ & money flows: $S$ \\
 Municipality & Incentives $d$ to people for using PT or the robotaxi & real vector, $d \ge 0$ & prices seen by people; money flows: $I$ \\
 Municipality & Service area $Z \subseteq \mathcal{Z}$ & subset of a set $\mathcal{Z}$ of zones, or of a set $\mathcal{Z}$ of streets & $X_O(x_M)$; robotaxi trips available to people \\
@@ -172,7 +172,7 @@ not divided.
 \rowcolor{headgrey} Flow & Template & Example of a form \\
 \midrule
 \endhead
-Tax $T$ & $T(\gamma, r)$: the tax due at rates $\gamma$ for the operation in $r$ & a fixed fee, a fee per vehicle, or a rate per vehicle-km in the area \\*
+Tax $T$ & $T(\gamma, r)$: the tax due at rates $\gamma$ for the operation in $r$ & a fixed fee, a fee per vehicle, or a rate per vehicle-km \\*
 Subsidy $S$ & $S(\psi, r)$ & a rate per ride \\*
 Incentives $I$ & $I(d, r)$: the amounts paid to people & a discount per PT or robotaxi trip \\*
 Revenue $R$ & $R(f, r) = \sum_{\text{rides}} \mathrm{fare}(\text{ride}; f) / ((1 + v)\, s)$, with $v$ the rate of the value added tax & a base fare plus a price per km \\*
