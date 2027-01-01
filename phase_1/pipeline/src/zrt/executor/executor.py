@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import posixpath
 import re
 import shlex
@@ -28,6 +29,9 @@ _JOB_ID = re.compile(r"\d+")
 MAX_POLL_ERRORS = 1440
 MAX_OTHER_ERRORS = 10
 POLL_LOG_EVERY = 60  # of the errors in a row, the first and then every 60th are logged
+# the tries of a submission, a build or a copy that fails with an error of the host or of Slurm, one at each poll (about
+# 10 minutes): a short interruption passes within this time
+MAX_TRIES = 10
 _SBATCH_TIMEOUT = 300  # seconds
 _SACCT_TIMEOUT = 120
 
@@ -45,6 +49,10 @@ class ExecutorError(RuntimeError):
 
 class _UnknownJob(ExecutorError):
     """sacct gave an empty answer, as it does for a short time after a submission."""
+
+
+class _UnclearSubmission(ExecutorError):
+    """sbatch ended with an error, without an answer or without a job id: its job may wait or run all the same."""
 
 
 def _is_logged(count: int, exc: Exception) -> bool:
@@ -74,13 +82,35 @@ def _repository_of(jar: str) -> str:
     return posixpath.dirname(posixpath.dirname(posixpath.dirname(jar)))
 
 
-def clean_message(message: str, host: Host, settings: PersonalSettings) -> str:
+def _hide_local_folders(message: str, settings: PersonalSettings) -> str:
+    """The message with names for the personal folders of this computer.
+
+    A message can hold a path with /, with \\ or with \\\\ (the quoted form of Windows), and the programs of Git Bash
+    write /c for the drive C: all are found.
+    """
+    folders = {"<results_store_dir>": settings.results_store_dir or "", "<local_cache_dir>": settings.local_cache_dir,
+               "~": os.path.expanduser("~")}
+    for name, path in sorted(folders.items(), key=lambda p: -len(p[1])):  # the longest first
+        parts = [re.escape(part) for part in re.split(r"[\\/]+", path.rstrip("\\/"))]
+        if len(parts) > 1:
+            if re.fullmatch(r"[A-Za-z]:", parts[0]):
+                parts[0] = f"(?:{parts[0]}|/{parts[0][0]})"
+            pattern = r"(?<![\w.$~>-])" + r"[\\/]+".join(parts) + r"(?![\w-])"
+            message = re.sub(pattern, lambda _, n=name: n, message, flags=re.IGNORECASE if os.name == "nt" else 0)
+    return message
+
+
+def clean_message(message: str, host: Host | None, settings: PersonalSettings) -> str:
     """The message without personal paths.
 
     The root folder of the runs, the home and the scratch folder of the host become <runs_root>, $HOME and $SCRATCH.
     Then the other folders of the settings, when they lie elsewhere (for example in the storage of a group), become
-    <scenario_dir>, <model clone> and <jar repository>.
+    <scenario_dir>, <model clone> and <jar repository>. Last, the folders of this computer become <results_store_dir>,
+    <local_cache_dir> and ~ (its home folder). Without a host, only these last folders are replaced.
     """
+    if host is None:
+        return _hide_local_folders(message, settings)
+
     def expand(path: str | None) -> str:
         try:
             return host.expand(path).rstrip("/") if path else ""
@@ -95,7 +125,7 @@ def clean_message(message: str, host: Host, settings: PersonalSettings) -> str:
         for name, path in sorted(names.items(), key=lambda p: -len(p[1])):  # the longest first
             if len(path) > 1:
                 message = message.replace(path, name)
-    return message
+    return _hide_local_folders(message, settings)
 
 
 class RunExecutor:
@@ -129,8 +159,56 @@ class RunExecutor:
                 f"'{run.run_id}' has model_tag '{run.scenario.model_tag}'"
             )
 
+    def _build_info(self, folder: RunFolder) -> dict:
+        """What the builder wrote about the folder; an older folder has no such file."""
+        if not self.host.exists(folder.build_info_file):
+            return {}
+        return yaml.safe_load(self.host.read_text(folder.build_info_file)) or {}
+
+    def find_job(self, folder: RunFolder) -> JobHandle | None:
+        """The job of the present build of the folder that waits or runs, or None.
+
+        Every other job of the folder that waits or runs is cancelled (`_job_in_queue`).
+        """
+        return self._job_in_queue(folder, self._build_info(folder).get("built_at"))
+
+    def _job_in_queue(self, folder: RunFolder, built_at: str | None) -> JobHandle | None:
+        """The waiting or running job of this build of the folder, or None.
+
+        Every other job of the folder would write into it too: it is cancelled. A job in the state COMPLETING is left
+        out, because it is ending: it is neither used nor cancelled. There is no filter of squeue for the states, so
+        that a job that is starting (CONFIGURING) or requeued is found.
+        """
+        name = shlex.quote(_job_name(folder.run_id))
+        result = self.host.run(f'squeue -h -u "$USER" -n {name} -o "%i|%T|%o|%k"', login_shell=True, check=False,
+                               timeout=_SACCT_TIMEOUT)
+        if result.returncode != 0:
+            raise ExecutorError(f"squeue failed for run '{folder.run_id}': {result.stderr.strip()}")
+        used, others = None, []
+        for line in result.stdout.splitlines():
+            parts = line.strip().split("|", 3)                 # id, state, job script, comment
+            if len(parts) != 4 or parts[1] == "COMPLETING" or parts[2] != folder.job_script:
+                continue
+            if used is None and built_at is not None and parts[3] == built_at:
+                used = parts[0]
+            else:
+                others.append(parts[0])
+        for job_id in others:
+            log.warning("job %s writes into the folder of run %s and is not used: it is cancelled", job_id,
+                        folder.run_id)
+            done = self.host.run(f"scancel {job_id}", login_shell=True, check=False, timeout=60)
+            if done.returncode != 0:
+                raise ExecutorError(f"scancel of job {job_id} of run '{folder.run_id}' failed: {done.stderr.strip()}")
+        if used is None:
+            return None
+        log.warning("the job of run %s is in the queue already as job %s: it is used", folder.run_id, used)
+        return JobHandle(run_id=folder.run_id, job_id=used, folder=folder)
+
     def submit(self, folder: RunFolder) -> JobHandle:
-        """Render the job script of the folder, write it, and submit it with sbatch."""
+        """Render the job script of the folder, write it, and submit it with sbatch.
+
+        A job of the present build of the folder that is in the queue already is used, and nothing is submitted.
+        """
         self.settings.require("scenario_dir")
         run = self._read_run(folder)
         overrides = load_overrides(self.host.read_text(folder.overrides_file))
@@ -138,8 +216,12 @@ class RunExecutor:
         if self.host.exists(folder.runner_options_file):  # an older run folder has none
             options = load_runner_options(self.host.read_text(folder.runner_options_file))
         scenario_dir = self.host.expand(self.settings.scenario_dir)
-        script = render_job_script(folder, run, overrides, self.settings, scenario_dir, options)
+        built_at = self._build_info(folder).get("built_at")
+        script = render_job_script(folder, run, overrides, self.settings, scenario_dir, options, built_at)
         self._check_sources(run, scenario_dir)
+        queued = self._job_in_queue(folder, built_at)
+        if queued is not None:
+            return queued
         self.host.write_text(folder.job_script, script)
         try:
             result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True,
@@ -149,16 +231,16 @@ class RunExecutor:
                 problem = f"the call of sbatch for run '{folder.run_id}' failed on the host: {exc}."
             else:
                 problem = f"the answer of sbatch for run '{folder.run_id}' did not come (time-out {_SBATCH_TIMEOUT} s)."
-            raise ExecutorError(
-                f"{problem} Its job may run all the same: look for it on the cluster with "
-                f"'squeue -u $USER -n {_job_name(folder.run_id)}' and cancel it, because the run counts as "
-                f"not submitted"
+            raise _UnclearSubmission(
+                f"{problem} Its job may run all the same: the next submission of this run looks for it and uses it. "
+                f"To look for it yourself: 'squeue -u $USER -n {_job_name(folder.run_id)}'"
             ) from exc
         if result.returncode != 0:
-            raise ExecutorError(f"sbatch failed for run '{folder.run_id}': {result.stderr.strip() or result.stdout.strip()}")
+            raise _UnclearSubmission(f"sbatch failed for run '{folder.run_id}': "
+                                     f"{result.stderr.strip() or result.stdout.strip()}")
         job_id = result.stdout.strip().split(";")[0].strip()
         if not _JOB_ID.fullmatch(job_id):
-            raise ExecutorError(f"sbatch gave no job id for run '{folder.run_id}': '{result.stdout.strip()}'")
+            raise _UnclearSubmission(f"sbatch gave no job id for run '{folder.run_id}': '{result.stdout.strip()}'")
         log.info("submitted run %s as job %s", folder.run_id, job_id)
         return JobHandle(run_id=folder.run_id, job_id=job_id, folder=folder)
 
@@ -194,10 +276,7 @@ class RunExecutor:
             raise ExecutorError(f"job {handle.job_id} of run '{handle.run_id}' has not ended (state {status})")
         folder = handle.folder
         run = self._read_run(folder)
-        model_version = None
-        if self.host.exists(folder.build_info_file):
-            info = yaml.safe_load(self.host.read_text(folder.build_info_file)) or {}
-            model_version = info.get("model_version")
+        model_version = self._build_info(folder).get("model_version")
         message = None
         if status == "failed":
             message = self._error_tail(folder, handle.job_id) or f"Slurm state {slurm_state}"

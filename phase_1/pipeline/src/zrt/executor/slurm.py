@@ -22,6 +22,7 @@ _PATTERN = re.compile(r"[A-Za-z0-9_.*?/-]+")
 _KEY = re.compile(r"[A-Za-z0-9_.:-]+")
 _ACCOUNT = re.compile(r"[A-Za-z0-9_.-]+")
 _TIME = re.compile(r"(\d+-)?\d{1,2}:\d{2}:\d{2}")
+_BUILT_AT = re.compile(r"[0-9TZ:.+-]+")
 
 _FAILED = {"FAILED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "PREEMPTED", "BOOT_FAIL", "DEADLINE"}
 _PENDING = {"PENDING", "REQUEUED", "CONFIGURING"}
@@ -49,15 +50,17 @@ def _job_name(run_id: str) -> str:
 
 def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override],
                       settings: PersonalSettings, scenario_dir: str,
-                      options: list[RunnerOption] | None = None) -> str:
+                      options: list[RunnerOption] | None = None, built_at: str | None = None) -> str:
     """The text of job.sbatch: Slurm header, modules, the java call with one override or runner option per line,
-    the copy of outputs."""
+    the copy of outputs. `built_at`, the build time of the folder, becomes the comment of the job."""
     res = run.settings.resources
     account = res.share or settings.euler_share
     if not _ACCOUNT.fullmatch(account):
         raise ValueError(f"Slurm account '{account}' has characters that are not allowed")
     if not _TIME.fullmatch(res.time):
         raise ValueError(f"time '{res.time}' is not HH:MM:SS or D-HH:MM:SS")
+    if built_at is not None and not _BUILT_AT.fullmatch(built_at):
+        raise ValueError(f"built_at {built_at!r} is not a time")
     for pattern in run.settings.outputs_to_keep:
         # a pattern is relative to the output folder of the job: it names no file outside it
         if not _PATTERN.fullmatch(pattern) or pattern.startswith("/") or ".." in pattern.split("/"):
@@ -87,6 +90,7 @@ def render_job_script(folder: RunFolder, run: RunFile, overrides: list[Override]
     lines = [
         "#!/bin/bash",
         f"#SBATCH --job-name={_job_name(folder.run_id)}",
+        *([] if built_at is None else [f"#SBATCH --comment={built_at}"]),
         f"#SBATCH --account={account}",
         "#SBATCH --ntasks=1",
         f"#SBATCH --cpus-per-task={res.cpus}",

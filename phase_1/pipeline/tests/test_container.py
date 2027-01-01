@@ -22,7 +22,7 @@ from zrt.container.relay import RelayHost, answer
 from zrt.data import Experiment, KnobDomains, PersonalSettings, dump_yaml, load_yaml
 from zrt.game.appliers import GAME_KNOBS, GameKnob
 from zrt.game.host import GameHost, prepare_game
-from zrt.hosts import CommandResult, Host, HostError, LocalHost, files_are_here
+from zrt.hosts import CommandResult, ConnectionLost, Host, HostError, LocalHost, files_are_here
 
 from test_game import EXAMPLES, pilot_profile
 from test_report import Recorder
@@ -189,6 +189,15 @@ def test_errors_of_the_host_have_the_same_class(tmp_path):
         host.expand("a b")
     with pytest.raises(HostError, match="exit 1"):
         host.run("false")
+
+
+def test_a_lost_connection_keeps_its_class():
+    class Lost(LocalHost):
+        def run(self, command, *, login_shell=False, check=True, timeout=None):
+            raise ConnectionLost("ssh: connection timed out")
+
+    with pytest.raises(ConnectionLost, match="connection timed out"):
+        relay(Lost()).run("ls")
 
 
 def test_a_time_out_of_the_host_stays_a_time_out():

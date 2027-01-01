@@ -178,7 +178,8 @@ On your work computer, write two locations on Euler into your personal settings:
 
 - `scenario_dir`: the scenario, `/cluster/home/<ETH user name>/nobackup/model/scenario`;
 - `runs_root`: the root folder of your runs, for example `/cluster/scratch/<ETH user name>/zrt_runs`. A run writes
-  about 2.9 GiB there, and Scratch deletes files after two weeks.
+  about 2.9 GiB there. Euler's rule is that files on Scratch are deleted after two weeks, so keep nothing there that
+  must last. Do not count on this deletion either: a file that somebody reads again stays longer.
 
 If your clone is in `$HOME/model`, move it when none of your runs waits or runs, because a run reads the scenario there.
 Type these commands in your SSH session on Euler, not in a terminal of your work computer:
@@ -192,7 +193,8 @@ Check: `git -C $HOME/nobackup/model describe --tags` prints `model-v2`. Then cha
 
 - The clone keeps the token in the file `$HOME/nobackup/model/.git/config`. Your Euler home is private: only you can read it.
 - Every later Git command in this clone that changes its files, such as `git checkout` or `git pull`, needs Git LFS:
-  run the two `module load` commands above first, in each new login.
+  run the two `module load` commands above first, in each new login. Change the clone only when none of your runs waits
+  or runs, and after your experiment has ended: an experiment stops when the clone is at another tag.
 - When the token expires, Git answers `Authentication failed`. Ask Lorenzo for a new token, and put it into the
   clone:
 
@@ -291,7 +293,9 @@ Check 2, the baseline works: `sacct -j <job id>` shows the state `COMPLETED`, an
 `cut -d';' -f1 $SCRATCH/zrt_test/output/modestats.csv` prints `iteration`, `0` and `1`, one per line.
 
 The output contains the synthetic population, so it falls under the data agreement: only authorised people may
-hold it, and it is deleted at the end of the project (protocol, section 5). Scratch deletes files after two weeks.
+hold it, and it is deleted at the end of the project (protocol, section 5). Do not wait for Scratch to delete it. When
+both checks have passed, delete the folder yourself, in your SSH session on Euler: `rm -r $SCRATCH/zrt_test`. Check:
+`ls $SCRATCH` does not show `zrt_test`.
 
 ## 6. Read before your first task
 
