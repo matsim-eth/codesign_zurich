@@ -481,12 +481,12 @@ def test_a_long_build_error_is_cut_after_the_personal_paths_are_removed(tmp_path
     flow.ensure_reference()
 
     def build(*a, **kw):
-        raise HostError("x" * 494 + " /home/u/model/scenario/y")
+        raise RuntimeError("x" * 494 + " /home/u/model/scenario/y")
 
     flow.builder.build = build
     [evaluation] = flow.simulate([profile(0.2, 0.3, 4.0, 5)])
     message = load_yaml(flow._record_path(evaluation.run_id), RunRecord).message
-    assert message == ("HostError while building: " + "x" * 494)[:500]
+    assert message == ("RuntimeError while building: " + "x" * 494)[:500]
 
 
 def test_search_resume_passes_the_prior_evaluations(tmp_path, monkeypatch):
@@ -2567,3 +2567,309 @@ def test_extract_completes_the_cache_from_the_cluster(tmp_path, monkeypatch):
     assert len(submitted) == 3
     for run_id in ("toy-ref", "toy-r0000", "toy-r0001"):
         assert "trips.csv" in _cached(tmp_path / "cache" / "outputs" / "toy" / run_id)
+
+
+# -- no job can be submitted: the batch is kept -----------------------------------------------------------
+
+def _refuse_sbatch(host: FakeHost) -> set[str]:
+    """The run ids that sbatch refuses; the test fills and empties the set."""
+    refused: set[str] = set()
+    real = next(fn for pattern, fn in host.responses if pattern.pattern == "sbatch")
+
+    def sbatch(command: str) -> CommandResult:
+        if command.split("/")[-2] in refused:
+            return CommandResult(1, "", "sbatch: error: invalid account")
+        return real(command)
+
+    host.responses.insert(0, (re.compile("sbatch"), sbatch))
+    return refused
+
+
+def _lose_the_connection(host: FakeHost, when) -> None:
+    """The first command of a build raises HostError whenever `when()` is true."""
+    def describe(command: str) -> CommandResult:
+        if when():
+            raise HostError("ssh: connection timed out")
+        return CommandResult(0, "model-v2\n", "")
+
+    host.responses.insert(0, (re.compile("describe --tags"), describe))
+
+
+def _two() -> dict:
+    return {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump(), profile(0.5, 0.1, 6.0, 7).model_dump()]}
+
+
+def _pending(flow: ExperimentFlow) -> PendingBatch:
+    return load_yaml(flow.pending_path, PendingBatch)
+
+
+def _assert_kept(flow: ExperimentFlow, host: FakeHost, run_ids: list[str]) -> None:
+    pending = _pending(flow)
+    assert not pending.done and [r.run_id for r in pending.runs] == run_ids
+    assert all(r.evaluation is None and r.job_id is None for r in pending.runs)
+    assert not flow.evaluations_path.exists() and not flow.lock_path.exists()
+    for run_id in run_ids:
+        assert not (flow.results_dir / "runs" / run_id / "run_record.yaml").exists()
+        assert f"/home/u/zrt_runs/toy/{run_id}/run_record.yaml" not in host.files
+
+
+def _statuses(flow: ExperimentFlow) -> list[tuple[str, str]]:
+    return [(e.run_id, e.status) for e in load_yaml(flow.evaluations_path, EvaluationFile).evaluations]
+
+
+def test_a_batch_with_every_job_refused_is_kept_and_the_same_command_submits_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.update({"toy-r0000", "toy-r0001"})
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)no job could be submitted \(2 tried\).*The batch is kept"):
+        flow.run()
+    _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
+    refused.clear()
+    flow2 = make_flow(tmp_path, host, _two())
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+    assert flow2.failed == []
+
+
+def test_one_refused_job_beside_an_accepted_one_is_a_failed_run(tmp_path):
+    host, submitted = make_host(tmp_path)
+    _refuse_sbatch(host).add("toy-r0000")
+    flow = make_flow(tmp_path, host, _two())
+    flow.run()
+    assert _statuses(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert flow.failed == ["toy-r0000"] and _pending(flow).done
+
+
+def test_a_connection_lost_while_the_whole_batch_is_built_keeps_the_batch(tmp_path):
+    host, submitted = make_host(tmp_path)
+    down = [True]
+    _lose_the_connection(host, lambda: down[0] and bool(submitted))     # after the reference run
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)HostError while building: .*connection timed out.*The batch is kept"):
+        flow.run()
+    _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
+    down[0] = False
+    flow2 = make_flow(tmp_path, host, _two())
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_a_connection_lost_while_one_run_of_two_is_built_fails_that_run(tmp_path):
+    host, submitted = make_host(tmp_path)
+    lost: list[int] = []
+
+    def once() -> bool:
+        if submitted and not lost:
+            lost.append(1)
+            return True
+        return False
+
+    _lose_the_connection(host, once)
+    flow = make_flow(tmp_path, host, _two())
+    flow.run()
+    assert _statuses(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    message = load_yaml(flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml", RunRecord).message
+    assert message.startswith("HostError while building: ssh: connection timed out")
+    assert submitted == ["toy-ref", "toy-r0001"] and _pending(flow).done
+
+
+def test_a_build_error_keeps_its_failed_evaluation_beside_a_run_that_is_kept(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    flow.ensure_reference()
+    down = [True]
+    _lose_the_connection(host, lambda: down[0])
+    bad = Profile(municipality=Strategy(knobs={"tax_rates": 5.0, "subsidy_rates": 0.1}),
+                  operator=Strategy(knobs={"fare": 1.0, "fleet_size": 1}, forms={"fare": "per_km"}))
+    with pytest.raises(RuntimeError, match="The batch is kept"):
+        flow.simulate([bad, profile(0.2, 0.3, 4.0, 5)])
+    pending = _pending(flow)
+    assert pending.runs[0].evaluation.status == "failed" and pending.runs[1].evaluation is None
+    down[0] = False
+    flow2 = make_flow(tmp_path, host, {})
+    flow2._load_state()
+    flow2._finish_pending(flow2.ensure_reference())
+    assert _statuses(flow2) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert submitted == ["toy-ref", "toy-r0001"]
+
+
+def test_a_start_during_an_outage_changes_nothing_and_the_next_call_polls_the_same_jobs(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two())
+    flow.ensure_reference()
+    _stop_while_polling(flow)
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    before = flow.pending_path.read_bytes()
+    assert all(r.job_id is not None for r in _pending(flow).runs)
+
+    def lost(*args, **kwargs):
+        raise HostError("ssh: connection timed out")
+
+    host.exists = lost
+    flow2 = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)the host does not answer .*connection timed out.*batch is kept"):
+        flow2.run()
+    assert flow2.pending_path.read_bytes() == before
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert not any(c.startswith("scancel") for c in host.commands)
+    del host.exists
+    flow3 = make_flow(tmp_path, host, _two())
+    flow3.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow3) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_a_connection_lost_while_a_pending_run_is_built_again_leaves_the_batch(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    _stop_in_the_build(flow, [profile(0.2, 0.3, 4.0, 5)])
+    before = flow.pending_path.read_bytes()
+    _lose_the_connection(host, lambda: True)
+    flow2 = make_flow(tmp_path, host, {})
+    flow2._load_state()
+    with pytest.raises(RuntimeError, match="the host does not answer"):
+        flow2._finish_pending(flow2.ensure_reference())
+    assert flow2.pending_path.read_bytes() == before
+    assert not (flow2.results_dir / "runs" / "toy-r0000" / "run_record.yaml").exists()
+
+
+def _stop_after_the_first_job(tmp_path: Path) -> tuple[FakeHost, list[str], dict]:
+    """Three profiles, one job at a time: the stop comes when the first job has ended and is not yet evaluated."""
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [p.model_dump() for p in _three_profiles()]}
+    flow = make_flow(tmp_path, host, extra)
+    flow.orchestrator.max_parallel = 1
+    flow.ensure_reference()
+
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    flow._evaluate = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    assert [r.evaluation for r in _pending(flow).runs] == [None, None, None]
+    return host, submitted, extra
+
+
+def test_an_ended_run_is_evaluated_when_the_other_runs_of_its_batch_are_refused(tmp_path):
+    host, submitted, extra = _stop_after_the_first_job(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.update({"toy-r0001", "toy-r0002"})
+    flow = make_flow(tmp_path, host, extra)
+    with pytest.raises(RuntimeError, match=r"no job could be submitted \(2 tried\)"):
+        flow.run()
+    pending = _pending(flow)
+    assert pending.runs[0].evaluation.status == "completed"
+    assert [(r.evaluation, r.job_id) for r in pending.runs[1:]] == [(None, None)] * 2
+    refused.clear()
+    flow2 = make_flow(tmp_path, host, extra)
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001", "toy-r0002"]
+    assert [s for _, s in _statuses(flow2)] == ["completed"] * 3
+
+
+def test_one_error_names_the_outputs_that_cannot_be_read_and_the_kept_batch(tmp_path):
+    host, submitted, extra = _stop_after_the_first_job(tmp_path)
+    _refuse_sbatch(host).update({"toy-r0001", "toy-r0002"})
+
+    def broken(folder, record):
+        if folder.run_id == "toy-r0000":
+            raise OSError("copy failed")
+        return RunOutputs(tmp_path / "outputs" / folder.run_id, folder.run_id, 0.1)
+
+    flow = make_flow(tmp_path, host, extra, outputs_for=broken)
+    with pytest.raises(RuntimeError, match=r"(?s)toy-r0000 cannot be copied.*no job could be submitted.*is kept"):
+        flow.run()
+
+
+def test_a_refused_reference_run_has_no_record_and_the_next_call_submits_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.add("toy-ref")
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)reference run toy-ref .*invalid account.*again later"):
+        flow.run()
+    assert not (flow.results_dir / "runs" / "toy-ref" / "run_record.yaml").exists()
+    assert "/home/u/zrt_runs/toy/toy-ref/run_record.yaml" not in host.files
+    refused.clear()
+    make_flow(tmp_path, host, _two()).run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+
+
+def _own_error(flow: ExperimentFlow, run_id: str) -> None:
+    submit = flow.orchestrator.executor.submit
+
+    def broken(folder):
+        if folder.run_id == run_id:
+            raise ValueError("the run file is not valid")
+        return submit(folder)
+
+    flow.orchestrator.executor.submit = broken
+
+
+def test_a_run_with_an_error_of_its_own_stays_failed_in_a_kept_batch(tmp_path):
+    host, submitted = make_host(tmp_path)
+    _refuse_sbatch(host).add("toy-r0001")
+    flow = make_flow(tmp_path, host, _two())
+    _own_error(flow, "toy-r0000")
+    with pytest.raises(RuntimeError, match=r"\(1 tried\)"):
+        flow.run()
+    pending = _pending(flow)
+    assert not pending.done and pending.runs[0].evaluation.status == "failed"
+    assert pending.runs[1].evaluation is None and pending.runs[1].job_id is None
+
+
+def test_without_a_job_an_unbuilt_run_beside_a_run_with_its_own_error_is_kept(tmp_path):
+    host, submitted = make_host(tmp_path)
+    lost: list[int] = []
+
+    def once() -> bool:
+        if submitted and not lost:
+            lost.append(1)
+            return True
+        return False
+
+    _lose_the_connection(host, once)
+    flow = make_flow(tmp_path, host, _two())
+    _own_error(flow, "toy-r0001")
+    with pytest.raises(RuntimeError, match="The batch is kept"):
+        flow.run()
+    pending = _pending(flow)
+    assert pending.runs[0].evaluation is None and pending.runs[1].evaluation.status == "failed"
+
+
+def _refused_pilot(tmp_path: Path) -> tuple[FakeHost, list[str]]:
+    """A pilot of two profiles whose jobs are all refused once; the later calls are accepted."""
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.update({"toy-r0000", "toy-r0001"})
+    with pytest.raises(RuntimeError, match="The batch is kept"):
+        make_flow(tmp_path, host, _two()).run()
+    refused.clear()
+    return host, submitted
+
+
+def test_a_kept_run_is_built_again_with_the_corrected_settings(tmp_path):
+    host, submitted = _refused_pilot(tmp_path)
+    resources = {**SETTINGS["resources"], "mem_per_cpu_mb": 3000}
+    extra = {**_two(), "run_settings": {**SETTINGS, "resources": resources}}
+    flow = make_flow(tmp_path, host, extra, overwrite_inputs=True)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    for run_id in ("toy-r0000", "toy-r0001"):
+        run = from_yaml_text(host.files[f"/home/u/zrt_runs/toy/{run_id}/run_file.yaml"], RunFile)
+        assert run.settings.resources.mem_per_cpu_mb == 3000
+    assert _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_a_kept_run_with_unchanged_settings_is_not_built_again(tmp_path):
+    host, submitted = _refused_pilot(tmp_path)
+    flow = make_flow(tmp_path, host, _two())
+    built = _count_builds(flow)
+    flow.run()
+    assert built == [] and not any(c.startswith("mv ") for c in host.commands)
+    assert _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]

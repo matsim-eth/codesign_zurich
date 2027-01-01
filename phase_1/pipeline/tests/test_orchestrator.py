@@ -1,10 +1,13 @@
 """Tests of the orchestration of many runs, with a scripted fake host."""
 from __future__ import annotations
 
+import subprocess
+
+import pytest
 from test_executor import RUNS_ROOT, SlurmFakeHost, make_run, make_settings, prepare  # noqa: F401
 
 from zrt.data import RunRecord, from_yaml_text
-from zrt.executor import Orchestrator, RunExecutor
+from zrt.executor import ExecutorError, Orchestrator, RunExecutor
 from zrt.hosts import HostError
 
 
@@ -84,10 +87,53 @@ def test_failed_submission_gives_failed_record_and_others_go_on():
     assert ex.max_active <= 2
 
 
-def test_all_submissions_fail():
+def test_when_every_submission_fails_it_raises_without_a_record_and_the_folders_run_later():
     host, folders, ex, orch, ids = setup(fail_sbatch=set(f"e1-r{i:04d}" for i in range(1, 4)), n=3)
-    records = orch.run_all(folders)
-    assert [r.status for r in records] == ["failed"] * 3
+    sleeps: list[float] = []
+    orch.sleep = sleeps.append
+    called: list[str] = []
+    with pytest.raises(ExecutorError, match=r"no job could be submitted \(3 tried\): .*invalid account"):
+        orch.run_all(folders, on_record=lambda f, r: called.append(f.run_id),
+                     on_submit=lambda f, h: called.append(f.run_id))
+    assert not called and not sleeps
+    assert not any(f.record_file in host.files for f in folders)
+    host.fail_sbatch = set()
+    assert [r.status for r in orch.run_all(folders)] == ["completed"] * 3
+
+
+def test_runs_refused_before_the_first_accepted_job_fail_after_its_job_is_passed_on():
+    host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0001", "e1-r0002"}, n=4)
+    events: list[tuple[str, str]] = []
+    records = orch.run_all(folders, on_record=lambda f, r: events.append(("record", f.run_id)),
+                           on_submit=lambda f, h: events.append(("submit", f.run_id)))
+    assert [r.status for r in records] == ["failed", "failed", "completed", "completed"]
+    assert events[:3] == [("submit", ids[2]), ("record", ids[0]), ("record", ids[1])]
+    assert sorted(i for kind, i in events if kind == "record") == ids          # once per run
+    assert from_yaml_text(host.files[folders[0].record_file], RunRecord).status == "failed"
+
+
+def test_with_a_job_of_an_earlier_process_refused_runs_are_recorded_as_failed():
+    host, folders, ex, orch, ids = setup(n=3)
+    first = ex.submit(folders[0])
+    host.fail_sbatch = set(ids[1:])
+    records = orch.run_all(folders, handles={0: first})
+    assert [r.status for r in records] == ["completed", "failed", "failed"]
+    assert from_yaml_text(host.files[folders[2].record_file], RunRecord).status == "failed"
+
+
+def test_no_answer_of_sbatch_for_every_run_says_that_the_job_may_run():
+    host, folders, ex, orch, ids = setup(n=2)
+    real = host.run
+
+    def run(command, **kwargs):
+        if command.startswith("sbatch"):
+            raise subprocess.TimeoutExpired(command, 300)
+        return real(command, **kwargs)
+
+    host.run = run
+    with pytest.raises(ExecutorError, match="job may run"):
+        orch.run_all(folders)
+    assert not any(f.record_file in host.files for f in folders)
 
 
 def test_sequential_by_default_and_empty_input():
@@ -208,3 +254,33 @@ def test_a_job_of_an_earlier_process_is_polled_and_not_submitted_again():
     records = orch.run_all(folders, on_record=lambda f, r: seen.append(f.run_id), handles={1: first})
     assert ex.submit_order == [ids[0], ids[2]]
     assert [r.status for r in records] == ["completed"] * 3 and sorted(seen) == ids
+
+
+def _own_error(orch: Orchestrator, run_id: str) -> None:
+    """The submission of this run fails with an error of the run itself, not of the host."""
+    submit = orch.executor.submit
+
+    def broken(folder):
+        if folder.run_id == run_id:
+            raise ValueError("the run file is not valid")
+        return submit(folder)
+
+    orch.executor.submit = broken
+
+
+def test_an_error_of_the_run_itself_fails_it_at_once_beside_a_refused_run():
+    host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0002"}, n=2)
+    _own_error(orch, ids[0])
+    seen: list[str] = []
+    with pytest.raises(ExecutorError, match=r"\(1 tried\): .*invalid account"):
+        orch.run_all(folders, on_record=lambda f, r: seen.append(f.run_id))
+    assert seen == [ids[0]]
+    assert from_yaml_text(host.files[folders[0].record_file], RunRecord).status == "failed"
+    assert folders[1].record_file not in host.files
+
+
+def test_a_single_run_with_an_error_of_its_own_gets_a_failed_record():
+    host, folders, ex, orch, ids = setup(n=1)
+    _own_error(orch, ids[0])
+    records = orch.run_all(folders)
+    assert records[0].status == "failed" and "not valid" in records[0].message

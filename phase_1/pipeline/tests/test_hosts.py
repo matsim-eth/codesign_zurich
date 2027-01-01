@@ -153,7 +153,15 @@ def test_ssh_failure_raises_with_stderr(monkeypatch):
     with pytest.raises(HostError) as e:
         h.run("ls")
     assert "ls" in str(e.value) and "Permission denied" in str(e.value)
-    assert h.run("ls", check=False).returncode == 255
+
+
+def test_ssh_exit_status_255_raises_also_without_check(monkeypatch):
+    r = Recorder(returncode=255, stderr="Connection closed by remote host.")
+    monkeypatch.setattr(hosts.subprocess, "run", r)
+    with pytest.raises(HostError, match="Connection closed by remote host"):
+        SshHost("u").run("ls", check=False)
+    r.returncode = 2
+    assert SshHost("u").run("ls", check=False).returncode == 2
 
 
 def test_ssh_time_out_names_the_command_and_not_the_account(monkeypatch):

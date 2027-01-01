@@ -35,6 +35,10 @@ class HostError(RuntimeError):
     """A command failed; the message holds the command and the stderr."""
 
 
+# the errors of the host (its connection, its file system, its programs), which can pass
+HOST_ERRORS = (HostError, OSError, subprocess.SubprocessError)
+
+
 @runtime_checkable
 class Host(Protocol):
     def run(self, command: str, *, login_shell: bool = False, check: bool = True,
@@ -207,13 +211,15 @@ class SshHost:
 
     def run(self, command: str, *, login_shell: bool = False, check: bool = True,
             timeout: float | None = None, input: str | None = None) -> CommandResult:
+        """Run the command on the host; the exit status 255 raises HostError also with `check=False`."""
         remote = f"bash -l -c {shlex.quote(command)}" if login_shell else command
         try:
             result = self._call(self._ssh_args(remote), input=input, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             # the arguments of ssh hold the account name, and the text of the error can reach a run record
             raise subprocess.TimeoutExpired(command, exc.timeout) from None
-        return _checked(command, result, check)
+        # 255 is the exit status of ssh itself: the command may not have run
+        return _checked(command, result, check or result.returncode == 255)
 
     def write_text(self, path: str, text: str) -> None:
         folder = path.rsplit("/", 1)[0] if "/" in path else "."
@@ -224,10 +230,7 @@ class SshHost:
 
     def exists(self, path: str) -> bool:
         """True or False by `test -e`; an ssh failure (exit 255) raises HostError and is not read as 'absent'."""
-        result = self.run(f"test -e {shlex.quote(path)}", check=False)
-        if result.returncode == 255:
-            raise HostError(f"ssh failed while testing {path}: {result.stderr.strip()}")
-        return result.returncode == 0
+        return self.run(f"test -e {shlex.quote(path)}", check=False).returncode == 0
 
     def mkdir(self, path: str) -> None:
         self.run(f"mkdir -p {shlex.quote(path)}")

@@ -221,8 +221,9 @@ code 2.
   A config without this parameter, such as that of the test game, is not checked.
 - An experiment file has `profiles` (a pilot) or `search`, not both. A file with neither is refused. Check:
   `zrt validate experiment FILE` prints `OK`.
-- A run whose submission fails also leaves a run record with the status `failed`, with `zrt run`,
-  `zrt submit --wait` and `zrt experiment`.
+- A run whose submission fails also leaves a run record with the status `failed`, with `zrt run` and
+  `zrt submit --wait`. With `zrt experiment`, this holds when another job of the same batch was submitted. When no job
+  of a batch can be submitted, the command stops and keeps the batch (section 3.2).
 - The iterations: `iterations` of the run settings is the number of iterations of a run. Without it, a run has 41
   iterations, 0 to 40, like the supplier's stored run.
 - The seed: `seed` of the run settings of an experiment is the base seed. Each run of the experiment, the reference
@@ -364,7 +365,24 @@ If the command stops (a crash, a closed laptop), run **the same command again**.
 its budget and uses them in its models. New runs get new identifiers: the numbers continue after the highest one
 in the results folder, and an identifier is never used twice. In a pilot, a profile whose simulation failed is run
 again under a new identifier. In a search, a failed run stays failed and counts in the budget. A run that cannot be
-built gives a failed run, not a crash.
+built, for example because an applier refuses its knob value, gives a failed run, not a crash.
+
+**No job can be submitted.** When Euler does not answer, or refuses every job of a batch, the flow stops with the
+reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its budget. Remove the
+cause, or wait until Euler answers, and run the same command again: it submits the same runs, under the same
+identifiers. If the flow runs as a job on Euler (section 3.3), send its job script again.
+
+- When at least one job of the batch is submitted, or still runs from an earlier call, the flow goes on. A run that
+  could not be built or submitted then counts as failed.
+- An error that belongs to one run, such as a value that the job script refuses, always makes this run fail. It does not
+  stop the flow.
+- When the cause is a run setting of the experiment file, for example a wrong `share` in `resources`, correct it and add
+  `--overwrite` to the command. The kept runs are then built again with the new settings, under the same identifiers.
+- When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. The message
+  gives the command that looks for the job. If the job is there, cancel it with `scancel <job id>` before you run the
+  command again: the flow submits the run a second time.
+- When Euler does not answer while the flow finishes an interrupted batch, the flow also stops. It leaves the batch as
+  it is, and the jobs that run are not lost.
 
 **A metric that failed, in a pilot.** A run also counts as failed when its simulation completed but an objective, a
 constraint or a money flow is missing, for example after an error in the code of a provider. Correct the code and run
@@ -389,9 +407,9 @@ branch (`git pull`) before its last run has ended. A new version can give the ru
 the flow then submits the reference run and the open runs again. A search stops by itself in this case (see *Another
 platform* below); a pilot does not.
 
-**A lost connection.** A command that waits for a job asks Slurm for its state once a minute. A poll that fails is
-repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed. An error that does not come
-from the host, such as a run file that is not valid, ends the run after 10 failures in a row.
+**A lost connection while jobs run.** A command that waits for a job asks Slurm for its state once a minute. A poll that
+fails is repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed. An error that does
+not come from the host, such as a run file that is not valid, ends the run after 10 failures in a row.
 
 **The lock.** Only one command runs on a results folder at a time. At its start, `zrt experiment` creates the file
 `flow.lock` in the results folder. It removes the file at its end, also after an error or Ctrl-C. If the file exists,
@@ -425,10 +443,11 @@ not submitted, and appends the whole batch to `evaluations.yaml` in the order of
 on.
 
 In this resume, a run counts as built only when its folder has `build_info.yaml`, which the builder writes last,
-and its `run_file.yaml` has the knobs and the seed of the run. Any other folder is moved to
-`<run id>.prev-<UTC time>` beside it, and the run is built again. If such a run already had a job, the job is
-cancelled and the run is submitted again. A run record counts only if it belongs to the job of the batch. So an old
-folder with the same run identifier never gives its metrics to a new profile.
+and its `run_file.yaml` has the knobs and the seed of the run. For a run without a job, the whole `run_file.yaml` must
+be the present one. Any other folder is moved to `<run id>.prev-<UTC time>` beside it, and the run is built again. If
+such a run already had a job, the job is cancelled and the run is submitted again. A run record counts only if it
+belongs to the job of the batch. So an old folder with the same run identifier never gives its metrics to a new
+profile.
 
 The search draws its random numbers from its seed and the number of evaluations so far, so a stopped and
 resumed search gives the result of an uninterrupted one with the same seed. Every checkpoint file is written to a
