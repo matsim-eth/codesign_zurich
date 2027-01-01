@@ -336,6 +336,7 @@ def simulated_car_km(run: GameRun) -> float:
 
 
 def test_flow_metrics_are_close_to_the_closed_form(tmp_path):
+    pytest.importorskip("botorch")      # the check of a search experiment needs it
     flow = make_flow(tmp_path, GameHost())
     flow.check()
     profiles = [pilot_profile(20), pilot_profile(60, 1.0)]
