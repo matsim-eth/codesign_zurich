@@ -827,11 +827,17 @@ The targets of the best-response share and of the hypervolume share, at least 90
   \item \textbf{Reference job and outputs cache}: the flow records the job of the reference run in
   \path{reference_job.yaml} when it submits it; a resume uses the job's final record, or polls the job, instead of
   submitting a second one. The reference run runs again when its scenario or its settings differ from the present
-  ones (of the computing resources, only the number of cores counts), or when its outputs are missing. Beside each local
+  ones (of the computing resources, only the number of cores counts), or when its outputs are missing. The outputs of a
+  run are missing when there is no local copy of them and its output folder does not exist or holds no file: a cleanup
+  of the scratch storage can remove the files and leave the folder. Any file counts, because a run without a robotaxi,
+  such as the reference run, may write none of the files that the providers need. When the
+  run folder is gone and the local copy is there, the flow cannot compare the settings: it warns and uses the copy. This
+  holds for the runs of a pilot too. Beside each local
   copy of the outputs of a run, a file names the job that produced them; a copy of another job is moved aside and fetched again, and a run built or submitted again always gets a
   new copy. The flow copies only the outputs that the providers need. The other kept outputs stay on Euler. When the
   outputs of a completed run cannot be copied, the flow stops with a message; the same command goes on and copies
-  them, without a new run. When the output folder of a completed run does not exist, the run counts as failed.
+  them, without a new run. When the output folder of a completed run does not exist or holds no file, and there is no
+  local copy, the run counts as failed.
   \item \textbf{Lock and resume} (Lorenzo, 29 Dec 2026; Jira task \emph{Fixes from Ilia's review of pull request
   \#5}): one flow runs on a results folder at a time. At its start, the flow creates the file \path{flow.lock}
   there, with its process id and start time in UTC, and it removes the file at its end, also after an error. While
@@ -849,6 +855,18 @@ The targets of the best-response share and of the hypervolume share, at least 90
   on, and the file records from which evaluation on the new platform chose the runs. The flow also compares the
   container image. It does not compare the model name of the processor. So a search in the container goes on in the
   same image on any computer.
+  \item \textbf{Failed evaluation in a pilot} (Lorenzo, 1 Jan 2027; Jira task \emph{Metrics of a finished pilot run:
+  compute them again, without a new simulation}): the simulation of a run can complete while its evaluation fails,
+  because an objective, a constraint or a money flow is missing, for example after an error in the code of a metric. In
+  a pilot, the next call evaluates such a run again from its kept outputs, under the same run identifier. It submits no
+  job. The new evaluation and the new metric record replace the failed ones.
+  \begin{itemize}
+    \item The profile is simulated again, under a new identifier, only when the outputs of the run are missing, or when
+    the scenario or the settings of the run have changed (of the computing resources, only the number of cores counts).
+    \item Each entry of the list of profiles needs a completed run of its own. So a profile that the list holds twice
+    needs two completed runs.
+    \item In a search, a failed run stays failed, because the search has used it as failed.
+  \end{itemize}
   \item \textbf{Metrics again} (Lorenzo, 30 Dec 2026; Jira task \emph{Command that computes the metrics of finished
   runs again (zrt extract)}): after a change of the metric definitions, \texttt{zrt extract} computes the metrics and the
   money flows of every completed run of an experiment again, from the kept outputs. It submits no job.
@@ -869,7 +887,7 @@ The targets of the best-response share and of the hypervolume share, at least 90
   \item A search that stops at any point, and goes on with the same command, gives the same runs and the same search
   result as a search without a stop. If a killed process left \path{flow.lock}, the person removes it first.
   \item A completed run is not simulated again, with two exceptions: the reference run, when its scenario or its settings
-  changed or its outputs are missing; and, in a pilot, a run whose evaluation failed, also when only a metric is missing.
+  changed or its outputs are missing; and, in a pilot, a run whose evaluation failed, in the same cases.
   \item When the pre-flight check finds a problem, the flow submits no job.
 \end{itemize}
 
@@ -1988,6 +2006,7 @@ chooses the implementation and records it here.
 \quadrow{31 Dec 2026}{The check of the owners' metric code before the runs (Jira task \emph{Check of the owners' metric code before the runs}; sections \emph{Metric extraction} and \emph{Experiment flow}): a quantity provider or a money-flow provider may have a method \texttt{check}, which gives the problems of its entry in the metric definitions; the pre-flight check of \texttt{zrt experiment} calls it and stops before the first job; \texttt{zrt validate experiment} calls it without a run; a provider that cannot be loaded is a named problem of its entry; 1048 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_search_metrics.puml}}{\texttt{4af773584}}
 \quadrow{31 Dec 2026}{The third check of the framework, the specification, the guides and the code against each other (Jira task \emph{Third check of the scoping, the spec, the guides and the code}). Code: the pre-flight check of a search names a free placement rule and a reserve as large as the budget, and warns when there is no $\delta$; a metric whose parts are all empty is missing, also when the outer aggregator is the sum; \texttt{zrt validate} counts the profiles from 1; the two folders of the personal settings on the computer of the experiment take variables such as \texttt{\$HOME}. Rules written down: the elements of an empty part (section \emph{Metric extraction}), the fixed numbers of the method (section \emph{Search driver}), and smaller ones in the data objects; 1056 tests}{\path{phase_1/}, \path{CLAUDE.md}}{\texttt{b28547dc5}}
 \quadrow{31 Dec 2026}{The logsum of each person as an output of a run (Jira task \emph{Logsum of each person as an output of a run}; sections \emph{Run builder}, \emph{Data available for the metrics} and \emph{Logsum}): with the parameter \texttt{eqasim.writeLogsums}, the model writes \path{dmc_logsums.csv} after the last iteration, and changes no other output; the run builder sets the parameter when the run keeps the file; the build command of the jar has \texttt{clean}}{\path{core/}, \path{docs/mode_choice_logsums.md}, \path{phase_1/pipeline/}, \path{phase_1/requirements.md}}{\texttt{85b56618a}}
+\quadrow{1 Jan 2027}{A failed evaluation in a pilot (Jira task \emph{Metrics of a finished pilot run: compute them again, without a new simulation}; section \emph{Experiment flow}): when the evaluation of a completed run has failed, the next call of \texttt{zrt experiment} repeats the evaluation from the kept outputs, without a job; it simulates the profile again only when the outputs of the run are missing, or when the scenario or the settings of the run have changed; each entry of the list of profiles needs a completed run of its own. The outputs also count as missing when the output folder holds no file; the reference run and \texttt{zrt extract} follow the same rule. A warning when the settings of a finished run cannot be compared with the present ones, because its run folder is gone; 1075 tests}{\path{phase_1/pipeline/}}{\texttt{3b4ee1015}, \texttt{a269db595}, \texttt{422a11c6c}, \texttt{3c588d0e5}}
 \tabend
 
 \Needspace*{0.4\textheight}

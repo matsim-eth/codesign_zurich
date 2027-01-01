@@ -398,6 +398,65 @@ def test_reference_is_reused_only_when_completed_with_its_outputs(tmp_path):
     shutil.rmtree(tmp_path / "outputs" / "toy-ref", ignore_errors=True)
     make_flow(tmp_path, host, {}).run()
     assert submitted == ["toy-ref", "toy-ref", "toy-ref"]  # its outputs are gone: it runs again
+    for file in (tmp_path / "outputs" / "toy-ref").iterdir():
+        file.unlink()
+    make_flow(tmp_path, host, {}).run()
+    assert submitted == ["toy-ref"] * 4                    # a cleanup left its folder without the files
+
+
+def _without_money(tmp_path: Path, host: FakeHost, run_id: str) -> None:
+    """Make the run `run_id` write no money.csv, as a run without a robotaxi writes no robotaxi file."""
+    pattern, sbatch = next(r for r in host.responses if r[0].pattern == "sbatch")
+
+    def submit(command: str) -> CommandResult:
+        result = sbatch(command)
+        (tmp_path / "outputs" / run_id / "money.csv").unlink(missing_ok=True)
+        for path in [p for p in host.files if p.endswith(f"/{run_id}/outputs/money.csv")]:
+            del host.files[path]
+        return result
+
+    host.responses.insert(0, (pattern, submit))
+
+
+def _only_money(monkeypatch) -> None:
+    """Every provider reads money.csv only."""
+    class Share(MoneyProvider):
+        def elements(self, outputs: RunOutputs, params: dict) -> pd.DataFrame:
+            return pd.DataFrame({"element": ["x"], "value": [self.amount(outputs, None, None, {})]})
+
+    monkeypatch.setitem(PROVIDERS, "toy:share", Share("revenue"))
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_a_reference_run_without_the_files_of_the_providers_is_reused(tmp_path, monkeypatch, remote):
+    """The reference run has no robotaxi: when every provider reads robotaxi files, it writes none of them."""
+    host, submitted = make_host(tmp_path)
+    where = {}
+    if remote:
+        _remote_outputs(tmp_path, host)
+        where["outputs_for"] = None
+    _without_money(tmp_path, host, "toy-ref")
+    _only_money(monkeypatch)
+    for _ in range(3):
+        flow = make_flow(tmp_path, host, _one_profile(), **where)
+        flow.run()
+        assert flow.failed == [] and submitted == ["toy-ref", "toy-r0000"]
+
+
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_a_reference_run_that_a_cleanup_removed_before_its_first_copy_runs_again(tmp_path, left):
+    """Another computer, or a new cache folder: there is no local copy yet."""
+    host, submitted = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    for path in [p for p in host.files if "/toy-ref/outputs/" in p]:
+        del host.files[path]
+        if left == "empty folder":
+            host.dirs.add(path.rsplit("/", 1)[0])
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    assert submitted == ["toy-ref"]                         # the local copy is there
+    make_flow(tmp_path, host, {}, outputs_for=None, cache_dir=tmp_path / "cache2").run()
+    assert submitted == ["toy-ref", "toy-ref"]
 
 
 def test_build_exception_gives_a_failed_evaluation(tmp_path):
@@ -1256,6 +1315,182 @@ def test_a_value_that_is_not_finite_gives_a_failed_evaluation(tmp_path, caplog, 
     assert (flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml").is_file()
 
 
+# -- a pilot: a completed run is evaluated again -----------------------------------------------------------
+
+class BrokenMoney(MoneyProvider):
+    """A provider with a fault: every run that it reads has no money flows."""
+
+    def amount(self, outputs: RunOutputs, run: RunFile, form, params: dict) -> float:
+        raise ValueError("a fault of the provider")
+
+
+class MoreMoney(MoneyProvider):
+    needed_outputs = ["money.csv", "extra.csv"]
+
+
+def _one_profile() -> dict:
+    return {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+
+
+def _broken_pilot(tmp_path: Path, monkeypatch, extra: dict) -> tuple[FakeHost, list[str], ExperimentFlow]:
+    """A pilot whose runs all complete and have no evaluation; the provider is repaired after it."""
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, extra)
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        flow.run()
+    assert flow.failed == submitted[1:]
+    return host, submitted, flow
+
+
+def _stored(flow: ExperimentFlow) -> list[tuple[str, str]]:
+    return [(e.run_id, e.status) for e in load_yaml(flow.evaluations_path, EvaluationFile).evaluations]
+
+
+def test_a_completed_run_with_a_missing_metric_is_evaluated_again_without_a_job(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    flow = make_flow(tmp_path, host, _one_profile())
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert _stored(flow) == [("toy-r0000", "completed")] and flow.failed == []
+    assert load_yaml(flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord).missing == {}
+
+
+def test_a_run_that_fails_the_evaluation_again_is_named_and_not_simulated(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    monkeypatch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+    flow = make_flow(tmp_path, host, _one_profile())
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert flow.failed == ["toy-r0000"] and _stored(flow) == [("toy-r0000", "failed")]
+
+
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_a_run_whose_outputs_are_gone_is_simulated_again(tmp_path, monkeypatch, caplog, left):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    outputs = tmp_path / "outputs" / "toy-r0000"
+    outputs.rename(tmp_path / "removed")
+    if left == "empty folder":
+        outputs.mkdir()
+    flow = make_flow(tmp_path, host, _one_profile())
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")] and flow.failed == []
+    assert any("toy-r0000" in r.getMessage() and "are gone" in r.getMessage() for r in caplog.records)
+
+
+def test_a_run_without_the_files_of_the_providers_is_evaluated_again_and_not_simulated(tmp_path, monkeypatch):
+    """Its other files show that no cleanup removed them: a new simulation would write none of them either."""
+    host, submitted = make_host(tmp_path)
+    _without_money(tmp_path, host, "toy-r0000")
+    _only_money(monkeypatch)
+    for _ in range(2):
+        flow = make_flow(tmp_path, host, _one_profile())
+        flow.run()
+        assert flow.failed == ["toy-r0000"] and submitted == ["toy-ref", "toy-r0000"]
+
+
+def test_a_run_with_other_settings_is_simulated_again(tmp_path, monkeypatch, caplog):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    extra = {**_one_profile(), "run_settings": {**SETTINGS, "iterations": 6}}
+    flow = make_flow(tmp_path, host, extra, overwrite_inputs=True)
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-ref", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert any("toy-r0000" in r.getMessage() and "settings.iterations" in r.getMessage() for r in caplog.records)
+
+
+def test_a_profile_listed_twice_has_both_runs_evaluated_again(tmp_path, monkeypatch):
+    twice = {"profiles": _one_profile()["profiles"] * 2}
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, twice)
+    flow = make_flow(tmp_path, host, twice)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")] and flow.failed == []
+
+
+def test_a_profile_listed_twice_gets_the_second_run_that_it_misses(tmp_path):
+    fail = {"toy-r0001"}
+    host, submitted = make_host(tmp_path, fail)
+    twice = {"profiles": _one_profile()["profiles"] * 2}
+    make_flow(tmp_path, host, twice).run()
+    fail.clear()
+    flow = make_flow(tmp_path, host, twice)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001", "toy-r0002"]
+    assert flow.failed == []
+
+
+def test_a_failed_evaluation_of_a_removed_profile_stays(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    other = {"profiles": [profile(0.5, 0.1, 6.0, 7).model_dump()]}
+    flow = make_flow(tmp_path, host, other, overwrite_inputs=True)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")] and flow.failed == []
+
+
+def test_a_search_does_not_evaluate_a_failed_run_again(tmp_path, monkeypatch, one_run_driver):
+    host, submitted = make_host(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        make_flow(tmp_path, host, SEARCH).run()
+    flow = make_flow(tmp_path, host, SEARCH)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert load_yaml(flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord).missing
+
+
+def test_a_copy_that_fails_in_the_evaluation_again_stops_and_the_next_call_evaluates(tmp_path, monkeypatch):
+    host, submitted = _remote_host(tmp_path)
+    extra = {**_one_profile(), "run_settings": {**SETTINGS,
+                                                "outputs_to_keep": [*SETTINGS["outputs_to_keep"], "extra.csv"]}}
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        make_flow(tmp_path, host, extra, outputs_for=None).run()
+    # the repaired provider needs one more file that the run kept, so the call copies it
+    monkeypatch.setitem(PROVIDERS, "toy:cost", MoreMoney("cost"))
+    host.files["/home/u/zrt_runs/toy/toy-r0000/outputs/extra.csv"] = "x"
+    _break_get(host, "toy-r0000", 1)
+    with pytest.raises(RuntimeError, match="run toy-r0000 cannot be copied or read.*start the same command again"):
+        make_flow(tmp_path, host, extra, outputs_for=None).run()
+    flow = make_flow(tmp_path, host, extra, outputs_for=None)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert _stored(flow) == [("toy-r0000", "completed")]
+
+
+def test_a_stop_keeps_the_runs_already_evaluated_again(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _two_profiles())
+    flow = make_flow(tmp_path, host, _two_profiles())
+    real, seen = flow.extractor.extract, []
+
+    def extract(run, *a):
+        if seen:
+            raise KeyboardInterrupt
+        seen.append(run.run_id)
+        return real(run, *a)
+
+    flow.extractor.extract = extract
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    assert _stored(flow) == [("toy-r0000", "completed"), ("toy-r0001", "failed")]
+    again = make_flow(tmp_path, host, _two_profiles())
+    real_again, seen_again = again.extractor.extract, []
+
+    def count(run, *a):
+        seen_again.append(run.run_id)
+        return real_again(run, *a)
+
+    again.extractor.extract = count
+    again.run()
+    assert seen_again == ["toy-r0001"] and submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(again) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
 # -- the job of the reference run across a stop ---------------------------------------------------------
 
 def _stop_while_polling(flow: ExperimentFlow) -> None:
@@ -1594,6 +1829,21 @@ def test_the_reference_is_reused_when_only_the_time_changed(tmp_path):
     settings = {**SETTINGS, "resources": {**SETTINGS["resources"], "time": "08:00:00"}}
     make_flow(tmp_path, host, {"run_settings": settings}, overwrite_inputs=True).run()
     assert submitted == ["toy-ref"]
+
+
+def test_settings_that_cannot_be_compared_give_a_warning(tmp_path, caplog):
+    """The run folder is gone, as after a cleanup of the scratch storage, and the local copy of the outputs is there."""
+    host, submitted = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    for path in [p for p in host.files if "/toy-ref/" in p]:
+        del host.files[path]
+    settings = {**SETTINGS, "sample_size": 0.2}
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        make_flow(tmp_path, host, {"run_settings": settings}, outputs_for=None, overwrite_inputs=True).run()
+    assert submitted == ["toy-ref"]
+    assert any("the run file of run toy-ref cannot be read, so its settings cannot be compared" in r.getMessage()
+               for r in caplog.records)
 
 
 # -- a copy that fails ----------------------------------------------------------------------------------
@@ -2215,9 +2465,12 @@ def test_extract_leaves_out_a_run_whose_profile_is_no_longer_valid(tmp_path):
     assert "pydantic" not in reason and "\n" not in reason
 
 
-def test_extract_leaves_out_a_run_without_outputs(tmp_path):
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_extract_leaves_out_a_run_without_outputs(tmp_path, left):
     host, _ = _pilot(tmp_path)
     (tmp_path / "outputs" / "toy-r0000").rename(tmp_path / "moved")
+    if left == "empty folder":
+        (tmp_path / "outputs" / "toy-r0000" / "ITERS").mkdir(parents=True)
     done = _extract(tmp_path, host)
     assert list(done.left_out) == ["toy-r0000"] and done.left_out["toy-r0000"].startswith("no outputs")
     assert done.written == ["toy-r0001"]
@@ -2251,12 +2504,15 @@ def test_extract_stops_at_a_provider_that_cannot_be_loaded(tmp_path):
 
 @pytest.mark.parametrize("damage, message", [
     ("outputs", "outputs of the reference run toy-ref are gone"),
+    ("files", "outputs of the reference run toy-ref are gone"),
     ("record", "reference run toy-ref has no completed record"),
 ])
 def test_extract_needs_the_reference_run(tmp_path, damage, message):
     host, submitted = _pilot(tmp_path)
-    if damage == "outputs":
+    if damage in ("outputs", "files"):
         (tmp_path / "outputs" / "toy-ref").rename(tmp_path / "moved")
+        if damage == "files":
+            (tmp_path / "outputs" / "toy-ref").mkdir()
     else:
         (tmp_path / "results" / "runs" / "toy-ref" / "run_record.yaml").rename(tmp_path / "moved.yaml")
     before = _files(tmp_path / "results")
