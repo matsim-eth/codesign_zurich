@@ -670,8 +670,8 @@ class ExperimentFlow:
                                f"({type(exc).__name__}: {exc}): start the same command again") from exc
 
     def ensure_reference(self) -> RunOutputs:
-        """Build and run r0 once; reuse its record when it is completed, its outputs exist and its run file holds the
-        present settings.
+        """Build and run r0 once; reuse its record when it is completed, its outputs are there (`_with_files`) and its
+        run file holds the present settings.
         """
         if self._ref_outputs is not None:
             return self._ref_outputs
@@ -689,9 +689,7 @@ class ExperimentFlow:
                             self.reference_id, ", ".join(changed))
             else:
                 try:
-                    outputs = self._reference_outputs(folder, record)
-                    if not Path(outputs.root).is_dir():
-                        raise FileNotFoundError(f"{outputs.root} does not exist")
+                    outputs = self._with_files(self._reference_outputs(folder, record))
                 except FileNotFoundError as exc:
                     log.warning("the outputs of the reference run %s cannot be read (%s); running it again",
                                 self.reference_id, exc)
@@ -990,7 +988,7 @@ class ExperimentFlow:
         """A new evaluation of a completed run, from its kept outputs.
 
         None when its profile needs a new simulation: the run did not complete, its run file holds other settings,
-        or its outputs are gone. RuntimeError when the outputs cannot be copied or read.
+        or its outputs are gone (`_with_files`). RuntimeError when the outputs cannot be copied or read.
         """
         path = self._record_path(old.run_id)
         if not path.is_file() or (record := load_yaml(path, RunRecord)).status != "completed":
@@ -1002,10 +1000,7 @@ class ExperimentFlow:
                         old.run_id, ", ".join(changed))
             return None
         try:
-            outputs = self._existing(self.outputs_for(folder, record))
-            needed = self._needed_outputs()
-            if needed and not any(outputs.exists(name) for name in needed):   # a cleanup can leave empty folders
-                raise FileNotFoundError(f"{outputs.root} holds none of the files {', '.join(needed)}")
+            outputs = self._with_files(self.outputs_for(folder, record))
         except FileNotFoundError as exc:
             log.warning("the outputs of run %s are gone (%s); its profile is simulated again", old.run_id, exc)
             return None
@@ -1174,6 +1169,17 @@ class ExperimentFlow:
     def _existing(self, outputs: RunOutputs) -> RunOutputs:
         if not Path(outputs.root).is_dir():
             raise FileNotFoundError(f"{outputs.root} does not exist")
+        return outputs
+
+    def _with_files(self, outputs: RunOutputs) -> RunOutputs:
+        """`outputs`, when at least one of the files that the providers need is left; else FileNotFoundError.
+
+        A cleanup of the scratch storage can remove the files of a run and leave its folders.
+        """
+        self._existing(outputs)
+        needed = self._needed_outputs()
+        if needed and not any(outputs.exists(name) for name in needed):
+            raise FileNotFoundError(f"{outputs.root} holds none of the files {', '.join(needed)}")
         return outputs
 
     def _stored_reference(self) -> RunOutputs:

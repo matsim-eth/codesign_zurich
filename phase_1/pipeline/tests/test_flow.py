@@ -398,6 +398,10 @@ def test_reference_is_reused_only_when_completed_with_its_outputs(tmp_path):
     shutil.rmtree(tmp_path / "outputs" / "toy-ref", ignore_errors=True)
     make_flow(tmp_path, host, {}).run()
     assert submitted == ["toy-ref", "toy-ref", "toy-ref"]  # its outputs are gone: it runs again
+    for file in (tmp_path / "outputs" / "toy-ref").iterdir():
+        file.unlink()
+    make_flow(tmp_path, host, {}).run()
+    assert submitted == ["toy-ref"] * 4                    # a cleanup left its folder without the files
 
 
 def test_build_exception_gives_a_failed_evaluation(tmp_path):
