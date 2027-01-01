@@ -388,8 +388,11 @@ under the same identifiers. If the flow runs as a job on Euler (section 3.3), se
 - The runs of the batch that have ended keep their results. The next call does not simulate them again.
 - An error of the scenario copy, for example another model tag or a missing config, is in every run of the experiment. So
   no run fails for it: the flow stops at once and keeps the batch. Correct the copy, and run the same command again.
-- An error that belongs to one run, such as a value that the job script refuses or an error of an applier, always makes
-  this run fail, at the first try. It does not stop the flow.
+- An error that the program finds in one run, such as a value that the job script refuses or an error of an applier,
+  always makes this run fail, at the first try. It does not stop the flow.
+- A job that Slurm refuses is no such error, also when the refusal lasts, for example because the run asks for more
+  memory than the share allows. The program cannot know whether a refusal passes. So no run fails for it: the program
+  tries the run again, as the first point says, and the first warning gives the reason of Slurm.
 - When the cause is a run setting of the experiment file, for example a wrong `code_version` or a wrong `share` in
   `resources`, do not wait for the 10 tries: stop the command with Ctrl-C, correct the setting, and add `--overwrite` to
   the command. The kept runs are then built again with the new settings, under the same identifiers. Do not wait either
@@ -809,7 +812,10 @@ The knobs `tax_rates` and `subsidy_rates` act on the money flows only: they need
 
 An error in your applier makes its run fail, and the run record holds the message. The other runs of the batch go on.
 One error is different: when a call of `context.host` loses the connection (`zrt.hosts.ConnectionLost`, or a time-out),
-the flow builds the run again after a minute (section 3.2). So do not catch this error in your applier.
+the flow builds the run again after a minute (section 3.2). So do not catch this error in your applier. A command that
+needs more time than its `timeout` looks like a lost connection too: after 10 tries, the flow stops and keeps the batch,
+at each new start. Give a slow command enough time, for example 30 minutes with
+`context.host.run(command, timeout=1800)`.
 
 An applier can have a method `check(run) -> list[str]`, for a rule across knobs (for example, start points of the
 robotaxi outside the service area). The builder calls it for every run that has the knob or sets the setting of the

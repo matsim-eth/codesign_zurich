@@ -391,8 +391,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
     this folder that wait or run, that is, the jobs with the same path of the job script. The Slurm comment of a job holds
     the time at which its run folder was built (\texttt{built\_at} of \path{build_info.yaml}). A job with the build time of
     the folder belongs to the same run: the executor uses it and submits nothing. It cancels every other job of the
-    folder. If \texttt{squeue} does not answer, nothing is submitted. A job that has ended is not in this list, so its run
-    is simulated again. So that a job does not end unseen while its run waits behind other runs, the orchestrator also
+    folder. If \texttt{squeue} does not answer, or gives a job id that is not a number, nothing is submitted. A job that
+    has ended is not in this list, so its run is simulated again.
+    So that a job does not end unseen while its run waits behind other runs, the orchestrator also
     asks at the next polls after an \texttt{sbatch} without a clear answer, until \texttt{squeue} answers.
     \item The exit status 255 of \texttt{ssh} means that the connection failed. It is an error of the host for every
     command, never the answer of the command. \texttt{ssh} and \texttt{scp} also end with it about 2 minutes after the
@@ -404,8 +405,9 @@ test the interfaces only; how a component meets them is the choice of its owner.
     The commands for one run, \texttt{zrt run} and \texttt{zrt submit -{}-wait}, submit it once: when the submission is
     refused, the run has a record with the status failed. If its folder holds the record of an earlier job, this record
     stays, and the command ends with the error.
-    \item An error that belongs to one run, for example a value that the job script refuses, makes this run fail at the
-    first try, and the other runs go on.
+    \item An error that the program finds in one run, for example a value that the job script refuses, makes this run
+    fail at the first try, and the other runs go on. A refusal by Slurm is no such error, also when it lasts, because
+    the program cannot know whether it passes.
     \item A location of the personal settings may hold a variable, for example \texttt{\$SCRATCH}. The host expands it
     with \texttt{bash}, whatever the login shell of the account is. If the variable is not set on the host, or is empty,
     the program names it and stops; for \texttt{scenario\_dir} and \texttt{jar\_path}, an experiment stops after the 10

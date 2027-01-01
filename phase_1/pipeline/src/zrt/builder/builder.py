@@ -79,7 +79,9 @@ def _error_of_run(what: str) -> Iterator[None]:
     """An error of the host that the code inside raises belongs to this run: it becomes a BuildError that starts with
     `what`.
 
-    A lost connection and a time-out go up as they are: the host was not reached.
+    A lost connection and a time-out go up as they are: the host was not reached. A command of an applier that needs
+    more time than its time-out looks the same. It makes no run fail, because the fault is in the applier, not in the
+    values of the run: the flow stops and keeps the batch.
     """
     try:
         yield
