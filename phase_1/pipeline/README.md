@@ -363,8 +363,8 @@ line names no failed run.
 - The completed runs stay as they are. If your correction changes their values too, or if only a diagnostic metric was
   missing, compute the metrics of every run again with `zrt extract` (section 3.7).
 - The flow simulates the profile again, under a new identifier, when none of the files that the providers need is left
-  in the output folder, or when the scenario or the settings of the run have changed (of the resources, only `cpus`
-  counts).
+  (in the output folder or in the local copy), or when the scenario or the settings of the run have changed (of the
+  resources, only `cpus` counts).
 - To simulate the profile again although its outputs are there, give it a `seed` in the experiment file and add
   `--overwrite` to the command.
 
