@@ -278,8 +278,8 @@ Write it after the command name. Add `-v` before the command name to see progres
    - with `--host euler`, the cache folder is inside a git repository;
    - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
 2. **The reference run**, once. It has no robotaxi and no knob of the municipality or of the operator. Its record
-   is reused later only if its status is `completed`, its outputs exist and its run file holds the present scenario
-   and settings (of the resources, only `cpus` counts).
+   is reused later only if its status is `completed`, its output folder still holds files that the providers need, and
+   its run file holds the present scenario and settings (of the resources, only `cpus` counts).
    Its job is recorded in `reference_job.yaml` when it is submitted: after a stop, the next call waits for that
    job instead of submitting a second one.
 3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
@@ -360,8 +360,9 @@ line names no failed run.
 
 - The completed runs stay as they are. If your correction changes their values too, or if only a diagnostic metric was
   missing, compute the metrics of every run again with `zrt extract` (section 3.7).
-- The flow simulates the profile again, under a new identifier, when the outputs are gone, or when the scenario or the
-  settings of the run have changed (of the resources, only `cpus` counts).
+- The flow simulates the profile again, under a new identifier, when none of the files that the providers need is left
+  in the output folder, or when the scenario or the settings of the run have changed (of the resources, only `cpus`
+  counts).
 - To simulate the profile again although its outputs are there, give it a `seed` in the experiment file and add
   `--overwrite` to the command.
 
