@@ -1470,9 +1470,10 @@ Shareholders can buy any amount of Project or Work storage; cluster support give
   \item \textbf{Size of a run}: the folder of the stored run (iterations 0 to 40) takes 2.9 GiB; the
   scenario inputs take 0.4 GiB (measured 10 Dec 2026 in \path{data/zurich_scenario/}).
   \item \textbf{Scratch is temporary}: outputs and records kept only on Scratch are deleted after two weeks
-  (rule \emph{Raw outputs}). Nobody counts on this deletion, because in practice files can stay longer (Lorenzo,
-  1 Jan 2027). So each person deletes their own files there when the study does not need them: they fill the limit of
-  files, and run outputs hold the synthetic population.
+  (rule \emph{Raw outputs}). Nobody counts on this deletion (Lorenzo, 1 Jan 2027): the two weeks seem to count from the
+  last use of a file, so a file that somebody reads again stays longer (observed on 1 Jan 2027 on the outputs of the
+  first pilots). So each person deletes their own files there when the study does not need them: they fill the limit
+  of files, and run outputs hold the synthetic population.
   \item \textbf{Scenario copy}: each person's copy of the scenario inputs (0.4 GiB) fits in their Home; Scratch
   deletes files after two weeks, so it keeps no copy that must last.
   \item \textbf{Public share}: it allows at most 48 cores and 128 GiB of memory; the baseline run set 48

@@ -179,7 +179,7 @@ On your work computer, write two locations on Euler into your personal settings:
 - `scenario_dir`: the scenario, `/cluster/home/<ETH user name>/nobackup/model/scenario`;
 - `runs_root`: the root folder of your runs, for example `/cluster/scratch/<ETH user name>/zrt_runs`. A run writes
   about 2.9 GiB there. Euler's rule is that files on Scratch are deleted after two weeks, so keep nothing there that
-  must last. Do not count on this deletion either: in practice, files can stay longer.
+  must last. Do not count on this deletion either: a file that somebody reads again stays longer.
 
 If your clone is in `$HOME/model`, move it when none of your runs waits or runs, because a run reads the scenario there.
 Type these commands in your SSH session on Euler, not in a terminal of your work computer:
