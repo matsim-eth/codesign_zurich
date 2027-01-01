@@ -3,8 +3,8 @@
 With `eqasim.writeLogsums = true`, a simulation writes `dmc_logsums.csv` into its output folder after the last
 iteration. The file has one line per person of the population: `person_id;logsum`. The parameter is `false` by default.
 
-The logsum measures what the set of alternatives is worth to a person. It rises when one alternative gets better, also
-when the person does not choose it.
+The logsum measures what the set of alternatives is worth to a person. The logsum of a tour rises when one of its
+alternatives gets better, also when the person does not choose it.
 
 ## Definition
 

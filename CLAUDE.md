@@ -147,6 +147,7 @@ JDK 25 and Maven are required; MATSim is version 2026.0. Tests before a review: 
 - Every test of `core` and `switzerland` passes or is skipped, on Windows and on Linux (30 Dec 2026). So a failing test
   points to your change. The Jira task *Upstream test failures at 6e20d2348* keeps the causes of the ten failures
   repaired on that day.
-- Details (the other Maven commands, the run command, the jar, the Rust router, the
-  overrides, the working directory): `phase_1/project_history.md`, the subsection *Build, test, run* in both sections,
-  *Instructions file before the polish of 21 Dec 2026 (verbatim)* and *Old instructions file (verbatim)*.
+- Details (the other Maven commands, the run command, the Rust router, the overrides, the working directory):
+  `phase_1/project_history.md`, the subsection *Build, test, run* in both sections, *Instructions file before the polish
+  of 21 Dec 2026 (verbatim)* and *Old instructions file (verbatim)*. The command of the jar there is older: it has no
+  `clean`.
