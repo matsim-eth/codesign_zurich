@@ -1984,6 +1984,7 @@ One row per experiment, with the fields of the experiment entry (section \emph{D
 {\raggedright Test game: the container on other processors\par} & {\raggedright Check that the container gives the same search on processors of Intel and of AMD (section \emph{Search driver}, \emph{Same arithmetic} and \emph{Container})\par} & {\raggedright (a) The check \texttt{zrt container check}, 24 runs, on a computer of GitHub. (b) 474 operations of the numerical libraries, and every operation of PyTorch in the check, on six computers of GitHub, compared with the work computer. (c) After the repair: 536 operations with up to 2 million values each and the check, on eight computers; the search of 70 runs of the rows above and the check, on six computers and on the work computer. Code \texttt{94f6f16d7} in (a) and (b), \texttt{e6fbc71a3} in (c)\par} & {\raggedright Computers of GitHub with processors Intel Xeon 6973P-C, 6975P-C, Platinum 8370C and Platinum 8573C, and AMD EPYC 7763, 9V45 and 9V74, 30 Dec 2026: 2~min for a search of 70 runs\par} & {\raggedright (a) Fails: the 24 runs are equal, but one estimate differs in its last digit. (b) Only functions of oneMKL's vector library, and the distances computed with them, differ, and only on processors of AMD. (c) Passes: every operation and every search is equal to the last digit on all computers\par} & {\raggedright done\par} \\
 {\raggedright Test game: runs that fail\par} & {\raggedright Check that the search completes when runs fail (section \emph{Test game}, acceptance criteria)\par} & {\raggedright The settings of the full search at $s = 1$: \path{examples/game/experiment_robust_fail10.yaml}, with \texttt{-{}-fail-fraction 0.1}; code \texttt{d87e2c1f6}\par} & {\raggedright 150 game runs on the work computer, 22 Dec 2026: 21 min. 8 runs failed, as the rule of the game host draws them: runs 3, 33, 41, 45, 67, 78, 91 and 101\par} & {\raggedright Passes: the search completes with 142 completed runs, 44 policies and a front of 2 policies. A first run, before the rule of the first design changed, found a defect: after the 2 failed runs of the first design, the search ran 40 space-filling runs as a second design. Commit \texttt{d87e2c1f6} fixes it: the first design runs once. On macOS, with torch 2.16.0 and BoTorch 0.19.0, the same eight runs fail and the front has 5 policies (Ilia, 29 Dec 2026)\par} & {\raggedright done\par} \\
 {\raggedright Pilot: reference run without the robotaxi\par} & {\raggedright Check that the mode shares become stable with network calibration off, close to the supplier's calibrated run (section \emph{Acceptance of the pilots})\par} & {\raggedright The supplied config of \texttt{model-v2}, network calibration off, the supplied population, a 10\,\% sample (the run file gave $s = 1$; no kept output is divided by $s$); 41 iterations (0 to 40), seed 1, 48 cores on the public share, wall-time limit 8~h; outputs kept: \path{modestats.csv}, \path{scorestats.csv}; jar at code \texttt{96250dfae}, package \texttt{zrt} at \texttt{efabdadb7}\par} & {\raggedright One run on the public share, 29 Dec 2026: 1~h~34~min on 48 cores, peak memory 28 GiB\par} & {\raggedright Passes. Over iterations 31 to 40, each mode share moves by at most 0.035 points (bike). At iteration 40, each mode share differs from the stored run by at most 0.151 points (car)\par} & {\raggedright done\par} \\
+{\raggedright Pilot: noise across random seeds, first part: runs without the robotaxi\par} & {\raggedright Measure how much the outputs of two runs differ when only the seed differs: the noise of the reference run, and of the outputs that do not need the robotaxi; and how the outputs change over the iterations (Jira task \emph{Pilot: noise across random seeds})\par} & {\raggedright The settings of the row above, with $s = 0.1$, all outputs kept and a wall-time limit of 4~h. Run 1 has the seed of the row above; \path{zrt.reproducibility.run_seed} gives the seeds of the runs 2 to 5. The random numbers of the mode choice are the same in all runs (\texttt{randomNumbers} at \texttt{fixed}). Code \texttt{32efcb5eb} for run 1; \texttt{85b56618a} for the runs 2 to 5, which also write the logsums\par} & {\raggedright Five runs on the public share, one after the other, 31 Dec 2026 and 1 Jan 2027, on 48 cores: 2~h~31~min for run 1 (AMD EPYC 7742), 1~h~31~min to 1~h~34~min for the others (AMD EPYC 9654); peak memory 27 to 29 GiB\par} & {\raggedright The standard deviations are small: at most 0.02 points for the mode shares, 0.07\,\% for the vehicle-km of cars in the city, and 1.1\,\% for the delay there. Section \emph{Noise between random seeds} gives them. Over iterations 31 to 40, each mode share moves by at most 0.036 points (bike). Run 1 and the run of the row above have the same seed, other processors and other versions of the code: their files hold the same lines, except the settings, the computing times, the graph of the modules and some charts\par} & {\raggedright done\par} \\
 \tabend
 
 \subsection{Acceptance of the pilots}
@@ -2012,5 +2013,34 @@ It lies 0.5 to 4.1 points from the targets in \path{cantonal_target_mode_shares.
 the comparison is rough, since \path{modestats.csv} counts all agents, not only residents. The 379 target
 counts of the network calibration are not used: on their links, the stored run counts about twice as many
 vehicles per day, so their units need a check first.
+
+\subsection{Noise between random seeds}
+
+Five runs without the robotaxi that differ only in the seed, with $s = 0.1$ (section \emph{Experiments},
+\emph{Pilot: noise across random seeds, first part}). The values are those of iteration 40. The totals are those of the
+sample, not divided by $s$. A standard deviation from five runs is itself uncertain by about 35\,\%.
+
+\tabstart{L{6.3cm}L{4.1cm}L{4.3cm}}{Output & Mean of the runs & Standard deviation}
+\typerow{Mode shares: bike, car, car passenger, PT, walk}{10.88, 35.04, 9.61, 22.14, 22.34\,\%}{0.006, 0.019, 0.011, 0.007, 0.018 points}
+\typerow{Shares of these modes in all trips of the residents of the city}{18.79, 8.58, 3.64, 31.55, 33.81\,\%}{0.028, 0.061, 0.042, 0.016, 0.040 points}
+\typerow{Travel time of a resident}{1.00~h}{0.08\,\% of the mean}
+\typerow{Waiting time of a resident}{5.0~min}{1.0\,\% of the mean}
+\typerow{Mean logsum of the residents (runs 2 to 5)}{$-1.834$}{0.0017}
+\typerow{Vehicle-km of cars in the city}{353,570~km}{0.07\,\% of the mean}
+\typerow{Passenger-km of PT in the city}{736,518~km}{0.09\,\% of the mean}
+\typerow{Delay of cars and trucks in the city: the time above the free-flow time, per link and hour}{7,838~h}{1.1\,\% of the mean}
+\typerow{The same delay in the hour with the largest one}{1,158~h}{2.2\,\% of the mean}
+\tabend
+
+\begin{itemize}
+  \item \textbf{Random numbers of the mode choice}: they are the same in all runs (section \emph{Reference
+  configuration}), so the table does not hold their part. They would add 0.07 to 0.13 points to the shares of the
+  residents (estimate from the probabilities of the alternatives, without a run).
+  \item \textbf{Long waiting times}: in each run, 34 to 47 of the 39,053 residents wait more than 2~h. They have 6 to
+  9\,\% of all waiting hours, and they make the mean noisy. With the time of each person cut at 2~h, the standard
+  deviation is 0.4\,\% of the mean.
+  \item \textbf{Reference run}: one reference run serves all runs of an experiment, so its noise shifts all differences
+  to it by the same amount.
+\end{itemize}
 
 \end{document}
