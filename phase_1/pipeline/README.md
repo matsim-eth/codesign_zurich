@@ -2,8 +2,9 @@
 
 `zrt` is a Python package. It takes an experiment from its files to its result. It builds the run folders of the
 simulation. It sends the runs to Euler (the ETH cluster) with Slurm (the job scheduler of Euler). It reads the
-outputs, computes the metrics, and searches for good policies. It also gives a command line, `zrt`. The package
-never contains a metric or a model value. The metric owners write small objects, and the package calls them.
+outputs, computes the metrics, and searches for good policies. It also gives a command line, `zrt`. The core of the
+package never contains a metric or a model value. The owners write small objects for them, and the core calls them
+(section 4).
 
 The values in the examples are made up. They are not decisions of the study. Run every command in this file from
 the folder `phase_1/pipeline` of the repository, unless the text says another place.
@@ -20,6 +21,7 @@ the folder `phase_1/pipeline` of the repository, unless the text says another pl
 | search | `zrt.search` | the nested Bayesian search with BoTorch | Search driver |
 | flow | `zrt.flow`, `zrt.report` | drives one experiment: checks, reference run, runs, metrics, search; calls the report builder | Experiment flow, Report builder (the hook only) |
 | container | `zrt.container` | runs an experiment in a container image, so that every computer gives the same result | Search driver, *Container* |
+| test game | `zrt.game` | replaces the simulation by a synthetic game with a known answer, to test the search and the flow (section 3.5) | Test game |
 | command line | `zrt.cli` | the command `zrt` | none (a tool of the pipeline) |
 | reproducibility | `zrt.reproducibility` | fixes the numerical settings of the libraries; records the platform and the versions | Search driver (*Same arithmetic*), Experiment flow (*Platform of a search*) |
 
@@ -271,8 +273,9 @@ code 2.
      definitions. The message names the metric or the money flow, and the provider;
    - the zones file is missing or broken, or a choice of `service_area` is not the name of one of its zones; or the
      form of `service_area` is `streets`;
-   - the service area of a search can be empty, and the domain of `fleet_size` does not contain 0: with an empty
-     service area there is no robotaxi service, so the only fleet is 0. The search then makes one run for this policy;
+   - the service area of a search can be empty (a `service_area` without a `fixed_value` always can), and the domain of
+     `fleet_size` does not contain 0: with an empty service area there is no robotaxi service, so the only fleet is 0.
+     The search then makes one run for this policy;
    - a profile of a pilot makes no valid run file, for example an empty service area with a positive fleet, or has a
      knob outside its domain. The message names the number of the profile;
    - the check of an applier (section 4.1) refuses a value, for example a wrong name in `service_type`. For a pilot,
@@ -281,6 +284,8 @@ code 2.
      undefined);
    - the `money_flows` of a search lack the entry of one of the five money flows (section 4.3);
    - the `delta` of a search does not have one number for each objective;
+   - the `reserve` of a search is not smaller than its `budget_runs`, or a knob of the type `placement` has no
+     `fixed_value`: a search cannot choose a placement rule;
    - a search needs PyTorch and BoTorch, and one of them cannot be imported;
    - with `--host euler`, the cache folder is inside a git repository;
    - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
@@ -309,7 +314,7 @@ required.
 |---|---|---|
 | `epsilon` | required | the tolerance of the ε-best responses of the operator, in the unit of the profit; 0 or more |
 | `budget_runs` | required | the number of runs of the search, without the reference run; 1 or more |
-| `initial_policies` | 6 | the number of policies of the first design; 1 or more |
+| `initial_policies` | 6 | the number of policies of the first design; 1 or more. The design has fewer when the budget without the reserve is too small for it |
 | `initial_responses` | 3 | the number of operator responses for each policy of the first design; 1 or more |
 | `batch_policies` | 2 | the number of new policies in each later batch; 1 or more |
 | `batch_responses` | 2 | the number of operator responses for each policy of a later batch; 1 or more |
@@ -400,8 +405,9 @@ rm <results folder>/flow.lock
 
 Then run the command again.
 
-**Another platform.** A search goes on only on the platform that started it: the same operating system, processor type,
-library versions and code of `zrt`. If one of them has changed, the command stops before it submits a run and names
+**Another platform.** A search goes on only on the platform that started it: the same operating system, the same type of
+processor (`x86-64` or ARM; the model of the processor does not count), and the same library versions and code of `zrt`.
+If one of them has changed, the command stops before it submits a run and names
 the changes, because the later runs may differ from those of an uninterrupted search. The results stay as they are.
 You have three ways to go on:
 
@@ -508,8 +514,9 @@ stops and asks for at most 47 (section 3.3).
 
 The test game replaces the MATSim run by a small synthetic mode-choice model with a closed-form expected outcome
 (`phase_1/spec.tex`, *Test game*). It tests the experiment flow and the search driver without Euler. All numbers are
-invented. The real flow, builder, executor, metric core and search driver run; only the cluster is played by
-`zrt.game.host.GameHost`, and the metric owners' providers by `zrt.game.providers`.
+invented. The real flow, builder, executor, metric core and search driver run. Only three parts are replaced: the
+cluster by `zrt.game.host.GameHost`, the owners' appliers by `zrt.game.appliers` and the owners' providers by
+`zrt.game.providers`.
 
 - Place: `phase_1/pipeline`. Command:
 
@@ -802,18 +809,23 @@ source `fleet_size`. Without `--applier`, the first command stops with `no appli
 
 ### 4.2 A quantity provider (metrics)
 
-It gives the elements of one quantity: a table with a column `element` (unique) and a column `value`, and
-optional columns `time` and attributes. Write its import path in the `provider` field of the metric in
-`metric_definitions.yaml`. The `quantity_params` of the metric arrive as `params`.
+It gives the elements of one quantity: a table with a column `element` (unique) and a column `value`, and optional
+columns: `time` and attributes. `time` is in seconds after midnight; for a link or a stop in a time bin, it is the start
+of the bin. Write the import path of the provider in the `provider` field of the metric in `metric_definitions.yaml`.
+The `quantity_params` of the metric arrive as `params`.
 
 Rules of the core for the elements:
 
-- The provider returns the values of the simulated run, not divided by the sample size. For an extensive metric (a
-  count, a mass, vehicle-hours) set `extensive: true`; the default is `false`, unlike for a money flow.
+- The provider returns the values of the simulated run, not divided by the sample size. For an extensive metric
+  (`phase_1/scoping.tex`, *Scheme*) set `extensive: true`: for example a count per link and hour, or a sum of masses
+  over the vehicle passages. A mean over persons, rides or vehicle passages is not extensive. The default is `false`,
+  unlike for a money flow.
+- An element with the value `NaN` makes the metric missing. Return no element for it, for example for a person for whom
+  the run gives no value.
 - `element_difference` refuses an element id that appears twice in one run. It uses only the elements that both runs
   have. So a quantity of counts lists every element, also those with the value 0.
 - The order of the elements does not matter. Two equal runs write the same lines, but some files hold them in another
-  order: `output_events.xml.gz`, `eqasim_drt_vehicle_movements.csv`, `eqasim_drt_vehicle_activities.csv`,
+  order: `output_events.xml.zst`, `eqasim_drt_vehicle_movements.csv`, `eqasim_drt_vehicle_activities.csv`,
   `output_detailed_link_statistics.csv.gz` and `pt_link_volumes.csv.gz`. A sum of decimal numbers in another order can
   change its last digit, and a search would then choose other runs. If your provider adds decimal numbers of several
   lines, for example the distances of one vehicle, sort the lines first, or add the numbers with `math.fsum`.
@@ -827,6 +839,9 @@ Rules of the core for the elements:
     keep it. Example: the number of robotaxi trips by district needs an element for each district, also for a district
     without a trip. In every other case, return no element for an empty part: with `mean`, an element with the value 0
     would change the metric.
+  - The provider receives `quantity_params` only, so it does not see the aggregators. If it serves metrics of both
+    kinds, tell it through a key of `quantity_params`. Its method `check` (section 4.3) receives the whole definition
+    of the metric, and can compare this key with the aggregator.
 - With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
   that column can exclude them.
 - `time_bins` needs `partition_key: time_bin` and a `filter.time_window` that ends with a time bin: its length is the
@@ -837,6 +852,10 @@ Rules of the core for the elements:
   aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
   `kolm_pollak`. If every part is left out, the metric has no value.
 - `sum`, `max` and `min` take no weights: a definition with `weights` or `outer_weights` for them is refused.
+- Four aggregators need a parameter: `quantile` needs `zeta` (between 0 and 1), `share_above` needs `theta`,
+  `power_mean` needs `rho`, and `kolm_pollak` needs `alpha` (not 0). Example:
+  `{name: share_above, params: {theta: 1.5}}`. In `time_bins`, a definition without `step_s` has disjoint bins: the
+  step is the width.
 - The comparison `ratio` needs a positive value in the reference run. If it is 0 or negative, the metric has
   no value.
 - If the provider or the scheme raises, or the value is not finite, the metric record lists the metric under
@@ -919,7 +938,7 @@ and the operating cost to 0, and does not call their providers. Such a run still
 transport, except the reference run, whose flows are all 0.
 
 A search needs an entry for each of the five money flows. A flow that is always 0 has the entry `null`. The
-pre-flight check stops the search otherwise.
+pre-flight check stops the search otherwise. A pilot counts a flow without an entry as 0, and the pre-flight check warns.
 
 ```python
 # my_money.py

@@ -65,7 +65,7 @@
 
 \tableofcontents
 
-Status (30 Dec 2026): the specification sets the vision, the components, the interfaces and the roles of
+Status (1 Jan 2027): the specification sets the vision, the components, the interfaces and the roles of
 the study. It records the choices made: the code base, the reference configuration, the search method, the
 robotaxi's behaviour and costs, the use of Euler, and the implementation of the package \texttt{zrt}. The
 sections on the code base and on the data available for the metrics hold
@@ -232,7 +232,7 @@ exchange, so that collaborators can build different components at the same time.
   abstract boxes, with their interfaces and owners, in four views; \path{phase_1/classes_pipeline.puml} and
   \path{phase_1/classes_search_metrics.puml} show the classes of the package and the functions they expose, in
   ten views. The test \path{tests/test_uml.py} fails when a public class, function or method of the package is
-  in no class view. Each view is one SVG file, named after the view. Every diagram includes the shared style
+  in no diagram. Each view is one SVG file, named after the view. Every diagram includes the shared style
   \path{phase_1/uml_style.iuml}: right-angled arrows drawn by Graphviz, no text on the arrows, and a legend of
   symbols.
 \end{itemize}
@@ -433,10 +433,13 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item \textbf{Parts} (Lorenzo, 30 Dec 2026): the definition fixes the parts of a metric, so they are the same in
     every run. With the partition key \texttt{time\_bin}, the parts are all the windows of the time window of the
     filter; the last one ends where the time window ends. With another key, the core knows only the parts that hold an
-    element, and a part can be empty: a link without a passage, a district without a trip. If the inner aggregator is the
-    sum and the metric has no outer weights, the provider returns an element with the value 0 for each empty part, and the
-    filter must keep it. In every other case it returns none, because such a part is left out (next item): with a mean,
-    for example, an element with the value 0 would change the metric. Without a partition key, the whole set is one part.
+    element, and a part can be empty: a district without a trip or, when the elements are vehicle passages, a link
+    without a passage. If the inner aggregator is the sum and the metric has no outer weights, the provider returns an
+    element with the value 0 for each empty part, and the filter must keep it. In every other case it returns none,
+    because such a part is left out (next item): with a mean, for example, an element with the value 0 would change the
+    metric. When the elements are link-bins, a link without a passage is not an empty part: the link-bin is an element,
+    with the volume 0 and the free-flow travel time (\texttt{scoping.tex}, \emph{Congestion}), and the provider returns
+    it. Without a partition key, the whole set is one part.
     The elements without a value of the partition key form one more part, with a warning.
     \item \textbf{Empty parts and weights}: the sum of no values is 0. Every other aggregator of no values gives no
     value, and the part is left out of the outer aggregation. So is a part whose total weight is
@@ -635,13 +638,16 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item For each estimated $\varepsilon$-best response, the search result gives the probability that it is one,
     from joint posterior draws of the profit model.
     \item The first design has \texttt{initial\_policies} policies (default 6), from a scrambled Sobol sequence, and for
-    each policy \texttt{initial\_responses} strategies of the operator (default 3), from a sequence of its own. It runs
+    each policy \texttt{initial\_responses} strategies of the operator (default 3), from a sequence of its own. If the
+    budget without the reserve is too small for this design, the design has fewer policies. It runs
     once: a failed run of it is not run again, and a search resumed with part of it runs only the missing points. A batch
     has \texttt{batch\_policies} policies (default 2), each with \texttt{batch\_responses} strategies of the operator
     (default 2). By default, the reserve and the seed are 0.
     \item Fixed numbers of the method, which the experiment file does not set: 512 candidate points of the operator
     besides the evaluated ones; 1,024 joint draws for the verdict on the constraints; 256 draws for the probability of
-    each best response; for the acquisition, 64 samples, 4 restarts and 128 raw samples.
+    each best response; for the acquisition, 64 samples, 4 restarts and 128 raw samples. The reference point of
+    qLogNEHVI is, for each objective, the largest of the estimated worst values of the policies tried, plus 10\,\% of
+    the range of these values (plus 0.1 if the range is 0).
     \item The best responses are the candidate points (a Sobol sample and the evaluated points) whose estimated
     profit is within $\varepsilon$ of the best.
     \item If a model cannot be fitted, the batch is space-filling.
@@ -682,7 +688,7 @@ test the interfaces only; how a component meets them is the choice of its owner.
     \item Command: \texttt{zrt experiment} \path{phase_1/pipeline/examples/game/experiment.yaml}
     \texttt{-{}-host game}. Two options test the robustness. With \texttt{-{}-fail-fraction}~$F$, each job except the
     reference run fails with probability $F$; whether it fails is a fixed function of the search's seed and the run identifier. With
-    \texttt{-{}-stop-after}~$N$, the host stops the process at the submission after $N$ jobs, as a crash would;
+    \texttt{-{}-stop-after}~$N$, the host stops the process at the submission after $N$ jobs, as the keys Ctrl-C do;
     the reference run is the first job.
   \end{itemize}
   \item \textbf{Not tested}: MATSim, the owners' appliers and providers, congestion, run times on Euler, and the fixed
@@ -749,8 +755,9 @@ provider, and refuses a provider that it does not know and a metric with the key
 \blockhead{Measures of the search}
 The module \texttt{zrt.game.compare} compares a search result with the true answer. It refuses a result and a true
 answer with a different $\varepsilon$, $\delta$ or $s$, and also other names or another order of the objectives and
-constraints, another bound, another game file and other metric definitions, compared with the copies in the results
-folder. The search result does not record $s$: the program reads it
+constraints. With the copies in the results folder, it also refuses another game file, another bound, and another
+provider or sense of an objective. It does not compare the other entries of the metric definitions (filters,
+aggregators, comparisons and money flows). The search result does not record $s$: the program reads it
 from the experiment file, by default the copy \path{inputs/experiment.yaml} beside the search result. It reports:
 \begin{itemize}
   \item \textbf{best-response share}: the share of the policies evaluated whose estimated $\varepsilon$-best responses
@@ -798,7 +805,8 @@ The targets of the best-response share and of the hypervolume share, at least 90
   \emph{Metric extraction}). An error of such a check is a problem, because the check has all its inputs before the
   runs; so is a provider that cannot be loaded. The command \texttt{zrt validate experiment} calls the checks of the
   providers too, and starts no run.
-  In a search, if the service area can be empty, the domain of $N$ must hold 0. A search also stops when a placement
+  In a search, if the service area can be empty, the domain of $N$ must hold 0. A service area without a fixed value can
+  always be empty. A search also stops when a placement
   knob has no fixed value, or when the reserve is not smaller than the budget. If the experiment file names a file
   of zones, the check reads it: each zone has its own name and a polygon, and each choice of the service area is the
   name of a zone (Lorenzo, 30 Dec 2026).
@@ -977,7 +985,7 @@ entry. The owner of the report chooses the format of the final report, and the k
 One YAML file per run: the only source of the parameters of the run.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
-\typerow{run identifier}{the name of the run}{unique among all runs}
+\typerow{run identifier}{the name of the run}{unique among all runs; only letters, digits, \texttt{\_}, \texttt{.} and \texttt{-}, with a letter or a digit first}
 \typerow{experiment}{the experiment that the run belongs to}{the flow writes the experiment entry; \texttt{zrt build} and \texttt{zrt run} do not check that there is one}
 \typerow{scenario}{the scenario: base inputs and values of the people's knobs $\omega$}{a scenario that exists}
 \typerow{strategy of the municipality}{the values of $\gamma$, $\psi$ and $Z$; the form of the incentives with its values $d$}{each value in its knob domain; a form that the code implements}
@@ -1014,7 +1022,7 @@ study}).
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{model version}{the git tag of the shared model store}{a tag of the store (section \emph{Using Euler})}
-\typerow{config}{the config file, in the folder \path{scenario/} of the tagged version}{for the reference, the supplied config, calibration off (section \emph{Reference configuration})}
+\typerow{config}{the config file, in the folder \path{scenario/} of the tagged version}{by default the supplied config, \path{zurich_config.xml}; for the reference, the supplied config, calibration off (section \emph{Reference configuration})}
 \typerow{base inputs}{population, households, facilities, network, transit schedule and vehicles, mode-choice and cost parameters, as the config names them}{the files of the tagged version}
 \typerow{variant}{a folder of \path{variants/} in the store; its files replace the files of the same name that a parameter placed directly in a module names}{none, or a folder of the tagged version; a file named inside a parameter set stops the build, and so does a variant that replaces no file}
 \typerow{utility weights}{the people's mode-choice coefficients: a knob of the people}{for the robotaxi, the rules of section \emph{Robotaxi behaviour and costs}}
@@ -1043,7 +1051,7 @@ of a knob. A search cannot choose a placement rule: its pre-flight check stops w
 \texttt{fixed\_value}. A placement rule is one of the \texttt{choices}, if the domain has them. The form is checked against the form of the domains, and the
 applier of the knob implements it.
 The tax rates, the subsidy rates, the incentives and the fleet size are not negative (\texttt{scoping.tex},
-\emph{Knobs}), so their \texttt{lower} is at least 0.
+\emph{Knobs}), so their \texttt{lower} is at least 0. The fleet size is one number: its \texttt{dimension} is 1.
 The bounds of an integer knob are integers. A free knob, without \texttt{fixed\_value}, has at least two values,
 and so has each component of a free integer knob: a knob with one value is a fixed knob (Lorenzo, 29 Dec 2026).
 A run reads the knobs of the people from its scenario. So the scenario names each knob of the people that the domains
@@ -1054,7 +1062,7 @@ fix; the pre-flight check and the builder stop otherwise.
 One per experiment: the input of the experiment flow (Lorenzo, 21 Dec 2026).
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
-\typerow{experiment identifier}{the name of the experiment}{unique}
+\typerow{experiment identifier}{the name of the experiment}{unique; the characters of a run identifier (section \emph{Run file})}
 \typerow{purpose}{what the experiment is for, in one sentence}{---}
 \typerow{scenarios}{the scenario of the runs and the scenario of the reference run}{as in section \emph{Run file}}
 \typerow{knob domains, metric definitions}{the locations of the two files, relative to the experiment file}{---}
@@ -1071,7 +1079,8 @@ Keys: \texttt{experiment\_id}, \texttt{purpose}, \texttt{scenario}, \texttt{refe
 \texttt{profiles} or \texttt{search} (\texttt{epsilon}, \texttt{delta}, \texttt{feasibility\_level},
 \texttt{budget\_runs}, \texttt{reserve}, \texttt{initial\_policies}, \texttt{initial\_responses},
 \texttt{batch\_policies}, \texttt{batch\_responses}, \texttt{hv\_approx\_min\_objectives}, \texttt{hv\_alpha},
-\texttt{seed}), \texttt{max\_parallel} and \texttt{status}.
+\texttt{seed}), \texttt{max\_parallel} and \texttt{status}. The flow does not read \texttt{status}: it writes the
+status of an experiment, \texttt{running} or \texttt{done}, into the experiment entry.
 \end{sloppypar}
 
 \subsection{Run folder}
@@ -1112,7 +1121,7 @@ One per experiment.
 \typerow{metric}{the name of the metric. Its value comes from a quantity provider and the scheme, or from the money flow $\Pi$ or $B$ (\texttt{scoping.tex}, \emph{Money flows as metrics}; Lorenzo, 21 Dec 2026)}{unique}
 \typerow{scheme parameters}{quantity, filter, time bins, partition key, aggregators, weights, comparison, sense, whether the metric is extensive, and whether a diagnostic keeps its parts (\texttt{scoping.tex}, \emph{Scheme} and \emph{Diagnostics})}{values allowed by \texttt{scoping.tex}}
 \typerow{role}{objective, constraint with its bound, or diagnostic}{---}
-\typerow{money flows}{the rate $v$ of the value added tax (VAT); for each of $T$, $S$, $I$, $R$ and $C$, its money-flow provider with its form and parameter values (for example the operating costs). The provider of $R$ sums the fares charged, with VAT, and the provider of $I$ the incentives paid, from the records of each trip; the core divides $R$ by $1 + v$ (Lorenzo, 10, 11 and 21 Dec 2026). Each of the five flows has an entry; for a flow that is always 0, the entry is \texttt{null}. The pre-flight check stops a search that lacks one}{$C$ as in section \emph{Robotaxi behaviour and costs}}
+\typerow{money flows}{the rate $v$ of the value added tax (VAT); for each of $T$, $S$, $I$, $R$ and $C$, its money-flow provider with its form and parameter values (for example the operating costs). The provider of $R$ sums the fares charged, with VAT, and the provider of $I$ the incentives paid, from the records of each trip; the core divides $R$ by $1 + v$ (Lorenzo, 10, 11 and 21 Dec 2026). Each of the five flows has an entry; for a flow that is always 0, the entry is \texttt{null}. The pre-flight check stops a search that lacks one; a pilot counts a missing entry as 0, with a warning}{$C$ as in section \emph{Robotaxi behaviour and costs}}
 \typerow{needed outputs}{not a key of the file: each quantity provider and each money-flow provider lists the outputs that it reads (\texttt{needed\_outputs})}{the pre-flight check of the flow requires that they are included in the outputs to keep of the run settings}
 \tabend
 
@@ -1171,7 +1180,7 @@ Keys (Lorenzo, 21 Dec 2026): \texttt{run\_id}, \texttt{reference\_run}, \texttt{
 
 \subsection{Evaluation}
 
-One per run of an experiment: what the search driver receives.
+One per run of an experiment, except the reference run: what the search driver receives.
 
 \tabstart{L{3.3cm}L{6.4cm}L{5.0cm}}{Field & Meaning & Constraints}
 \typerow{run identifier}{from the run file}{---}
@@ -1459,7 +1468,7 @@ baseline run.
     \item \texttt{SwissDrtSetup}, the opt-in robotaxi setup, and its test \texttt{TestSwissDrtSetup}, from commit
     \texttt{3817caa85} (29 Nov 2026);
     \item \texttt{SwissDetailedModeAvailability} and \texttt{SimulationRunner}, which use the robotaxi setup;
-    \item \texttt{TestScenarioAttributeCleaner}, changed by two lines;
+    \item \texttt{TestScenarioAttributeCleaner}, changed by one line;
     \item \texttt{TestMobisWalkTravelTime}, changed by one line.
   \end{itemize}
   \item \textbf{Content of \texttt{core}}: the branch differs from \texttt{6e20d2348} in three classes, five tests and
@@ -1675,7 +1684,7 @@ Read on 10 Dec 2026 in the branch \texttt{cmdp\_codesign}, and checked again on 
 \typerow{Robotaxi setup}{\path{ch_cmdp/drt/SwissDrtSetup}, \path{core/simulation/modes/drt/utils/AdaptConfigForDrt}}{With \texttt{-{}-drt-vehicles}, adds a door-to-door robotaxi (QSim only) with free rides, a maximum wait of 600 s, a maximum travel time of 1.5 times the direct travel time plus 300 s, and rebalancing every 1800 s on a 500 m grid.}
 \typerow{Robotaxi choice}{\path{core/simulation/modes/drt/mode_choice}}{Utility: constant, travel time, waiting time, price, and access and egress time. The predictor takes the configured worst-case waiting and travel times. \texttt{DrtServiceAreaConstraint} keeps a robotaxi trip only when both its ends lie inside the area of a shape file (scheme \texttt{serviceAreaBased}).}
 \typerow{Fleet generator}{\path{core/simulation/modes/drt/utils/CreateDrtVehicles}}{Draws the start links of $N$ vehicles at random among the links open to cars (seed 1234 by default, with replacement), optionally inside a shape file. All vehicles get one capacity and one service window.}
-\typerow{Robotaxi analysis}{\path{core/simulation/modes/drt/analysis}}{With a robotaxi and \path{eqasim.analysisInterval} $> 0$: three CSV files per active iteration, one row per ride, per vehicle movement and per vehicle activity; the last iteration's files are copied to the output folder.}
+\typerow{Robotaxi analysis}{\path{core/simulation/modes/drt/analysis}}{With a robotaxi and \path{eqasim.analysisInterval} $> 0$: three CSV files per active iteration, one row per ride, per vehicle movement and per vehicle activity; the last iteration's files are copied to the output folder. In the supplied config this interval is above 0, so a run with a robotaxi writes these files.}
 \typerow{Policies}{\path{core/simulation/policies}}{City tax, discount and limited traffic zone, as penalties on utility and routing. The configurator always installs the module, but a policy acts only when the config has the group \texttt{eqasim:policies}, which neither supplied config has.}
 \typerow{Tolls}{\path{ch_cmdp/tolls}}{Always installed by the runner. Car and truck routing count the link attribute \texttt{toll} (no link of the supplied network has it) and add 180 s on border-crossing links.}
 \typerow{Termination}{\path{core/simulation/termination}}{With the group \texttt{eqasim:termination}, the run stops when the smoothed mode shares change by less than a threshold, or at the last iteration.}
@@ -1973,6 +1982,7 @@ chooses the implementation and records it here.
 \quadrow{31 Dec 2026}{The check of the owners' metric code before the runs (Jira task \emph{Check of the owners' metric code before the runs}; sections \emph{Metric extraction} and \emph{Experiment flow}): a quantity provider or a money-flow provider may have a method \texttt{check}, which gives the problems of its entry in the metric definitions; the pre-flight check of \texttt{zrt experiment} calls it and stops before the first job; \texttt{zrt validate experiment} calls it without a run; a provider that cannot be loaded is a named problem of its entry; 1048 tests}{\path{phase_1/pipeline/}, \path{phase_1/classes_search_metrics.puml}}{\texttt{4af773584}}
 \quadrow{31 Dec 2026}{The third check of the framework, the specification, the guides and the code against each other (Jira task \emph{Third check of the scoping, the spec, the guides and the code}). Code: the pre-flight check of a search names a free placement rule and a reserve as large as the budget, and warns when there is no $\delta$; a metric whose parts are all empty is missing, also when the outer aggregator is the sum; \texttt{zrt validate} counts the profiles from 1; the two folders of the personal settings on the computer of the experiment take variables such as \texttt{\$HOME}. Rules written down: the elements of an empty part (section \emph{Metric extraction}), the fixed numbers of the method (section \emph{Search driver}), and smaller ones in the data objects; 1056 tests}{\path{phase_1/}, \path{CLAUDE.md}}{\texttt{b28547dc5}}
 \quadrow{1 Jan 2027}{A failed evaluation in a pilot (Jira task \emph{Metrics of a finished pilot run: compute them again, without a new simulation}; section \emph{Experiment flow}): when the evaluation of a completed run has failed, the next call of \texttt{zrt experiment} repeats the evaluation from the kept outputs, without a job; it simulates the profile again only when the outputs of the run are missing, or when the scenario or the settings of the run have changed; each entry of the list of profiles needs a completed run of its own. The outputs also count as missing when the output folder holds no file; the reference run and \texttt{zrt extract} follow the same rule. A warning when the settings of a finished run cannot be compared with the present ones, because its run folder is gone; 1075 tests}{\path{phase_1/pipeline/}}{\texttt{3b4ee1015}, \texttt{a269db595}, \texttt{422a11c6c}, \texttt{3c588d0e5}}
+\quadrow{1 Jan 2027}{The repository is polished, and the framework, the specification, the guides and the code are traced against each other, row by row (Jira task \emph{Polish the repository, and trace the framework, the specification and the code against each other}). Code: a sliding window whose width is not a multiple of its step could hold one time bin too many, by rounding; when the connection is lost during \texttt{sbatch}, the message says that the job may run; the domain of \texttt{fleet\_size} refuses a dimension other than 1; the pre-flight check of a pilot warns when a money flow has no entry. Rules written down: the empty parts of link-bins (section \emph{Metric extraction}), the reference point of the acquisition and the size of the first design (section \emph{Search driver}), what the comparison of the test game refuses (section \emph{Test game}), and the characters of the identifiers (section \emph{Data objects}); 1082 tests}{\path{phase_1/}, \path{CLAUDE.md}}{\texttt{52987d73e}}
 \tabend
 
 \Needspace*{0.4\textheight}

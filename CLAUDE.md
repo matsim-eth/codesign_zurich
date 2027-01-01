@@ -46,6 +46,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `.github/workflows/zrt-container.yml` | The check that GitHub makes for a pull request that changes the package | the check changes |
 | `phase_1/geodata/` | The region of the digital twin, and the 12 districts of the city: the zones of the service area and of the maps; its README gives the sources | the region or the zones change |
 | `phase_1/literature/` | Reading records for the study's decisions: one file per topic; each work with its evidence basis and the locations of its facts | a work is read for a decision |
+| `phase_1/lean-audit/` | The proofs of statements of `scoping.tex`, checked with Lean (a program that checks proofs): one folder per check, with the statements (`paper.md`), the Lean file and the report | a statement that a check proves changes |
 | `phase_1/project_history.md` | The details moved out of this file: data, architecture of the code, conventions, the old instructions file | the details change |
 | Jira project `ZRT` (see *Workflow*) | The tasks: one epic per part of the study, with its tasks | a task starts, ends or changes |
 | GitLab group `zurich-robotaxi` (private) | `model`: the confidential model (`phase_1/collaboration_protocol.md`, section 5); `results`: the results of the report's experiments, which the report builder reads | the model changes; an experiment of the report ends |
@@ -127,7 +128,8 @@ Decided by Lorenzo on 10 Dec 2026. The to-do list is the Jira project `ZRT`. The
 - GitHub runs the Java tests only on `develop`: run the tests locally before a review. For a pull request that changes
   `phase_1/pipeline`, GitHub repeats a small search in the container and compares it with the stored result
   (`.github/workflows/zrt-container.yml`); it uses the public repository and invented numbers only.
-- Details: `phase_1/project_history.md`, section *Workflow*.
+- Details: `phase_1/collaboration_protocol.md`. The two sections *Workflow* in `phase_1/project_history.md` are older
+  versions of this one.
 
 ## Build, test, run
 
@@ -144,5 +146,5 @@ JDK 25 and Maven are required; MATSim is version 2026.0. Tests before a review: 
   points to your change. The Jira task *Upstream test failures at 6e20d2348* keeps the causes of the ten failures
   repaired on that day.
 - Details (the other Maven commands, the run command, the jar, the Rust router, the
-  overrides, the working directory): `phase_1/project_history.md`, sections *Instructions file before the polish of
-  21 Dec 2026 (verbatim)* and *Build, test, run*.
+  overrides, the working directory): `phase_1/project_history.md`, the subsection *Build, test, run* in both sections,
+  *Instructions file before the polish of 21 Dec 2026 (verbatim)* and *Old instructions file (verbatim)*.

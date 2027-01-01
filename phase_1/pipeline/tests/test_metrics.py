@@ -203,6 +203,17 @@ def test_disjoint_time_bins_hold_every_time_of_the_window_once(width):
     assert sorted(e for _, p in parts for e in p["element"]) == sorted(f"e{i}" for i in range(len(times)))
 
 
+@pytest.mark.parametrize("width", range(1, 25))
+def test_every_window_holds_the_bins_of_its_width(width):
+    for step in range(1, width + 1):                    # in quarters of an hour, like the width
+        last = (96 - width) // step
+        end = last * step + width
+        quarters = table(np.ones(end), time=900.0 * np.arange(end))
+        d = binned(0, 900 * end, 900 * width, 900 * step, inner_aggregator=agg("sum"), outer_aggregator=agg("max"))
+        assert [len(p) for _, p in _windows(d, quarters)] == [width] * (last + 1)
+        assert evaluate_metric(d, quarters, None, 1.0) == width
+
+
 @pytest.mark.parametrize("key, aggregator", [("weights", "inner_aggregator"), ("outer_weights", "outer_aggregator")])
 @pytest.mark.parametrize("name", ["sum", "max", "min"])
 def test_weights_that_the_aggregator_ignores_are_refused(key, aggregator, name):

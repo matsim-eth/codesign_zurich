@@ -10,10 +10,12 @@ import pytest
 from pydantic import ValidationError
 
 from zrt.data import (
+    KNOBS,
     AggregatorSpec,
     Experiment,
     KnobDomain,
     KnobDomains,
+    KnobInfo,
     MetricDefinition,
     MetricDefinitions,
     MetricRecord,
@@ -275,10 +277,16 @@ def test_contains_categorical_zones_placement():
 def test_a_knob_with_a_sign_refuses_a_negative_lower_bound(knob, kind):
     with pytest.raises(ValidationError, match=f"knob '{knob}': lower -1.* is negative"):
         KnobDomain(knob=knob, type=kind, lower=-1, upper=5)
-    with pytest.raises(ValidationError, match=f"knob '{knob}': lower -2.* is negative"):
-        KnobDomain(knob=knob, type=kind, dimension=2, lower=[0, -2], upper=5)
+    if kind == "real":
+        with pytest.raises(ValidationError, match=f"knob '{knob}': lower -2.* is negative"):
+            KnobDomain(knob=knob, type=kind, dimension=2, lower=[0, -2], upper=5)
     KnobDomain(knob=knob, type=kind, lower=0, upper=5)
     KnobDomain(knob="fare", type="real", lower=-1, upper=5)  # no sign for the fare
+
+
+def test_the_fleet_is_one_number():
+    with pytest.raises(ValidationError, match="knob 'fleet_size' is one number .* its dimension is 2"):
+        KnobDomain(knob="fleet_size", type="integer", dimension=2, lower=0, upper=5)
 
 
 def test_a_placement_rule_is_one_of_the_choices():
@@ -823,10 +831,16 @@ def test_atomic_write_leaves_the_old_file_when_the_replace_fails(tmp_path, monke
 # ---------------------------------------------------------------- domains that break the search
 
 
+@pytest.fixture
+def integers(monkeypatch):
+    """An invented knob of several integers: the fleet is one number."""
+    monkeypatch.setitem(KNOBS, "integers", KnobInfo("operator", "", "integer"))
+
+
 @pytest.mark.parametrize("kw", [dict(lower=0.5, upper=10), dict(lower=0, upper=9.5),
-                                dict(dimension=2, lower=0, upper=[3, 4.5]),
+                                dict(knob="integers", dimension=2, lower=0, upper=[3, 4.5]),
                                 dict(lower=0.5, upper=10, fixed_value=3)])
-def test_an_integer_knob_needs_integer_bounds(kw):
+def test_an_integer_knob_needs_integer_bounds(integers, kw):
     with pytest.raises(ValidationError, match="lower and upper must be integers"):
         dom(**kw)
 
@@ -843,9 +857,9 @@ def test_a_free_knob_with_one_value_is_refused(kw):
         KnobDomain(**kw)
 
 
-def test_each_component_of_a_free_integer_knob_has_two_values():
+def test_each_component_of_a_free_integer_knob_has_two_values(integers):
     with pytest.raises(ValidationError, match="component 1 has one value"):
-        dom(dimension=2, lower=[0, 3], upper=[5, 3])
+        dom(knob="integers", dimension=2, lower=[0, 3], upper=[5, 3])
 
 
 def test_domains_with_two_values_or_a_fixed_value_are_accepted():

@@ -8,7 +8,9 @@ and `phase_1/spec.tex` (the components and their interfaces).
 
 ## 1. Roles
 
-- Who owns which part: `phase_1/spec.tex`, section *Roles*, and the UML diagram `phase_1/architecture.svg`.
+- Who owns which part: `phase_1/spec.tex`, section *Roles*. Three UML views show the owners: the plug-ins in
+  `phase_1/architecture_plugins.svg`, and the data objects in `phase_1/architecture_data.svg` and
+  `phase_1/architecture_data_results.svg`.
 - The owner of a part does its work, decides its implementation and records the choice in `phase_1/spec.tex`.
 - When people disagree at an interface, Lorenzo decides how the pipeline and the repository are implemented.
 - Two people may exchange a duty by agreement: one asks in a comment of the Jira issue, the other accepts there.
@@ -148,8 +150,8 @@ merged.
 ## 4. Fixing or changing an interface
 
 The interfaces are the data objects and the interfaces of the code changes in `phase_1/spec.tex`, also drawn in
-`phase_1/architecture.svg`. The owner of an interface is the owner of the component that writes the data object,
-or of the code change.
+the four views of `phase_1/architecture.puml`. The owner of an interface is the owner of the component that writes the
+data object, or of the code change.
 
 - **A fix**: the code does not do what the spec says. Open an issue for the owner of that code, linked so that it
   blocks your own issue. No acceptance round is needed.
