@@ -14,7 +14,7 @@ from .data import (Experiment, KnobDomains, MetricDefinitions, PersonalSettings,
                    load_yaml)
 from .executor import Orchestrator, RunExecutor
 from .flow import ExperimentFlow
-from .hosts import Host, LocalHost, SshHost
+from .hosts import HOST_ERRORS, Host, LocalHost, SshHost
 from .metrics import provider_problems
 from .report import build_report, load_report_builder
 
@@ -340,7 +340,7 @@ _HANDLERS = {"settings": cmd_settings, "validate": cmd_validate, "build": cmd_bu
              "extract": cmd_extract,
              "report": cmd_report, "container": cmd_container}
 
-_ERRORS = (ValueError, OSError, RuntimeError, KeyError, ImportError, AttributeError, TypeError, yaml.YAMLError)
+_ERRORS = (*HOST_ERRORS, ValueError, RuntimeError, KeyError, ImportError, AttributeError, TypeError, yaml.YAMLError)
 
 
 def _failure(exc: Exception) -> int:

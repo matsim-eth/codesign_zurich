@@ -12,7 +12,7 @@ from zrt.builder import (ApplierRegistry, BuildError, MatsimConfig, RunBuilder, 
 from zrt.builder.matsim_config import NestedFileParam
 from zrt.cli import main
 from zrt.data import KnobDomain, KnobDomains, RunFile, RunRecord, Strategy, load_yaml
-from zrt.hosts import CommandResult
+from zrt.hosts import CommandResult, ConnectionLost, HostError
 
 from fakes import FakeHost, fake_settings
 from test_flow import make_flow, make_host, profile
@@ -167,7 +167,7 @@ def test_build_success(host):
     info = yaml.safe_load(host.files[folder.build_info_file])
     assert info["model_version"] == "model-v2" and info["code_version"] == "abcdef1"
     assert info["scenario_dir"] == SCEN and info["config"] == f"{SCEN}/toy_config.xml"
-    assert info["built_at"].endswith("+00:00")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}\+00:00", info["built_at"])     # two builds differ
     assert any("git -C /home/u/model describe --tags --exact-match" in c for c in host.commands)
 
 
@@ -383,6 +383,19 @@ def test_error_config_missing_or_bad(host):
     run = run_file(scenario={"model_tag": "model-v2", "config": "bad.xml"})
     with pytest.raises(BuildError, match="scenario.config 'bad.xml'"):
         builder(host).build(run)
+
+
+@pytest.mark.parametrize("error", [OSError("stale file handle"), HostError("command failed (exit 1)"),
+                                   ConnectionLost("connection timed out")])
+def test_an_error_of_the_host_while_the_config_is_read_goes_up(host, error):
+    """It is no error of this run: the flow tries the build again."""
+    def read_text(path: str) -> str:
+        raise error
+
+    host.read_text = read_text
+    with pytest.raises(type(error)) as raised:
+        builder(host).build(run_file())
+    assert raised.value is error
 
 
 def test_error_no_applier_for_knob(host):
