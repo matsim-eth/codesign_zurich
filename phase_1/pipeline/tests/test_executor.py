@@ -797,7 +797,7 @@ def test_sbatch_without_an_answer_gives_a_failed_record_and_no_second_submission
     assert record.status == "failed" and record.slurm_job_id is None
     assert "did not come" in record.message and "job may run" in record.message
     assert "squeue -u $USER -n zrt-e1-r0001" in record.message
-    assert "cancel it, because the run counts as not submitted" in record.message
+    assert "the next submission of this run looks for it and uses it" in record.message
     assert len([c for c, _ in host.commands if c.startswith("sbatch")]) == 1
 
 
@@ -810,8 +810,130 @@ def test_sbatch_with_an_error_of_the_host_names_it_in_the_failed_record():
     assert "failed on the host: the connection was closed." in record.message and "job may run" in record.message
     assert "time-out" not in record.message and "did not come" not in record.message
     assert "squeue -u $USER -n zrt-e1-r0001" in record.message
-    assert "cancel it, because the run counts as not submitted" in record.message
+    assert "the next submission of this run looks for it and uses it" in record.message
     assert len([c for c, _ in host.commands if c.startswith("sbatch")]) == 1
+
+
+# ---------------------------------------------------------------- a job that is in the queue already
+
+BUILT_AT = "2026-12-31T10:00:00+00:00"
+
+
+class QueueHost(SlurmFakeHost):
+    """Answers squeue with the lines of `queued`; `lose_answer` makes sbatch accept the job and stay silent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.queued: list[tuple[str, str, str, str]] = []     # job id, state, job script, comment
+        self.failing: set[str] = set()                        # the commands that end with an error
+        self.lose_answer = False
+
+    def run(self, command, *, login_shell=False, check=True, timeout=None):
+        name = command.split(" ", 1)[0]
+        if name in self.failing:
+            self.commands.append((command, login_shell))
+            return CommandResult(1, "", f"{name}: error: not now")
+        if name == "squeue":
+            self.commands.append((command, login_shell))
+            return CommandResult(0, "".join("|".join(job) + "\n" for job in self.queued), "")
+        if name == "sbatch" and self.lose_answer:
+            self.commands.append((command, login_shell))
+            self.queued.append(("900", "PENDING", command.split(" ", 2)[2].strip("'"), BUILT_AT))
+            raise subprocess.TimeoutExpired(command, 300)
+        return super().run(command, login_shell=login_shell, check=check, timeout=timeout)
+
+    def sent(self, name: str) -> list[str]:
+        return [c for c, _ in self.commands if c.startswith(f"{name} ")]
+
+
+def queue_setup() -> tuple[QueueHost, RunFolder, RunExecutor]:
+    host = QueueHost()
+    folder = prepare(host, make_run())
+    host.files[folder.build_info_file] = yaml.safe_dump({"model_version": "model-test", "built_at": BUILT_AT})
+    return host, folder, make_executor(host)[0]
+
+
+def test_squeue_is_asked_before_sbatch_and_the_job_carries_the_build_time():
+    host, folder, ex = queue_setup()
+    ex.submit(folder)
+    assert host.sent("squeue") == ['squeue -h -u "$USER" -n zrt-e1-r0001 -o "%i|%T|%o|%k"']
+    names = [c.split(" ", 1)[0] for c, _ in host.commands]
+    assert names.index("squeue") < names.index("sbatch")
+    assert f"#SBATCH --comment={BUILT_AT}\n" in host.files[folder.job_script]
+
+
+def test_a_job_of_the_same_build_is_used():
+    host, folder, ex = queue_setup()
+    host.queued = [("77", "RUNNING", folder.job_script, BUILT_AT)]
+    handle = ex.submit(folder)
+    assert handle.job_id == "77" and handle.folder == folder
+    assert not host.sent("sbatch") and not host.sent("scancel") and folder.job_script not in host.files
+
+
+def test_a_job_that_is_starting_is_used():
+    host, folder, ex = queue_setup()
+    host.queued = [("77", "CONFIGURING", folder.job_script, BUILT_AT)]
+    assert ex.submit(folder).job_id == "77"
+    assert not host.sent("sbatch")
+
+
+def test_a_job_that_is_ending_is_neither_used_nor_cancelled():
+    host, folder, ex = queue_setup()
+    host.queued = [("77", "COMPLETING", folder.job_script, BUILT_AT)]
+    assert ex.submit(folder).job_id == "1001"
+    assert not host.sent("scancel") and len(host.sent("sbatch")) == 1
+
+
+@pytest.mark.parametrize("comment", ["2026-12-30T08:00:00+00:00", "(null)"])
+def test_a_job_of_another_build_is_cancelled_and_a_new_one_is_submitted(comment):
+    host, folder, ex = queue_setup()
+    host.queued = [("77", "PENDING", folder.job_script, comment)]
+    assert ex.submit(folder).job_id == "1001"
+    assert host.sent("scancel") == ["scancel 77"] and len(host.sent("sbatch")) == 1
+
+
+def test_a_second_job_of_the_same_build_is_cancelled():
+    host, folder, ex = queue_setup()
+    host.queued = [("77", "RUNNING", folder.job_script, BUILT_AT), ("78", "PENDING", folder.job_script, BUILT_AT)]
+    assert ex.submit(folder).job_id == "77"
+    assert host.sent("scancel") == ["scancel 78"] and not host.sent("sbatch")
+
+
+def test_a_job_of_the_same_name_in_another_folder_stays():
+    host, folder, ex = queue_setup()
+    host.queued = [("77", "RUNNING", "/home/u/other/e1/e1-r0001/job.sbatch", BUILT_AT)]
+    assert ex.submit(folder).job_id == "1001"
+    assert not host.sent("scancel")
+
+
+@pytest.mark.parametrize("command", ["squeue", "scancel"])
+def test_a_failing_squeue_or_scancel_submits_nothing(command):
+    host, folder, ex = queue_setup()
+    host.queued = [("77", "PENDING", folder.job_script, "(null)")]
+    host.failing = {command}
+    with pytest.raises(ExecutorError, match=f"{command}.*not now"):
+        ex.submit(folder)
+    assert not host.sent("sbatch") and folder.job_script not in host.files
+
+
+def test_after_a_lost_answer_of_sbatch_the_next_submission_uses_the_job():
+    host, folder, ex = queue_setup()
+    host.lose_answer = True
+    with pytest.raises(ExecutorError, match="job may run"):
+        ex.submit(folder)
+    assert ex.submit(folder).job_id == "900"
+    assert len(host.sent("sbatch")) == 1 and not host.sent("scancel")
+
+
+def test_script_comment_is_the_build_time_and_other_text_is_refused():
+    run = make_run()
+    folder = folder_of(run)
+    lines = render_job_script(folder, run, [], make_settings(), SCENARIO_DIR, built_at=BUILT_AT).splitlines()
+    assert lines[2] == f"#SBATCH --comment={BUILT_AT}"
+    assert lines[:2] + lines[3:] == render_job_script(folder, run, [], make_settings(), SCENARIO_DIR).splitlines()
+    for bad in ("2026-12-31 10:00", "x\n#SBATCH --x", ""):
+        with pytest.raises(ValueError, match="built_at"):
+            render_job_script(folder, run, [], make_settings(), SCENARIO_DIR, built_at=bad)
 
 
 def test_empty_answers_of_sacct_end_after_the_limit_of_the_host_errors(monkeypatch):

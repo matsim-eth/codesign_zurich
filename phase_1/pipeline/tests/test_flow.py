@@ -17,7 +17,7 @@ from zrt.data import (Experiment, KnobDomains, MetricDefinitions, MetricRecord, 
 from zrt.data import common as data_common
 from zrt.executor import Orchestrator, RunExecutor
 from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch, PlatformFile
-from zrt.hosts import CommandResult, HostError, LocalHost
+from zrt.hosts import CommandResult, ConnectionLost, HostError, LocalHost
 from zrt.metrics import MetricExtractor, RunOutputs
 from zrt.reproducibility import run_seed
 
@@ -466,13 +466,14 @@ def test_build_exception_gives_a_failed_evaluation(tmp_path):
 
     def build(run, *a, **kw):
         if run.run_id == "toy-r0001":
-            raise HostError("ssh failed")
+            raise RuntimeError("the build broke")
         return real(run, *a, **kw)
 
     flow.builder.build = build
     evs = flow.simulate([profile(0.2, 0.3, 4.0, 5), profile(0.3, 0.3, 4.0, 5), profile(0.4, 0.3, 4.0, 5)])
     assert [e.status for e in evs] == ["completed", "failed", "completed"]
-    assert "ssh failed" in load_yaml(flow.results_dir / "runs" / "toy-r0001" / "run_record.yaml", RunRecord).message
+    record = load_yaml(flow.results_dir / "runs" / "toy-r0001" / "run_record.yaml", RunRecord)
+    assert "the build broke" in record.message
 
 
 def test_a_long_build_error_is_cut_after_the_personal_paths_are_removed(tmp_path):
@@ -1484,7 +1485,7 @@ def test_a_copy_that_fails_in_the_evaluation_again_stops_and_the_next_call_evalu
     # the repaired provider needs one more file that the run kept, so the call copies it
     monkeypatch.setitem(PROVIDERS, "toy:cost", MoreMoney("cost"))
     host.files["/home/u/zrt_runs/toy/toy-r0000/outputs/extra.csv"] = "x"
-    _break_get(host, "toy-r0000", 1)
+    _break_get(host, "toy-r0000", 10)
     with pytest.raises(RuntimeError, match="run toy-r0000 cannot be copied or read.*start the same command again"):
         make_flow(tmp_path, host, extra, outputs_for=None).run()
     flow = make_flow(tmp_path, host, extra, outputs_for=None)
@@ -2588,7 +2589,7 @@ def test_extract_completes_the_cache_from_the_cluster(tmp_path, monkeypatch):
         host.files[f"/home/u/zrt_runs/toy/{run_id}/outputs/trips.csv"] = "iteration;car;pt\n1;0.1;0.2\n"
     monkeypatch.setitem(PROVIDERS, "toy:share", TripsProvider())
     working = host.get
-    _break_get(host, "toy-r0000", 1)
+    _break_get(host, "toy-r0000", 99)
     with pytest.raises(RuntimeError, match="toy-r0000.*start the same command again"):
         _extract(tmp_path, host, outputs_for=None)
     host.get = working
@@ -2597,6 +2598,55 @@ def test_extract_completes_the_cache_from_the_cluster(tmp_path, monkeypatch):
     assert len(submitted) == 3
     for run_id in ("toy-ref", "toy-r0000", "toy-r0001"):
         assert "trips.csv" in _cached(tmp_path / "cache" / "outputs" / "toy" / run_id)
+
+
+def test_one_lost_copy_in_extract_leaves_no_run_out(tmp_path, monkeypatch):
+    host, submitted = _remote_host(tmp_path)
+    make_flow(tmp_path, host, _two_profiles(), outputs_for=None).run()
+    for run_id in ("toy-ref", "toy-r0000", "toy-r0001"):
+        host.files[f"/home/u/zrt_runs/toy/{run_id}/outputs/trips.csv"] = "iteration;car;pt\n1;0.1;0.2\n"
+    monkeypatch.setitem(PROVIDERS, "toy:share", TripsProvider())
+    _break_get(host, "toy-r0000", 1)
+    done = _extract(tmp_path, host, outputs_for=None)
+    assert done.written == ["toy-r0000", "toy-r0001"] and done.left_out == {}
+
+
+# -- a lost call while a stored run is compared with the present settings ----------------------------------
+
+def _lose_the_run_file(host: FakeHost, call: str, times: int) -> None:
+    """Make the next `times` calls of `call` on the run file of the reference run fail as a lost connection does."""
+    real, left = getattr(host, call), [times]
+
+    def lost(path: str):
+        if path.endswith("toy-ref/run_file.yaml") and left[0]:
+            left[0] -= 1
+            raise ConnectionLost("ssh: connection timed out")
+        return real(path)
+
+    setattr(host, call, lost)
+
+
+@pytest.mark.parametrize("call", ["exists", "read_text"])
+def test_one_lost_call_does_not_reuse_a_reference_run_with_other_settings(tmp_path, call):
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).ensure_reference()
+    _lose_the_run_file(host, call, 1)
+    settings = {**SETTINGS, "sample_size": 0.2}
+    make_flow(tmp_path, host, {"run_settings": settings}, overwrite_inputs=True).ensure_reference()
+    assert submitted == ["toy-ref", "toy-ref"]
+
+
+@pytest.mark.parametrize("call", ["exists", "read_text"])
+def test_a_connection_that_stays_lost_at_the_comparison_ends_the_call(tmp_path, call):
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).ensure_reference()
+    before = dict(host.files)
+    _lose_the_run_file(host, call, 99)
+    settings = {**SETTINGS, "sample_size": 0.2}
+    flow = make_flow(tmp_path, host, {"run_settings": settings}, overwrite_inputs=True)
+    with pytest.raises(RuntimeError, match="(?s)connection timed out.*toy-ref is not compared.*again later"):
+        flow.ensure_reference()
+    assert submitted == ["toy-ref"] and host.files == before
 
 
 # -- no job can be submitted: the batch is kept -----------------------------------------------------------
@@ -2616,10 +2666,10 @@ def _refuse_sbatch(host: FakeHost) -> set[str]:
 
 
 def _lose_the_connection(host: FakeHost, when) -> None:
-    """The first command of a build raises HostError whenever `when()` is true."""
+    """The first command of a build raises ConnectionLost whenever `when()` is true."""
     def describe(command: str) -> CommandResult:
         if when():
-            raise HostError("ssh: connection timed out")
+            raise ConnectionLost("ssh: connection timed out")
         return CommandResult(0, "model-v2\n", "")
 
     host.responses.insert(0, (re.compile("describe --tags"), describe))
@@ -2652,7 +2702,8 @@ def test_a_batch_with_every_job_refused_is_kept_and_the_same_command_submits_it(
     refused = _refuse_sbatch(host)
     refused.update({"toy-r0000", "toy-r0001"})
     flow = make_flow(tmp_path, host, _two())
-    with pytest.raises(RuntimeError, match=r"(?s)no job could be submitted \(2 tried\).*The batch is kept"):
+    with pytest.raises(RuntimeError,
+                       match=r"(?s)no job could be submitted \(runs waiting: 2, tries: 10\).*The batch is kept"):
         flow.run()
     _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
     refused.clear()
@@ -2663,13 +2714,48 @@ def test_a_batch_with_every_job_refused_is_kept_and_the_same_command_submits_it(
     assert flow2.failed == []
 
 
-def test_one_refused_job_beside_an_accepted_one_is_a_failed_run(tmp_path):
+@pytest.mark.parametrize("cause", ["another model tag", "no config"])
+def test_an_error_of_the_scenario_copy_fails_no_run(tmp_path, cause):
+    """Every run has this error: if it made runs fail, a search would lose its whole budget at once."""
     host, submitted = make_host(tmp_path)
-    _refuse_sbatch(host).add("toy-r0000")
     flow = make_flow(tmp_path, host, _two())
-    flow.run()
-    assert _statuses(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
-    assert flow.failed == ["toy-r0000"] and _pending(flow).done
+    flow.ensure_reference()
+    if cause == "another model tag":
+        config, reason = None, "found 'model-v3'"
+        host.responses.insert(0, (re.compile("describe --tags"), lambda _: CommandResult(0, "model-v3\n", "")))
+    else:
+        config, reason = host.files.pop(f"{SCEN}/toy_config.xml"), "toy_config.xml' is missing"
+    for _ in range(2):                                   # a new batch, then a restart that builds the kept one
+        with pytest.raises(RuntimeError, match=rf"{reason}.*Every run of the experiment has.*The batch is kept"):
+            make_flow(tmp_path, host, _two()).run()
+        _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
+    if config is None:
+        host.responses.pop(0)
+    else:
+        host.files[f"{SCEN}/toy_config.xml"] = config
+    make_flow(tmp_path, host, _two()).run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_one_refused_run_beside_an_ended_one_is_kept_and_the_same_command_submits_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.add("toy-r0000")
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)\(runs waiting: 1, tries: 10\).*kept.*submits the runs that wait"):
+        flow.run()
+    pending = _pending(flow)
+    assert not pending.done and not flow.evaluations_path.exists()
+    assert pending.runs[0].evaluation is None and pending.runs[0].job_id is None
+    assert pending.runs[1].evaluation.status == "completed"
+    assert not (flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml").exists()
+    refused.clear()
+    flow2 = make_flow(tmp_path, host, _two())
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0001", "toy-r0000"]
+    assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+    assert flow2.failed == [] and _pending(flow2).done
 
 
 def test_a_connection_lost_while_the_whole_batch_is_built_keeps_the_batch(tmp_path):
@@ -2677,7 +2763,8 @@ def test_a_connection_lost_while_the_whole_batch_is_built_keeps_the_batch(tmp_pa
     down = [True]
     _lose_the_connection(host, lambda: down[0] and bool(submitted))     # after the reference run
     flow = make_flow(tmp_path, host, _two())
-    with pytest.raises(RuntimeError, match=r"(?s)HostError while building: .*connection timed out.*The batch is kept"):
+    with pytest.raises(RuntimeError,
+                       match=r"(?s)no answer \(ConnectionLost: .*connection timed out.*The batch is kept"):
         flow.run()
     _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
     down[0] = False
@@ -2687,7 +2774,7 @@ def test_a_connection_lost_while_the_whole_batch_is_built_keeps_the_batch(tmp_pa
     assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
 
 
-def test_a_connection_lost_while_one_run_of_two_is_built_fails_that_run(tmp_path):
+def test_one_lost_call_while_a_folder_is_built_gives_no_failed_run(tmp_path):
     host, submitted = make_host(tmp_path)
     lost: list[int] = []
 
@@ -2700,10 +2787,61 @@ def test_a_connection_lost_while_one_run_of_two_is_built_fails_that_run(tmp_path
     _lose_the_connection(host, once)
     flow = make_flow(tmp_path, host, _two())
     flow.run()
+    assert lost and _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"] and _pending(flow).done
+
+
+def test_a_connection_lost_while_the_reference_run_is_built_names_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    _lose_the_connection(host, lambda: True)
+    with pytest.raises(RuntimeError, match=r"(?s)timed out.*reference run toy-ref is not built.*again later"):
+        make_flow(tmp_path, host, _two()).run()
+    assert submitted == []
+
+
+def test_three_lost_copies_in_a_row_do_not_stop_the_flow(tmp_path):
+    host, submitted = _remote_host(tmp_path)
+    _break_get(host, "toy-r0000", 3)
+    flow = make_flow(tmp_path, host, {}, outputs_for=None)
+    [evaluation] = flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    assert evaluation.status == "completed" and submitted == ["toy-ref", "toy-r0000"]
+
+
+class Failing(Setter):
+    """An applier that raises `error` for the knob value `bad`, `times` times."""
+
+    def __init__(self, name: str, bad: float, error: Exception, times: int = 99):
+        super().__init__(name)
+        self.bad, self.error, self.times = bad, error, times
+
+    def apply(self, value, draft, context):
+        if value == self.bad and self.times:
+            self.times -= 1
+            raise self.error
+        super().apply(value, draft, context)
+
+
+def _with_applier(applier: Setter) -> ApplierRegistry:
+    return ApplierRegistry([applier if k == applier.name else Setter(k) for k in KNOBS])
+
+
+@pytest.mark.parametrize("error", [OSError("no such table"), HostError("command failed")])
+def test_an_error_of_the_host_that_an_applier_raises_fails_its_run_only(tmp_path, error):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two(), registry=_with_applier(Failing("fare", 4.0, error)))
+    flow.run()
     assert _statuses(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
     message = load_yaml(flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml", RunRecord).message
-    assert message.startswith("HostError while building: ssh: connection timed out")
-    assert submitted == ["toy-ref", "toy-r0001"] and _pending(flow).done
+    assert message == f"knob 'fare' cannot be applied: {type(error).__name__}: {error}"
+    assert submitted == ["toy-ref", "toy-r0001"]
+
+
+def test_an_applier_that_loses_the_connection_once_is_tried_again(tmp_path):
+    host, submitted = make_host(tmp_path)
+    applier = Failing("fare", 4.0, ConnectionLost("ssh: connection timed out"), times=1)
+    flow = make_flow(tmp_path, host, _two(), registry=_with_applier(applier))
+    flow.run()
+    assert applier.times == 0 and _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
 
 
 def test_a_build_error_keeps_its_failed_evaluation_beside_a_run_that_is_kept(tmp_path):
@@ -2741,7 +2879,7 @@ def test_a_start_during_an_outage_changes_nothing_and_the_next_call_polls_the_sa
 
     host.exists = lost
     flow2 = make_flow(tmp_path, host, _two())
-    with pytest.raises(RuntimeError, match=r"(?s)the host does not answer .*connection timed out.*batch is kept"):
+    with pytest.raises(RuntimeError, match=r"(?s)gives an error or no answer .*connection timed out.*batch is kept"):
         flow2.run()
     assert flow2.pending_path.read_bytes() == before
     assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
@@ -2761,7 +2899,7 @@ def test_a_connection_lost_while_a_pending_run_is_built_again_leaves_the_batch(t
     _lose_the_connection(host, lambda: True)
     flow2 = make_flow(tmp_path, host, {})
     flow2._load_state()
-    with pytest.raises(RuntimeError, match="the host does not answer"):
+    with pytest.raises(RuntimeError, match="the host gives an error or no answer"):
         flow2._finish_pending(flow2.ensure_reference())
     assert flow2.pending_path.read_bytes() == before
     assert not (flow2.results_dir / "runs" / "toy-r0000" / "run_record.yaml").exists()
@@ -2785,12 +2923,50 @@ def _stop_after_the_first_job(tmp_path: Path) -> tuple[FakeHost, list[str], dict
     return host, submitted, extra
 
 
+def _lose_call(host: FakeHost, number: int) -> list[str]:
+    """Make the call `number` of the host fail as a lost connection does; the list gets the name of each call."""
+    calls: list[str] = []
+
+    def counted(name: str, real):
+        def call(*args, **kwargs):
+            calls.append(name)
+            if len(calls) == number:
+                raise ConnectionLost("ssh: connection timed out")
+            return real(*args, **kwargs)
+        return call
+
+    for name in ("run", "read_text", "write_text", "exists", "mkdir", "put", "get", "expand"):
+        setattr(host, name, counted(name, getattr(host, name)))
+    return calls
+
+
+def test_a_restart_goes_on_after_one_lost_call_while_it_checks_the_run_folders(tmp_path):
+    """Only the first call of the command has no second try. A refused run is submitted after the other runs."""
+    def restart(folder: Path, number: int) -> tuple[list[str], list[str], ExperimentFlow]:
+        folder.mkdir()
+        host, submitted, extra = _stop_after_the_first_job(folder)
+        calls = _lose_call(host, number)
+        flow = make_flow(folder, host, extra)
+        flow.run()
+        return calls, submitted, flow
+
+    calls, jobs, whole = restart(tmp_path / "whole", 0)
+    with pytest.raises(ConnectionLost):
+        restart(tmp_path / "first", 1)
+    checks = calls.index("run")        # the first command on the host comes after the checks of all folders
+    assert checks > 6
+    for number in range(2, checks + 1):
+        _, submitted, flow = restart(tmp_path / str(number), number)
+        assert sorted(submitted) == sorted(jobs), f"call {number}: {calls[number - 1]}"
+        assert flow.evaluations == whole.evaluations, f"call {number}: {calls[number - 1]}"
+
+
 def test_an_ended_run_is_evaluated_when_the_other_runs_of_its_batch_are_refused(tmp_path):
     host, submitted, extra = _stop_after_the_first_job(tmp_path)
     refused = _refuse_sbatch(host)
     refused.update({"toy-r0001", "toy-r0002"})
     flow = make_flow(tmp_path, host, extra)
-    with pytest.raises(RuntimeError, match=r"no job could be submitted \(2 tried\)"):
+    with pytest.raises(RuntimeError, match=r"no job could be submitted \(runs waiting: 2, tries: 10\)"):
         flow.run()
     pending = _pending(flow)
     assert pending.runs[0].evaluation.status == "completed"
@@ -2846,30 +3022,31 @@ def test_a_run_with_an_error_of_its_own_stays_failed_in_a_kept_batch(tmp_path):
     _refuse_sbatch(host).add("toy-r0001")
     flow = make_flow(tmp_path, host, _two())
     _own_error(flow, "toy-r0000")
-    with pytest.raises(RuntimeError, match=r"\(1 tried\)"):
+    with pytest.raises(RuntimeError, match=r"\(runs waiting: 1, tries: 10\)"):
         flow.run()
     pending = _pending(flow)
     assert not pending.done and pending.runs[0].evaluation.status == "failed"
     assert pending.runs[1].evaluation is None and pending.runs[1].job_id is None
 
 
-def test_without_a_job_an_unbuilt_run_beside_a_run_with_its_own_error_is_kept(tmp_path):
+def test_a_run_with_an_error_of_its_own_is_saved_before_the_host_stops_the_build(tmp_path):
     host, submitted = make_host(tmp_path)
-    lost: list[int] = []
-
-    def once() -> bool:
-        if submitted and not lost:
-            lost.append(1)
-            return True
-        return False
-
-    _lose_the_connection(host, once)
     flow = make_flow(tmp_path, host, _two())
-    _own_error(flow, "toy-r0001")
+    flow.ensure_reference()
+    real = flow.builder.build
+
+    def build(run, *a, **kw):
+        if run.run_id == "toy-r0000":
+            raise RuntimeError("the build broke")
+        if run.run_id == "toy-r0001":
+            raise ConnectionLost("ssh: connection timed out")
+        return real(run, *a, **kw)
+
+    flow.builder.build = build
     with pytest.raises(RuntimeError, match="The batch is kept"):
         flow.run()
     pending = _pending(flow)
-    assert pending.runs[0].evaluation is None and pending.runs[1].evaluation.status == "failed"
+    assert pending.runs[0].evaluation.status == "failed" and pending.runs[1].evaluation is None
 
 
 def _refused_pilot(tmp_path: Path) -> tuple[FakeHost, list[str]]:

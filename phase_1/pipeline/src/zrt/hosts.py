@@ -35,6 +35,10 @@ class HostError(RuntimeError):
     """A command failed; the message holds the command and the stderr."""
 
 
+class ConnectionLost(HostError):
+    """ssh did not reach the host, or lost it: the command may have run or not."""
+
+
 # the errors of the host (its connection, its file system, its programs), which can pass
 HOST_ERRORS = (HostError, OSError, subprocess.SubprocessError)
 
@@ -77,6 +81,16 @@ def _checked(command: str, result: CommandResult, check: bool) -> CommandResult:
     if check and result.returncode != 0:
         raise HostError(f"command failed (exit {result.returncode}): {command}\n{result.stderr.strip()}")
     return result
+
+
+def _checked_ssh(command: str, result: CommandResult, check: bool) -> CommandResult:
+    """As `_checked`, for ssh and scp: their exit status 255 raises ConnectionLost, also without `check`."""
+    try:
+        return _checked(command, result, check or result.returncode == 255)
+    except HostError as exc:
+        if result.returncode == 255:
+            raise ConnectionLost(str(exc)) from None
+        raise
 
 
 def _decode(data: bytes | str | None) -> str:
@@ -206,12 +220,22 @@ class SshHost:
                               env=self._env(), cwd=cwd)
         return CommandResult(done.returncode, _decode(done.stdout), _decode(done.stderr))
 
+    def _options(self) -> list[str]:
+        """No question to the person, and exit status 255 when the host does not answer.
+
+        A connection can go silent in the middle of a call, for example when the network changes. Without the last two
+        options, ssh and scp wait on; with them they end after about 2 minutes. The ssh server answers their messages
+        itself, so a long command that prints nothing goes on.
+        """
+        return ["-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}",
+                "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3"]
+
     def _ssh_args(self, command: str) -> list[str]:
-        return ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}", self.target, command]
+        return ["ssh", *self._options(), self.target, command]
 
     def run(self, command: str, *, login_shell: bool = False, check: bool = True,
             timeout: float | None = None, input: str | None = None) -> CommandResult:
-        """Run the command on the host; the exit status 255 raises HostError also with `check=False`."""
+        """Run the command on the host; the exit status 255 raises ConnectionLost also with `check=False`."""
         remote = f"bash -l -c {shlex.quote(command)}" if login_shell else command
         try:
             result = self._call(self._ssh_args(remote), input=input, timeout=timeout)
@@ -219,7 +243,7 @@ class SshHost:
             # the arguments of ssh hold the account name, and the text of the error can reach a run record
             raise subprocess.TimeoutExpired(command, exc.timeout) from None
         # 255 is the exit status of ssh itself: the command may not have run
-        return _checked(command, result, check or result.returncode == 255)
+        return _checked_ssh(command, result, check)
 
     def write_text(self, path: str, text: str) -> None:
         folder = path.rsplit("/", 1)[0] if "/" in path else "."
@@ -229,20 +253,20 @@ class SshHost:
         return self.run(f"cat {shlex.quote(path)}").stdout
 
     def exists(self, path: str) -> bool:
-        """True or False by `test -e`; an ssh failure (exit 255) raises HostError and is not read as 'absent'."""
+        """True or False by `test -e`; an ssh failure (exit 255) raises ConnectionLost and is not read as 'absent'."""
         return self.run(f"test -e {shlex.quote(path)}", check=False).returncode == 0
 
     def mkdir(self, path: str) -> None:
         self.run(f"mkdir -p {shlex.quote(path)}")
 
     def _scp_base(self) -> list[str]:
-        return ["scp", "-r", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={self.connect_timeout}"]
+        return ["scp", "-r", *self._options()]
 
     def put(self, local: Path, remote: str) -> None:
         # Modern scp speaks SFTP, which does not run the remote shell: no quoting, a safe path instead.
         check_safe_path(remote, "remote path")
         args = self._scp_base() + [str(local), f"{self.target}:{remote}"]
-        _checked(" ".join(args), self._call(args), True)
+        _checked_ssh(" ".join(args), self._call(args), True)
 
     def get(self, remote: str, local: Path) -> None:
         """Copy a remote file or folder to `local`: into a sibling name first, renamed when the copy is complete.
@@ -254,7 +278,7 @@ class SshHost:
         local.parent.mkdir(parents=True, exist_ok=True)
         part = _unique_sibling(local)
         args = self._scp_base() + [f"{self.target}:{remote}", part.name]
-        _checked(" ".join(args), self._call(args, cwd=str(local.parent)), True)
+        _checked_ssh(" ".join(args), self._call(args, cwd=str(local.parent)), True)
         part.rename(local)
 
     def expand(self, path: str) -> str:

@@ -1,7 +1,7 @@
 """The game host: a `LocalHost` that plays the cluster, so that the real flow runs the test game (spec.tex, Test game).
 
-It answers `sbatch`, `sacct`, `scancel` and the two git checks of the executor without a shell, and runs the game when
-a job is submitted. Every other command goes to `LocalHost`.
+It answers `sbatch`, `sacct`, `squeue`, `scancel` and the two git checks of the executor without a shell, and runs the
+game when a job is submitted. Its jobs end at once, so `squeue` lists none. Every other command goes to `LocalHost`.
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ class GameHost(LocalHost):
             return self._sbatch(words[2])
         if words[:2] == ["sacct", "-j"] and len(words) > 2:
             return self._sacct(words[2])
-        if words[:1] == ["scancel"]:
+        if words[:1] in (["squeue"], ["scancel"]):
             return CommandResult(0, "", "")
         if words[:1] == ["git"] and "rev-parse" in words and "HEAD" in words:
             return CommandResult(0, self.code_version + "\n", "")
