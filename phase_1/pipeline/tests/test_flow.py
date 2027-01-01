@@ -1762,6 +1762,21 @@ def test_the_reference_is_reused_when_only_the_time_changed(tmp_path):
     assert submitted == ["toy-ref"]
 
 
+def test_settings_that_cannot_be_compared_give_a_warning(tmp_path, caplog):
+    """The run folder is gone, as after a cleanup of the scratch storage, and the local copy of the outputs is there."""
+    host, submitted = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    for path in [p for p in host.files if "/toy-ref/" in p]:
+        del host.files[path]
+    settings = {**SETTINGS, "sample_size": 0.2}
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        make_flow(tmp_path, host, {"run_settings": settings}, outputs_for=None, overwrite_inputs=True).run()
+    assert submitted == ["toy-ref"]
+    assert any("the run file of run toy-ref cannot be read, so its settings cannot be compared" in r.getMessage()
+               for r in caplog.records)
+
+
 # -- a copy that fails ----------------------------------------------------------------------------------
 
 def _break_get(host: FakeHost, run_id: str, times: int) -> None:

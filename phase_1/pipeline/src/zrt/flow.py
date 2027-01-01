@@ -644,13 +644,14 @@ class ExperimentFlow:
     def _changes(self, folder: RunFolder, run: RunFile) -> list[str]:
         """The fields of the run file that make the stored run another simulation than the one of `run`.
 
-        The resources count only through `cpus`, the number of threads. A file that cannot be read gives no field: the
-        record is then reused.
+        The resources count only through `cpus`, the number of threads. A file that cannot be read gives no field, and
+        a warning: the record is then reused.
         """
         try:
             found = from_yaml_text(self.host.read_text(folder.run_file), RunFile).model_dump(mode="json")
         except Exception as exc:     # the folder may be gone while its outputs are in the cache
-            log.info("the run file of run %s cannot be read: %s", run.run_id, exc)
+            log.warning("the run file of run %s cannot be read, so its settings cannot be compared with the present "
+                        "ones: %s", run.run_id, exc)
             return []
         wanted = run.model_dump(mode="json")
         changed = [f"{part}.{key}" for part in ("scenario", "settings") for key, value in wanted[part].items()
