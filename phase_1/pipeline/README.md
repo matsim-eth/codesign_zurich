@@ -348,9 +348,22 @@ submitted again always gets a new copy.
 If the command stops (a crash, a closed laptop), run **the same command again**. The flow reads
 `evaluations.yaml`. A pilot skips the profiles that already completed. A search counts the earlier evaluations in
 its budget and uses them in its models. New runs get new identifiers: the numbers continue after the highest one
-in the results folder, and an identifier is never used twice. In a pilot, a profile that failed is run again under
-a new identifier. In a search, a failed run stays failed and counts in the budget. A run that cannot be built gives
-a failed run, not a crash.
+in the results folder, and an identifier is never used twice. In a pilot, a profile whose simulation failed is run
+again under a new identifier. In a search, a failed run stays failed and counts in the budget. A run that cannot be
+built gives a failed run, not a crash.
+
+**A metric that failed, in a pilot.** A run also counts as failed when its simulation completed but an objective, a
+constraint or a money flow is missing, for example after an error in the code of a provider. Correct the code and run
+the same command again. The flow then evaluates this run again from the outputs that it kept, under the same
+identifier. It submits no job, and it replaces the `metric_record.yaml` and the evaluation of this run. Check: the last
+line names no failed run.
+
+- The completed runs stay as they are. If your correction changes their values too, or if only a diagnostic metric was
+  missing, compute the metrics of every run again with `zrt extract` (section 3.7).
+- The flow simulates the profile again, under a new identifier, when the outputs are gone, or when the scenario or the
+  settings of the run have changed (of the resources, only `cpus` counts).
+- To simulate the profile again although its outputs are there, give it a `seed` in the experiment file and add
+  `--overwrite` to the command.
 
 **Outputs that cannot be read.** When the outputs of a completed run cannot be copied or read, the flow stops with a
 message that names the run. Run the same command again: it goes on without a new run. When the output folder of a

@@ -1253,6 +1253,171 @@ def test_a_value_that_is_not_finite_gives_a_failed_evaluation(tmp_path, caplog, 
     assert (flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml").is_file()
 
 
+# -- a pilot: a completed run is evaluated again -----------------------------------------------------------
+
+class BrokenMoney(MoneyProvider):
+    """A provider with a fault: every run that it reads has no money flows."""
+
+    def amount(self, outputs: RunOutputs, run: RunFile, form, params: dict) -> float:
+        raise ValueError("a fault of the provider")
+
+
+class MoreMoney(MoneyProvider):
+    needed_outputs = ["money.csv", "extra.csv"]
+
+
+def _one_profile() -> dict:
+    return {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+
+
+def _broken_pilot(tmp_path: Path, monkeypatch, extra: dict) -> tuple[FakeHost, list[str], ExperimentFlow]:
+    """A pilot whose runs all complete and have no evaluation; the provider is repaired after it."""
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, extra)
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        flow.run()
+    assert flow.failed == submitted[1:]
+    return host, submitted, flow
+
+
+def _stored(flow: ExperimentFlow) -> list[tuple[str, str]]:
+    return [(e.run_id, e.status) for e in load_yaml(flow.evaluations_path, EvaluationFile).evaluations]
+
+
+def test_a_completed_run_with_a_missing_metric_is_evaluated_again_without_a_job(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    flow = make_flow(tmp_path, host, _one_profile())
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert _stored(flow) == [("toy-r0000", "completed")] and flow.failed == []
+    assert load_yaml(flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord).missing == {}
+
+
+def test_a_run_that_fails_the_evaluation_again_is_named_and_not_simulated(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    monkeypatch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+    flow = make_flow(tmp_path, host, _one_profile())
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert flow.failed == ["toy-r0000"] and _stored(flow) == [("toy-r0000", "failed")]
+
+
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_a_run_whose_outputs_are_gone_is_simulated_again(tmp_path, monkeypatch, caplog, left):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    outputs = tmp_path / "outputs" / "toy-r0000"
+    outputs.rename(tmp_path / "removed")
+    if left == "empty folder":
+        outputs.mkdir()
+    flow = make_flow(tmp_path, host, _one_profile())
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")] and flow.failed == []
+    assert any("toy-r0000" in r.getMessage() and "are gone" in r.getMessage() for r in caplog.records)
+
+
+def test_a_run_with_other_settings_is_simulated_again(tmp_path, monkeypatch, caplog):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    extra = {**_one_profile(), "run_settings": {**SETTINGS, "iterations": 6}}
+    flow = make_flow(tmp_path, host, extra, overwrite_inputs=True)
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-ref", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert any("toy-r0000" in r.getMessage() and "settings.iterations" in r.getMessage() for r in caplog.records)
+
+
+def test_a_profile_listed_twice_has_both_runs_evaluated_again(tmp_path, monkeypatch):
+    twice = {"profiles": _one_profile()["profiles"] * 2}
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, twice)
+    flow = make_flow(tmp_path, host, twice)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")] and flow.failed == []
+
+
+def test_a_profile_listed_twice_gets_the_second_run_that_it_misses(tmp_path):
+    fail = {"toy-r0001"}
+    host, submitted = make_host(tmp_path, fail)
+    twice = {"profiles": _one_profile()["profiles"] * 2}
+    make_flow(tmp_path, host, twice).run()
+    fail.clear()
+    flow = make_flow(tmp_path, host, twice)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001", "toy-r0002"]
+    assert flow.failed == []
+
+
+def test_a_failed_evaluation_of_a_removed_profile_stays(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    other = {"profiles": [profile(0.5, 0.1, 6.0, 7).model_dump()]}
+    flow = make_flow(tmp_path, host, other, overwrite_inputs=True)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")] and flow.failed == []
+
+
+def test_a_search_does_not_evaluate_a_failed_run_again(tmp_path, monkeypatch, one_run_driver):
+    host, submitted = make_host(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        make_flow(tmp_path, host, SEARCH).run()
+    flow = make_flow(tmp_path, host, SEARCH)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert load_yaml(flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord).missing
+
+
+def test_a_copy_that_fails_in_the_evaluation_again_stops_and_the_next_call_evaluates(tmp_path, monkeypatch):
+    host, submitted = _remote_host(tmp_path)
+    extra = {**_one_profile(), "run_settings": {**SETTINGS,
+                                                "outputs_to_keep": [*SETTINGS["outputs_to_keep"], "extra.csv"]}}
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        make_flow(tmp_path, host, extra, outputs_for=None).run()
+    # the repaired provider needs one more file that the run kept, so the call copies it
+    monkeypatch.setitem(PROVIDERS, "toy:cost", MoreMoney("cost"))
+    host.files["/home/u/zrt_runs/toy/toy-r0000/outputs/extra.csv"] = "x"
+    _break_get(host, "toy-r0000", 1)
+    with pytest.raises(RuntimeError, match="run toy-r0000 cannot be copied or read.*start the same command again"):
+        make_flow(tmp_path, host, extra, outputs_for=None).run()
+    flow = make_flow(tmp_path, host, extra, outputs_for=None)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert _stored(flow) == [("toy-r0000", "completed")]
+
+
+def test_a_stop_keeps_the_runs_already_evaluated_again(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _two_profiles())
+    flow = make_flow(tmp_path, host, _two_profiles())
+    real, seen = flow.extractor.extract, []
+
+    def extract(run, *a):
+        if seen:
+            raise KeyboardInterrupt
+        seen.append(run.run_id)
+        return real(run, *a)
+
+    flow.extractor.extract = extract
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    assert _stored(flow) == [("toy-r0000", "completed"), ("toy-r0001", "failed")]
+    again = make_flow(tmp_path, host, _two_profiles())
+    real_again, seen_again = again.extractor.extract, []
+
+    def count(run, *a):
+        seen_again.append(run.run_id)
+        return real_again(run, *a)
+
+    again.extractor.extract = count
+    again.run()
+    assert seen_again == ["toy-r0001"] and submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(again) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
 # -- the job of the reference run across a stop ---------------------------------------------------------
 
 def _stop_while_polling(flow: ExperimentFlow) -> None:

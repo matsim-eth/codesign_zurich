@@ -641,8 +641,8 @@ class ExperimentFlow:
     def _save_record(self, record: RunRecord) -> None:
         dump_yaml(record, self._record_path(record.run_id))
 
-    def _reference_changes(self, folder: RunFolder) -> list[str]:
-        """The fields of the run file that make the stored reference run another simulation than the present one.
+    def _changes(self, folder: RunFolder, run: RunFile) -> list[str]:
+        """The fields of the run file that make the stored run another simulation than the one of `run`.
 
         The resources count only through `cpus`, the number of threads. A file that cannot be read gives no field: the
         record is then reused.
@@ -650,9 +650,9 @@ class ExperimentFlow:
         try:
             found = from_yaml_text(self.host.read_text(folder.run_file), RunFile).model_dump(mode="json")
         except Exception as exc:     # the folder may be gone while its outputs are in the cache
-            log.info("the run file of the reference run %s cannot be read: %s", self.reference_id, exc)
+            log.info("the run file of run %s cannot be read: %s", run.run_id, exc)
             return []
-        wanted = self.reference_run_file().model_dump(mode="json")
+        wanted = run.model_dump(mode="json")
         changed = [f"{part}.{key}" for part in ("scenario", "settings") for key, value in wanted[part].items()
                    if key != "resources" and found[part][key] != value]
         if found["settings"]["resources"]["cpus"] != wanted["settings"]["resources"]["cpus"]:
@@ -684,7 +684,7 @@ class ExperimentFlow:
             if record.status != "completed":
                 log.warning("the record of the reference run %s says %s; running it again",
                             self.reference_id, record.status)
-            elif changed := self._reference_changes(folder):
+            elif changed := self._changes(folder, self.reference_run_file()):
                 log.warning("the reference run %s was simulated with another %s; running it again",
                             self.reference_id, ", ".join(changed))
             else:
@@ -984,6 +984,66 @@ class ExperimentFlow:
                     log.warning("run %s, metric %s: the old table of its parts stays: %s", metrics.run_id, defn.name,
                                 exc)
 
+    # -- a pilot: the profiles that need a run ------------------------------------------------------
+
+    def _evaluate_again(self, old: Evaluation, reference: RunOutputs) -> Evaluation | None:
+        """A new evaluation of a completed run, from its kept outputs.
+
+        None when its profile needs a new simulation: the run did not complete, its run file holds other settings,
+        or its outputs are gone. RuntimeError when the outputs cannot be copied or read.
+        """
+        path = self._record_path(old.run_id)
+        if not path.is_file() or (record := load_yaml(path, RunRecord)).status != "completed":
+            return None
+        run = self.run_file_for(old.profile, self._run_index(old.run_id))  # type: ignore[arg-type]
+        folder = self._folder(old.run_id)
+        if changed := self._changes(folder, run):
+            log.warning("run %s was simulated with another %s; its profile is simulated again",
+                        old.run_id, ", ".join(changed))
+            return None
+        try:
+            outputs = self._existing(self.outputs_for(folder, record))
+            needed = self._needed_outputs()
+            if needed and not any(outputs.exists(name) for name in needed):   # a cleanup can leave empty folders
+                raise FileNotFoundError(f"{outputs.root} holds none of the files {', '.join(needed)}")
+        except FileNotFoundError as exc:
+            log.warning("the outputs of run %s are gone (%s); its profile is simulated again", old.run_id, exc)
+            return None
+        except Exception as exc:
+            raise RuntimeError(f"the outputs of run {old.run_id} cannot be copied or read ({type(exc).__name__}: "
+                               f"{exc}): start the same command again") from exc
+        log.info("run %s is evaluated again from its kept outputs", old.run_id)
+        return self._evaluate(run, folder, record, reference, [m.name for m in self.definitions.objectives()],
+                              self.definitions.constraints(), old.profile.seed)
+
+    def _open_profiles(self, reference: RunOutputs) -> list[Profile]:
+        """The profiles of the pilot that need a run, in the order of the experiment file.
+
+        Every entry of the list counts: a profile that it holds twice needs two runs. Completed runs whose evaluation
+        failed are evaluated again first; a run that gives an evaluation serves one entry, completed or not.
+        """
+        left = [(p, self._complete(p)) for p in self.experiment.profiles]
+
+        def entry(profile: Profile) -> int | None:
+            wanted = self._complete(profile)
+            return next((i for i, (_, complete) in enumerate(left) if complete == wanted), None)
+
+        for evaluation in self.evaluations:
+            if evaluation.status == "completed" and (k := entry(evaluation.profile)) is not None:
+                del left[k]
+        for i, evaluation in enumerate(self.evaluations):
+            if evaluation.status == "completed" or (k := entry(evaluation.profile)) is None:
+                continue
+            new = self._evaluate_again(evaluation, reference)
+            if new is None:
+                continue
+            self.evaluations[i] = new
+            self._save_evaluations()      # at once: a stop then loses nothing
+            del left[k]
+            if new.status != "completed":
+                self.failed.append(new.run_id)
+        return [p for p, _ in left]
+
     # -- the experiment ----------------------------------------------------------------------------
 
     def _lock(self) -> None:
@@ -1014,14 +1074,14 @@ class ExperimentFlow:
         if exp.search is not None:
             self._check_platform()    # before anything in the folder changes
         self._write_entry("running")
-        self._finish_pending(self.ensure_reference())
+        reference = self.ensure_reference()
+        self._finish_pending(reference)
         result: SearchResult | None = None
         self.failed = []
         if exp.search is None:
-            done = [self._complete(e.profile) for e in self.evaluations if e.status == "completed"]
-            todo = [p for p in exp.profiles if self._complete(p) not in done]
+            todo = self._open_profiles(reference)
             if todo:
-                self.failed = [e.run_id for e in self.simulate(todo) if e.status != "completed"]
+                self.failed += [e.run_id for e in self.simulate(todo) if e.status != "completed"]
         else:
             from .search.driver import SearchDriver  # needs torch and botorch: imported only here
 
