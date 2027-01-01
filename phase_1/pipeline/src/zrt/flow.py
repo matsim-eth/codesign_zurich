@@ -38,9 +38,11 @@ import math
 import os
 import re
 import shlex
+import subprocess
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypeVar
 
 import yaml
 from pydantic import ValidationError
@@ -50,7 +52,8 @@ from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricD
                    PersonalSettings, Profile, RunFile, RunRecord, RunSettings, SearchResult, Strategy, dump_yaml,
                    from_yaml_text, load_yaml, write_text_atomic, zone_problems)
 from .executor import ExecutorError, JobHandle, Orchestrator, RunExecutor, clean_message
-from .hosts import HOST_ERRORS, Host, files_are_here
+from .executor.executor import MAX_TRIES
+from .hosts import HOST_ERRORS, ConnectionLost, Host, files_are_here
 from .metrics import MetricExtractor, RunOutputs, provider_problems
 from .report import ReportBuilder, report_after_experiment, report_problems
 from .reproducibility import library_versions, platform_changes, platform_record, run_seed
@@ -58,6 +61,13 @@ from .reproducibility import library_versions, platform_changes, platform_record
 log = logging.getLogger(__name__)
 
 MAX_ERROR_LENGTH = 500  # characters of an unexpected build error in the run record
+_T = TypeVar("_T")
+
+
+def _host_failed(what: str, exc: Exception) -> RuntimeError:
+    """The error that ends a call when an error of the host stays; `what` says what is kept or not done."""
+    return RuntimeError(f"the host gives an error or no answer ({type(exc).__name__}: {exc}). {what}: start the same "
+                        f"command again later")
 
 
 class EvaluationFile(Model):
@@ -642,6 +652,31 @@ class ExperimentFlow:
             if source.exists():
                 source.rename(cache.with_name(f"{run_id}.old{n}.source.yaml"))
 
+    # -- the host ----------------------------------------------------------------------------------
+
+    def _retried(self, what: str, action: Callable[[], _T]) -> _T:
+        """The result of `action()`; an error of the host is tried again, MAX_TRIES tries in all.
+
+        A missing file goes up at once: it does not come back.
+        """
+        for attempt in range(1, MAX_TRIES):
+            try:
+                return action()
+            except FileNotFoundError:
+                raise
+            except HOST_ERRORS as exc:
+                log.warning("%s failed (%d of %d): %s: %s", what, attempt, MAX_TRIES, type(exc).__name__, exc)
+                self.orchestrator.sleep(self.orchestrator.poll_seconds)
+        return action()
+
+    def _build(self, run: RunFile) -> RunFolder:
+        return self._retried(f"building run {run.run_id}",
+                             lambda: self.builder.build(run, self.domains, overwrite=True))
+
+    def _outputs(self, folder: RunFolder, record: RunRecord) -> RunOutputs:
+        """The outputs of a completed run, from `outputs_for`."""
+        return self._retried(f"copying the outputs of run {folder.run_id}", lambda: self.outputs_for(folder, record))
+
     # -- runs --------------------------------------------------------------------------------------
 
     def _save_record(self, record: RunRecord) -> None:
@@ -650,12 +685,20 @@ class ExperimentFlow:
     def _changes(self, folder: RunFolder, run: RunFile) -> list[str]:
         """The fields of the run file that make the stored run another simulation than the one of `run`.
 
-        The resources count only through `cpus`, the number of threads. A file that cannot be read gives no field, and
-        a warning: the record is then reused.
+        The resources count only through `cpus`, the number of threads. A file that is missing or not valid gives no
+        field, and a warning: the record is then reused. A host that does not answer stops the call with RuntimeError.
         """
+        def read() -> str:
+            if not self.host.exists(folder.run_file):     # the folder may be gone while its outputs are in the cache
+                raise FileNotFoundError(f"{folder.run_file} does not exist")
+            return self.host.read_text(folder.run_file)
+
         try:
-            found = from_yaml_text(self.host.read_text(folder.run_file), RunFile).model_dump(mode="json")
-        except Exception as exc:     # the folder may be gone while its outputs are in the cache
+            text = self._retried(f"reading the run file of run {run.run_id}", read)
+            found = from_yaml_text(text, RunFile).model_dump(mode="json")
+        except (ConnectionLost, subprocess.TimeoutExpired) as exc:
+            raise _host_failed(f"The stored run {run.run_id} is not compared with the present settings", exc) from exc
+        except Exception as exc:
             log.warning("the run file of run %s cannot be read, so its settings cannot be compared with the present "
                         "ones: %s", run.run_id, exc)
             return []
@@ -669,7 +712,7 @@ class ExperimentFlow:
     def _reference_outputs(self, folder: RunFolder, record: RunRecord) -> RunOutputs:
         """The outputs of the reference run; FileNotFoundError when they are gone, RuntimeError on any other error."""
         try:
-            return self.outputs_for(folder, record)
+            return self._outputs(folder, record)
         except FileNotFoundError:
             raise
         except Exception as exc:
@@ -705,7 +748,10 @@ class ExperimentFlow:
                     self._ref_outputs = outputs
                     return outputs
         self._retire_cache(self.reference_id)
-        built = self.builder.build(self.reference_run_file(), self.domains, overwrite=True)
+        try:
+            built = self._build(self.reference_run_file())
+        except HOST_ERRORS as exc:
+            raise _host_failed(f"The reference run {self.reference_id} is not built", exc) from exc
         submitted: list[str] = []
 
         def on_submit(_folder: RunFolder, handle: JobHandle) -> None:
@@ -771,25 +817,23 @@ class ExperimentFlow:
 
         results: dict[int, Evaluation] = {}
         folders: dict[int, RunFolder] = {}
-        unbuilt: dict[int, Exception] = {}      # the host failed: failed or kept, as the submissions decide
         for i, run in enumerate(runs):
             try:
                 self._retire_cache(run.run_id)
-                folders[i] = self.builder.build(run, self.domains, overwrite=True)
+                folders[i] = self._build(run)
             except BuildError as exc:
                 log.warning("run %s cannot be built: %s", run.run_id, exc)
                 results[i] = self._failed(run, str(exc), profiles[i].seed)[1]
-            except HOST_ERRORS as exc:
-                log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
-                unbuilt[i] = exc
+            except HOST_ERRORS as exc:     # no job of the batch is submitted yet
+                raise _host_failed("The batch is kept", exc) from exc
             except Exception as exc:  # a failure while building one run must not stop the experiment
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
                 results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}", profiles[i].seed,
                                           MAX_ERROR_LENGTH)[1]
             if i in results:
                 batch.runs[i].evaluation = results[i]
-        self._save_pending(batch)
-        return self._run_batch(batch, runs, folders, results, reference, unbuilt=unbuilt)
+                self._save_pending(batch)
+        return self._run_batch(batch, runs, folders, results, reference)
 
     def _save_pending(self, batch: PendingBatch) -> None:
         dump_yaml(batch, self.pending_path)
@@ -797,8 +841,7 @@ class ExperimentFlow:
     def _run_batch(self, batch: PendingBatch, runs: list[RunFile], folders: dict[int, RunFolder],
                    results: dict[int, Evaluation], reference: RunOutputs,
                    handles: dict[str, JobHandle] | None = None,
-                   ended: dict[int, RunRecord] | None = None,
-                   unbuilt: dict[int, Exception] | None = None) -> list[Evaluation]:
+                   ended: dict[int, RunRecord] | None = None) -> list[Evaluation]:
         """Run the folders of a batch, record each run as it ends, then append the batch to the evaluations.
 
         `results` holds the evaluations already known, by position in the batch. `handles` maps the run id of a
@@ -807,10 +850,8 @@ class ExperimentFlow:
         order of its profiles, and pending.yaml is marked done after that. When the outputs of a run cannot be read,
         the other runs are settled first; then RuntimeError names the runs, and pending.yaml keeps the batch.
 
-        `unbuilt` holds, by position, the errors of the host for the runs whose folder could not be built. When a job
-        of the batch is known, these runs are recorded as failed. When the host or Slurm refuses every job, or no job
-        is known and a folder could not be built, RuntimeError is raised and the batch is kept: its runs without an
-        evaluation and without a job stay in pending.yaml, and a later call submits them.
+        When the host or Slurm refuses every job and no job of the batch is known, RuntimeError is raised and the batch
+        is kept: its runs without an evaluation and without a job stay in pending.yaml, and a later call submits them.
         """
         defs = self.definitions
         objective_names = [m.name for m in defs.objectives()]
@@ -845,7 +886,6 @@ class ExperimentFlow:
         order = sorted(i for i in folders if i not in ended)
         known = handles or {}
         old = {k: known[folders[i].run_id] for k, i in enumerate(order) if folders[i].run_id in known}
-        unbuilt = unbuilt or {}
         records: list[RunRecord] = []
         kept = None                   # why no job can be submitted: the batch is then kept
         if order:
@@ -857,15 +897,6 @@ class ExperimentFlow:
         for i, record in zip(order, records):
             if i not in results:      # the callback of the orchestrator did not settle this run
                 settle_or_keep(i, record)
-        if kept is None and unbuilt and not any(r.job_id for r in batch.runs):
-            first = unbuilt[min(unbuilt)]
-            kept = f"{type(first).__name__} while building: {first}"
-        if kept is None:              # after the runs: a stop before this point builds these folders again
-            for i, exc in unbuilt.items():
-                results[i] = self._failed(runs[i], f"{type(exc).__name__} while building: {exc}",
-                                          batch.runs[i].profile.seed, MAX_ERROR_LENGTH)[1]
-                batch.runs[i].evaluation = results[i]
-                self._save_pending(batch)
         problems = []
         if errors:
             reasons = "; ".join(f"{run_id}: {type(exc).__name__}: {exc}" for run_id, exc in errors.items())
@@ -949,7 +980,8 @@ class ExperimentFlow:
                 folders[i], ended[i] = folder, record
                 continue
             try:
-                built = self._is_built(folder, run, whole=job_id is None)
+                built = self._retried(f"checking the folder of run {run.run_id}",
+                                      lambda: self._is_built(folder, run, whole=job_id is None))
                 if not built or job_id is None:                 # built or submitted anew: no old outputs
                     self._retire_cache(run.run_id)
                 if not built:                                   # no folder, a partial one or one of another run
@@ -957,10 +989,9 @@ class ExperimentFlow:
                         self.orchestrator.executor.cancel_quietly(JobHandle(run.run_id, job_id, folder))
                         batch.runs[i].job_id = None
                         self._save_pending(batch)
-                    folder = self.builder.build(run, self.domains, overwrite=True)
+                    folder = self._build(run)
             except HOST_ERRORS as exc:     # its job may run well: record nothing
-                raise RuntimeError(f"the host does not answer ({type(exc).__name__}: {exc}). The batch is kept: start "
-                                   f"the same command again later") from exc
+                raise _host_failed("The batch is kept", exc) from exc
             except Exception as exc:
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
                 results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}",
@@ -986,7 +1017,7 @@ class ExperimentFlow:
         if record.status != "completed":
             return Evaluation(run_id=run.run_id, profile=profile, status=record.status)
         try:
-            outputs = self.outputs_for(folder, record)
+            outputs = self._outputs(folder, record)
         except FileNotFoundError as exc:
             log.warning("run %s has no outputs: %s", run.run_id, exc)
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")
@@ -1049,7 +1080,7 @@ class ExperimentFlow:
                         old.run_id, ", ".join(changed))
             return None
         try:
-            outputs = self._with_files(self.outputs_for(folder, record))
+            outputs = self._with_files(self._outputs(folder, record))
         except FileNotFoundError as exc:
             log.warning("the outputs of run %s are gone (%s); its profile is simulated again", old.run_id, exc)
             return None
@@ -1257,7 +1288,7 @@ class ExperimentFlow:
             done.left_out[run_id] = f"its profile makes no valid run: {_reasons(exc)}"
             return
         try:
-            outputs = self._with_files(self.outputs_for(self._folder(run_id), record))
+            outputs = self._with_files(self._outputs(self._folder(run_id), record))
         except FileNotFoundError as exc:
             done.left_out[run_id] = f"no outputs ({exc})"
             return

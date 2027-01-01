@@ -187,7 +187,7 @@ code 2.
 | `zrt settings` | shows which personal settings are set | `zrt settings` |
 | `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment`. For `experiment`, it also checks the knob values of the profiles and calls the checks of the providers (section 4.3). It starts no run | `zrt validate experiment examples/experiment.yaml` |
 | `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` also checks the knob values against the domains; `--overwrite` moves an old folder to `<run id>.prev-<UTC time>` beside it and builds a new one | `zrt build examples/run_file_robotaxi.yaml` |
-| `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
+| `zrt submit RUN_FOLDER` | submits the job of a built folder, or uses the job of this folder that already waits or runs; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
 | `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
 | `zrt extract EXPERIMENT_FILE` | computes the metrics of the completed runs of an experiment again, with changed metric definitions (section 3.7) | `zrt extract examples/experiment.yaml` |
@@ -222,8 +222,11 @@ code 2.
 - An experiment file has `profiles` (a pilot) or `search`, not both. A file with neither is refused. Check:
   `zrt validate experiment FILE` prints `OK`.
 - A run whose submission fails also leaves a run record with the status `failed`, with `zrt run` and
-  `zrt submit --wait`. With `zrt experiment`, this holds when another job of the same batch was submitted. When no job
-  of a batch can be submitted, the command stops and keeps the batch (section 3.2).
+  `zrt submit --wait`. `zrt experiment` tries the submission again, and it stops and keeps the batch when no job of a
+  batch can be submitted (section 3.2).
+- A run folder never has two jobs at a time. So after a stop of `zrt run` or `zrt submit --wait`, for example a closed
+  laptop, `zrt submit --wait RUN_FOLDER` goes on waiting for the job that runs. When you build a folder again while its
+  old job waits or runs, the next submission cancels the old job.
 - The iterations: `iterations` of the run settings is the number of iterations of a run. Without it, a run has 41
   iterations, 0 to 40, like the supplier's stored run.
 - The seed: `seed` of the run settings of an experiment is the base seed. Each run of the experiment, the reference
@@ -367,22 +370,28 @@ in the results folder, and an identifier is never used twice. In a pilot, a prof
 again under a new identifier. In a search, a failed run stays failed and counts in the budget. A run that cannot be
 built, for example because an applier refuses its knob value, gives a failed run, not a crash.
 
-**No job can be submitted.** When Euler does not answer, or refuses every job of a batch, the flow stops with the
-reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its budget. Remove the
-cause, or wait until Euler answers, and run the same command again: it submits the same runs, under the same
-identifiers. If the flow runs as a job on Euler (section 3.3), send its job script again.
+**A short interruption of the connection.** When a call to Euler fails while the flow checks or builds a run folder,
+submits a run or copies its outputs, the flow tries it again once a minute, 10 times in all. So an interruption of some
+minutes makes no run fail and does not stop the flow. The first failure prints a warning with the reason. Only the first
+calls of a command, before it checks or builds a run folder, have no second try: run the command again.
 
-- When at least one job of the batch is submitted, or still runs from an earlier call, the flow goes on. A run that
-  could not be built or submitted then counts as failed.
-- An error that belongs to one run, such as a value that the job script refuses, always makes this run fail. It does not
-  stop the flow.
-- When the cause is a run setting of the experiment file, for example a wrong `share` in `resources`, correct it and add
-  `--overwrite` to the command. The kept runs are then built again with the new settings, under the same identifiers.
-- When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. The message
-  gives the command that looks for the job. If the job is there, cancel it with `scancel <job id>` before you run the
-  command again: the flow submits the run a second time.
-- When Euler does not answer while the flow finishes an interrupted batch, the flow also stops. It leaves the batch as
-  it is, and the jobs that run are not lost.
+**No job can be submitted.** When Euler does not answer for a longer time, or refuses every job of a batch each time,
+the flow stops with the reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its
+budget. Remove the cause, or wait until Euler answers, and run the same command again: it submits the same runs, under
+the same identifiers. If the flow runs as a job on Euler (section 3.3), send its job script again.
+
+- As long as another job of the batch waits or runs, the flow goes on trying, without a limit. A run that Euler still
+  refuses 10 times after the last of these jobs has ended counts as failed.
+- An error that belongs to one run, such as a value that the job script refuses or an error of an applier, always makes
+  this run fail, at the first try. It does not stop the flow.
+- When the cause is a run setting of the experiment file, for example a wrong `code_version` or a wrong `share` in
+  `resources`, do not wait for the 10 tries: stop the command with Ctrl-C, correct the setting, and add `--overwrite` to
+  the command. The kept runs are then built again with the new settings, under the same identifiers.
+- When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. So before each
+  submission the flow asks Slurm for a job of the same run folder that waits or runs, and it uses this job. If the
+  folder has been built again since, the flow cancels the job and submits a new one.
+- When Euler does not answer while the flow finishes an interrupted batch, the flow also stops after the 10 tries. It
+  leaves the batch as it is, and the jobs that run are not lost.
 
 **A metric that failed, in a pilot.** A run also counts as failed when its simulation completed but an objective, a
 constraint or a money flow is missing, for example after an error in the code of a provider. Correct the code and run
@@ -398,9 +407,9 @@ line names no failed run.
 - To simulate the profile again although its outputs are there, give it a `seed` in the experiment file and add
   `--overwrite` to the command.
 
-**Outputs that cannot be read.** When the outputs of a completed run cannot be copied or read, the flow stops with a
-message that names the run. Run the same command again: it goes on without a new run. When the output folder of a
-run does not exist or holds no file, and there is no local copy, the run counts as failed.
+**Outputs that cannot be read.** When the outputs of a completed run cannot be copied or read in 10 tries, the flow
+stops with a message that names the run. Run the same command again: it goes on without a new run. When the output
+folder of a run does not exist or holds no file, and there is no local copy, the run counts as failed.
 
 **A new version of `zrt`.** Finish an experiment with the version of the package that started it: do not update your
 branch (`git pull`) before its last run has ended. A new version can give the runs other seeds or other run files, and
@@ -436,11 +445,12 @@ You have three ways to go on:
 
 The flow writes `pending.yaml` before it runs a batch: the run identifiers and profiles of the batch, the job
 identifier of each run once it is submitted, and the evaluation of each run once it has ended. A run that ended
-is never run again. One stop is an exception: a stop between the submission of a job and the record of its
-identifier makes the next call submit that run again. When the command stops inside a batch, the next call finishes
-that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits the runs that were
-not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then the search goes
-on.
+is never run again. One stop is an exception: a stop between the submission of a job and the record of its identifier.
+The next call then looks for the job. It uses the job if it still waits or runs; if the job has ended, it submits the
+run again. The reference run is always built and submitted again in this case. When the command stops inside a batch,
+the next call finishes that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits
+the runs that were not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then
+the search goes on.
 
 In this resume, a run counts as built only when its folder has `build_info.yaml`, which the builder writes last,
 and its `run_file.yaml` has the knobs and the seed of the run. For a run without a job, the whole `run_file.yaml` must
@@ -727,7 +737,8 @@ the metrics and the money flows of every completed run again, from the outputs t
   metric, with the reason. It then exits with code 1. A metric is missing, for example, if its provider needs a file that
   the runs did not keep (`outputs_to_keep`).
 - A record with a missing metric stays as it is. When the missing file is there again, give the definitions a new version.
-- With `--host euler`, the command copies the files that the new providers need from Euler, as `zrt experiment` does.
+- With `--host euler`, the command copies the files that the new providers need from Euler, as `zrt experiment` does. It
+  also tries a copy that fails again, 10 times in all (section 3.2).
 
 ## 4. Add your part without editing the core
 
@@ -785,6 +796,10 @@ class FleetSize:
 ```
 
 The knobs `tax_rates` and `subsidy_rates` act on the money flows only: they need no applier.
+
+An error in your applier makes its run fail, and the run record holds the message. The other runs of the batch go on.
+One error is different: when a call of `context.host` loses the connection (`zrt.hosts.ConnectionLost`, or a time-out),
+the flow builds the run again after a minute (section 3.2). So do not catch this error in your applier.
 
 An applier can have a method `check(run) -> list[str]`, for a rule across knobs (for example, start points of the
 robotaxi outside the service area). The builder calls it for every run that has the knob or sets the setting of the

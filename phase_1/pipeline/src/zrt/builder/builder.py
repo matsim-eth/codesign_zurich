@@ -6,13 +6,16 @@ import math
 import posixpath
 import re
 import shlex
+import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
 import yaml
 
 from ..data import MONEY_KNOBS, KnobDomains, PersonalSettings, RunFile, to_yaml_text
-from ..hosts import Host, check_safe_path
+from ..hosts import HOST_ERRORS, ConnectionLost, Host, check_safe_path
 from .appliers import (RUNNER_OPTION_NAME, Applier, ApplierRegistry, BuildContext, Override,  # noqa: F401
                        RunFolderDraft, default_registry, load_overrides)
 from .matsim_config import MatsimConfig
@@ -64,6 +67,21 @@ class BuildError(ValueError):
     """The run file cannot be built; the message names the knob or setting."""
 
 
+@contextmanager
+def _error_of_run(what: str) -> Iterator[None]:
+    """An error of the host that the code inside raises belongs to this run: it becomes a BuildError that starts with
+    `what`.
+
+    A lost connection and a time-out go up as they are: the host was not reached.
+    """
+    try:
+        yield
+    except (ConnectionLost, subprocess.TimeoutExpired):
+        raise
+    except HOST_ERRORS as exc:
+        raise BuildError(f"{what}: {type(exc).__name__}: {exc}") from exc
+
+
 class RunBuilder:
     def __init__(self, settings: PersonalSettings, host: Host, registry: ApplierRegistry | None = None) -> None:
         self.settings = settings
@@ -87,7 +105,8 @@ class RunBuilder:
                         if d.fixed_value is not None and d.knob not in strategy.knobs
                     ]
             problems += domains.check_people(run.scenario.people_knobs)
-        problems += self.registry.run_checks(run)
+        with _error_of_run("a check of the run failed"):
+            problems += self.registry.run_checks(run)
         if problems:
             raise BuildError("; ".join(problems))
 
@@ -131,7 +150,8 @@ class RunBuilder:
             applier = self.registry.get(name)
             if applier is None:
                 raise BuildError(f"no applier for setting '{name}'")
-            applier.apply(value, draft, context)
+            with _error_of_run(f"setting '{name}' cannot be applied"):
+                applier.apply(value, draft, context)
 
     def _variant(self, run: RunFile, draft: RunFolderDraft, context: BuildContext) -> None:
         variant = run.scenario.variant
@@ -174,7 +194,8 @@ class RunBuilder:
                     if name in MONEY_KNOBS:  # it changes no input of the simulation
                         continue
                     raise BuildError(f"no applier for knob '{name}'")
-                applier.apply(knobs[name], draft, context)
+                with _error_of_run(f"knob '{name}' cannot be applied"):
+                    applier.apply(knobs[name], draft, context)
 
     def _write(self, run: RunFile, draft: RunFolderDraft, root: str, folder: RunFolder, model_version: str,
                context: BuildContext, overwrite: bool) -> None:
@@ -202,7 +223,7 @@ class RunBuilder:
             "scenario_dir": context.scenario_dir,
             "config": f"{context.scenario_dir}/{run.scenario.config}",
             "code_version": run.settings.code_version,
-            "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "built_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),  # two builds differ
         }
         self.host.write_text(folder.build_info_file, yaml.safe_dump(info, sort_keys=False))
 
@@ -233,9 +254,12 @@ class RunBuilder:
         model_version = self._check_model_version(run, clone_dir)
 
         config_path = f"{scenario_dir}/{run.scenario.config}"
+        if not self.host.exists(config_path):
+            raise BuildError(f"scenario.config '{run.scenario.config}' is missing: {config_path} does not exist")
+        text = self.host.read_text(config_path)  # an error of the host goes up
         try:
-            config = MatsimConfig.from_text(self.host.read_text(config_path))
-        except (OSError, ValueError) as e:
+            config = MatsimConfig.from_text(text)
+        except ValueError as e:
             raise BuildError(f"scenario.config '{run.scenario.config}' cannot be read ({config_path}): {e}") from e
         self._check_sample_size(run, config)
 

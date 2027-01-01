@@ -398,6 +398,7 @@ package "zrt.hosts" as P_hosts {
     +stderr: str
   }
   class HostError
+  class ConnectionLost
   class "hosts functions" as F_hosts << (M,#FFF3B0) >> {
     +check_safe_path(path, what) : str
     +files_are_here(host) : bool
@@ -424,6 +425,7 @@ LocalHost ..|> Host
 SshHost ..|> Host
 Host ..> CommandResult
 Host ..> HostError
+HostError <|-- ConnectionLost
 LocalHost -[hidden]right- SshHost
 CommandResult -[hidden]right- HostError
 HostError -[hidden]right- F_hosts
@@ -436,6 +438,7 @@ legend bottom left
 <$sym_holds> holds
 <$sym_uses> creates, calls or reads
 <$sym_offers> implements a Protocol
+<$sym_inherits> inherits
 endlegend
 @enduml
 
@@ -612,7 +615,7 @@ package "zrt.executor" as P_exec {
   }
   class "slurm functions" as F_slurm << (M,#FFF3B0) >> {
     +JAVA_MODULES: tuple
-    +render_job_script(folder, run, overrides, settings, scenario_dir, options) : str
+    +render_job_script(folder, run, overrides, settings, scenario_dir, options, built_at) : str
     +parse_sacct(text) : tuple
     +map_state(slurm_state) : str
   }

@@ -261,6 +261,8 @@ def test_game_host_answers_sbatch_sacct_and_the_git_checks(tmp_path):
     assert host.run("git -C /x rev-parse HEAD").stdout.strip() == GAME_CODE_VERSION
     assert host.run("git -C /x describe --tags --exact-match").stdout.strip() == GAME_MODEL_TAG
     assert host.run("sacct -j 4", check=False).returncode == 1       # an unknown job
+    queue = host.run('squeue -h -u "$USER" -n zrt-x -o "%i|%T|%o|%k"', login_shell=True, check=False)
+    assert queue == CommandResult(0, "", "")                          # the jobs of the game end at once
     assert host.run("echo hello").stdout.strip() == "hello"          # every other command goes to LocalHost
     assert isinstance(host, LocalHost)
 

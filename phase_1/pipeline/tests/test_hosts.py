@@ -7,7 +7,7 @@ import pytest
 
 from zrt import hosts
 from zrt.data import PersonalSettings
-from zrt.hosts import CommandResult, Host, HostError, LocalHost, SshHost
+from zrt.hosts import CommandResult, ConnectionLost, Host, HostError, LocalHost, SshHost
 
 from fakes import FakeHost
 
@@ -162,6 +162,24 @@ def test_ssh_exit_status_255_raises_also_without_check(monkeypatch):
         SshHost("u").run("ls", check=False)
     r.returncode = 2
     assert SshHost("u").run("ls", check=False).returncode == 2
+
+
+def test_ssh_exit_status_255_is_a_lost_connection_in_run_put_and_get(monkeypatch, tmp_path):
+    monkeypatch.setattr(hosts.subprocess, "run", Recorder(returncode=255, stderr="Connection timed out"))
+    h = SshHost("u")
+    for call in (lambda: h.run("ls"), lambda: h.run("ls", check=False), lambda: h.put(tmp_path, "/r/x"),
+                 lambda: h.get("/r/x", tmp_path / "x")):
+        with pytest.raises(ConnectionLost, match="Connection timed out"):
+            call()
+
+
+def test_another_exit_status_of_scp_is_not_a_lost_connection(monkeypatch, tmp_path):
+    monkeypatch.setattr(hosts.subprocess, "run", Recorder(returncode=1, stderr="No such file"))
+    h = SshHost("u")
+    for call in (lambda: h.put(tmp_path, "/r/x"), lambda: h.get("/r/x", tmp_path / "x")):
+        with pytest.raises(HostError, match="No such file") as e:
+            call()
+        assert not isinstance(e.value, ConnectionLost)
 
 
 def test_ssh_time_out_names_the_command_and_not_the_account(monkeypatch):

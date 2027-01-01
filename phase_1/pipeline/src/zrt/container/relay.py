@@ -8,10 +8,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TextIO
 
-from ..hosts import CommandResult, Host, HostError
+from ..hosts import CommandResult, ConnectionLost, Host, HostError
 
 _CALLS = ("run", "write_text", "read_text", "exists", "mkdir", "put", "get", "expand")    # the methods of Host
-_ERRORS = {"ValueError": ValueError, "FileNotFoundError": FileNotFoundError, "OSError": OSError}
+_ERRORS = {"ValueError": ValueError, "FileNotFoundError": FileNotFoundError, "OSError": OSError,
+           "ConnectionLost": ConnectionLost}
 
 
 class RelayHost:

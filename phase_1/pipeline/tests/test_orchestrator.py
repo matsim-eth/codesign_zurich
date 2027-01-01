@@ -8,7 +8,7 @@ from test_executor import RUNS_ROOT, SlurmFakeHost, make_run, make_settings, pre
 
 from zrt.data import RunRecord, from_yaml_text
 from zrt.executor import ExecutorError, Orchestrator, RunExecutor
-from zrt.hosts import HostError
+from zrt.hosts import ConnectionLost, HostError
 
 
 class CountingExecutor(RunExecutor):
@@ -92,13 +92,29 @@ def test_when_every_submission_fails_it_raises_without_a_record_and_the_folders_
     sleeps: list[float] = []
     orch.sleep = sleeps.append
     called: list[str] = []
-    with pytest.raises(ExecutorError, match=r"no job could be submitted \(3 tried\): .*invalid account"):
+    with pytest.raises(ExecutorError, match=r"submitted \(runs waiting: 3, tries: 10\): .*invalid account"):
         orch.run_all(folders, on_record=lambda f, r: called.append(f.run_id),
                      on_submit=lambda f, h: called.append(f.run_id))
-    assert not called and not sleeps
+    assert not called and sleeps == [3.0] * 9
     assert not any(f.record_file in host.files for f in folders)
     host.fail_sbatch = set()
     assert [r.status for r in orch.run_all(folders)] == ["completed"] * 3
+
+
+def test_the_error_names_the_reason_of_the_last_refusal():
+    host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0001"}, n=1)
+    submit, calls = ex.submit, []
+
+    def lost_first(folder):
+        calls.append(folder.run_id)
+        if len(calls) == 1:
+            raise ConnectionLost("ssh: connection timed out")
+        return submit(folder)
+
+    ex.submit = lost_first
+    with pytest.raises(ExecutorError, match="invalid account") as e:
+        orch.run_all(folders)
+    assert "connection timed out" not in str(e.value)
 
 
 def test_runs_refused_before_the_first_accepted_job_fail_after_its_job_is_passed_on():
@@ -107,7 +123,8 @@ def test_runs_refused_before_the_first_accepted_job_fail_after_its_job_is_passed
     records = orch.run_all(folders, on_record=lambda f, r: events.append(("record", f.run_id)),
                            on_submit=lambda f, h: events.append(("submit", f.run_id)))
     assert [r.status for r in records] == ["failed", "failed", "completed", "completed"]
-    assert events[:3] == [("submit", ids[2]), ("record", ids[0]), ("record", ids[1])]
+    assert events[:2] == [("submit", ids[2]), ("submit", ids[3])]
+    assert events[-2:] == [("record", ids[0]), ("record", ids[1])]             # given up after the jobs have ended
     assert sorted(i for kind, i in events if kind == "record") == ids          # once per run
     assert from_yaml_text(host.files[folders[0].record_file], RunRecord).status == "failed"
 
@@ -200,7 +217,15 @@ def test_an_error_that_is_not_of_the_host_gives_a_failed_record_after_ten_polls(
     host, folders, ex, orch, ids = setup(states=states, n=2, max_parallel=2)
     sleeps: list[float] = []
     orch = Orchestrator(ex, 2, poll_seconds=3.0, sleep=sleeps.append)
-    host.files[folders[0].build_info_file] = "model_version: [not closed"
+    submit = ex.submit
+
+    def submit_then_break(folder):
+        handle = submit(folder)
+        if folder.run_id == "e1-r0001":                     # the submission reads the file too
+            host.files[folder.build_info_file] = "model_version: [not closed"
+        return handle
+
+    ex.submit = submit_then_break
     records = orch.run_all(folders)
     assert records[0].status == "failed" and records[0].message.startswith("polling failed 10 times")
     assert records[1].status == "completed"
@@ -272,7 +297,7 @@ def test_an_error_of_the_run_itself_fails_it_at_once_beside_a_refused_run():
     host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0002"}, n=2)
     _own_error(orch, ids[0])
     seen: list[str] = []
-    with pytest.raises(ExecutorError, match=r"\(1 tried\): .*invalid account"):
+    with pytest.raises(ExecutorError, match=r"\(runs waiting: 1, tries: 10\): .*invalid account"):
         orch.run_all(folders, on_record=lambda f, r: seen.append(f.run_id))
     assert seen == [ids[0]]
     assert from_yaml_text(host.files[folders[0].record_file], RunRecord).status == "failed"
@@ -284,3 +309,53 @@ def test_a_single_run_with_an_error_of_its_own_gets_a_failed_record():
     _own_error(orch, ids[0])
     records = orch.run_all(folders)
     assert records[0].status == "failed" and "not valid" in records[0].message
+
+
+def _sbatch_runs(host) -> list[str]:
+    """The run ids of the sbatch calls, in their order."""
+    return [c.split("/")[-2] for c, _ in host.commands if c.startswith("sbatch")]
+
+
+def test_one_refusal_is_tried_again_and_no_run_fails():
+    host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0002"}, n=3)
+    orch.sleep = lambda s: host.fail_sbatch.clear()
+    records = orch.run_all(folders)
+    assert [r.status for r in records] == ["completed"] * 3
+    assert _sbatch_runs(host).count(ids[1]) == 2
+
+
+def test_a_long_refusal_while_another_job_runs_fails_no_run():
+    host, folders, ex, orch, ids = setup(states={"e1-r0001": ["RUNNING"] * 30 + ["COMPLETED"]},
+                                         fail_sbatch={"e1-r0002"}, n=2)
+    sleeps: list[float] = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 20:
+            host.fail_sbatch.clear()
+
+    orch.sleep = sleep
+    records = orch.run_all(folders)
+    assert [r.status for r in records] == ["completed"] * 2
+    assert _sbatch_runs(host).count(ids[1]) == 21
+
+
+def test_refused_runs_are_given_up_ten_looks_after_the_last_job_has_ended():
+    host, folders, ex, orch, ids = setup(states={"e1-r0001": ["RUNNING"] * 15 + ["COMPLETED"]},
+                                         fail_sbatch={"e1-r0002"}, n=2)
+    sleeps: list[float] = []
+    orch.sleep = sleeps.append
+    at: dict[str, int] = {}
+    records = orch.run_all(folders, on_record=lambda f, r: at.update({f.run_id: len(sleeps)}))
+    assert [r.status for r in records] == ["completed", "failed"]
+    assert "invalid account" in records[1].message
+    assert at[ids[1]] - at[ids[0]] == 9                    # the look in which the job ends is the first of the ten
+
+
+def test_at_most_max_parallel_tries_per_look_and_the_runs_behind_a_refused_one_get_their_turn():
+    host, folders, ex, orch, ids = setup(fail_sbatch={"e1-r0001", "e1-r0002"}, n=4)
+    looks: list[list[str]] = []
+    orch.sleep = lambda s: looks.append(_sbatch_runs(host)[sum(map(len, looks)):])
+    orch.run_all(folders)
+    assert looks[:2] == [ids[:2], ids[2:]]
+    assert all(len(look) <= 2 and len(look) == len(set(look)) for look in looks)
