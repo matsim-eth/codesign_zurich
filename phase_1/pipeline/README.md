@@ -188,7 +188,7 @@ code 2.
 | `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment`. For `experiment`, it also checks the knob values of the profiles and calls the checks of the providers (section 4.3). It starts no run | `zrt validate experiment examples/experiment.yaml` |
 | `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` also checks the knob values against the domains; `--overwrite` moves an old folder to `<run id>.prev-<UTC time>` beside it and builds a new one | `zrt build examples/run_file_robotaxi.yaml` |
 | `zrt submit RUN_FOLDER` | submits the job of a built folder, or uses the job of this folder that already waits or runs; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
-| `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
+| `zrt run RUN_FILE` | builds, submits and waits; takes `--domains` and `--overwrite` as `zrt build` does | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
 | `zrt extract EXPERIMENT_FILE` | computes the metrics of the completed runs of an experiment again, with changed metric definitions (section 3.7) | `zrt extract examples/experiment.yaml` |
 | `zrt container build` | builds the container image on this computer (section 3.6); `--wheels FOLDER` takes the packages from a folder; `--sif FOLDER` also writes the image as one file for Euler | `zrt container build` |
@@ -225,8 +225,9 @@ code 2.
   `zrt submit --wait`. `zrt experiment` tries the submission again. When no job can be submitted, it stops and keeps the
   runs that wait (section 3.2).
 - A run folder never has two jobs at a time. So after a stop of `zrt run` or `zrt submit --wait`, for example a closed
-  laptop, `zrt submit --wait RUN_FOLDER` goes on waiting for the job that runs. When you build a folder again while its
-  old job waits or runs, the next submission cancels the old job.
+  laptop, `zrt submit --wait RUN_FOLDER` goes on waiting for the job that waits or runs. If the job has ended already,
+  the command submits a new one, and the run is simulated again. When you build a folder again while its old job waits
+  or runs, the next submission cancels the old job.
 - The iterations: `iterations` of the run settings is the number of iterations of a run. Without it, a run has 41
   iterations, 0 to 40, like the supplier's stored run.
 - The seed: `seed` of the run settings of an experiment is the base seed. Each run of the experiment, the reference
@@ -371,9 +372,10 @@ again under a new identifier. In a search, a failed run stays failed and counts 
 built, for example because an applier refuses its knob value, gives a failed run, not a crash.
 
 **A short interruption of the connection.** When a call to Euler fails while the flow checks or builds a run folder,
-submits a run or copies its outputs, the flow tries it again once a minute, 10 times in all. So an interruption of some
-minutes makes no run fail and does not stop the flow. The first failure prints a warning with the reason. Only the first
-calls of a command, before it checks or builds a run folder, have no second try: run the command again.
+submits a run or copies its outputs, the flow tries it again once a minute, 10 times in all. When a copy still fails, the
+flow goes on with the other runs of the batch, and tries the copy again in the same way after them. So an interruption
+of some minutes makes no run fail and does not stop the flow. The first failure prints a warning with the reason. Only
+the first calls of a command, before it checks or builds a run folder, have no second try: run the command again.
 
 **No job can be submitted.** When Euler does not answer for a longer time, or refuses every job that still waits, the
 flow stops with the reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its
@@ -391,8 +393,9 @@ under the same identifiers. If the flow runs as a job on Euler (section 3.3), se
 - When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. So the flow
   asks Slurm for a job of the same run folder that waits or runs, at the next polls and before each submission, and it
   uses this job. If the folder has been built again since, the flow cancels the job and submits a new one.
-- When Euler does not answer while the flow finishes an interrupted batch, the flow also stops after the 10 tries. It
-  leaves the batch as it is, and the jobs that run are not lost.
+- When Euler does not answer while the flow checks the run folders of an interrupted batch, the flow also stops after
+  the 10 tries. It leaves the batch as it is, and the jobs go on. Once the flow waits for these jobs, the limit of 24
+  hours holds (*A lost connection while jobs run*, below).
 
 **A metric that failed, in a pilot.** A run also counts as failed when its simulation completed but an objective, a
 constraint or a money flow is missing, for example after an error in the code of a provider. Correct the code and run
@@ -408,9 +411,9 @@ line names no failed run.
 - To simulate the profile again although its outputs are there, give it a `seed` in the experiment file and add
   `--overwrite` to the command.
 
-**Outputs that cannot be read.** When the outputs of a completed run cannot be copied or read in 10 tries, the flow
-stops with a message that names the run. Run the same command again: it goes on without a new run. When the output
-folder of a run does not exist or holds no file, and there is no local copy, the run counts as failed.
+**Outputs that cannot be read.** When the outputs of a completed run still cannot be copied or read after all these
+tries, the flow stops with a message that names the run. Run the same command again: it goes on without a new run. When
+the output folder of a run does not exist or holds no file, and there is no local copy, the run counts as failed.
 
 **A new version of `zrt`.** Finish an experiment with the version of the package that started it: do not update your
 branch (`git pull`) before its last run has ended. A new version can give the runs other seeds or other run files, and

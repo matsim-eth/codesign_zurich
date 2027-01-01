@@ -143,7 +143,10 @@ class RunExecutor:
         return yaml.safe_load(self.host.read_text(folder.build_info_file)) or {}
 
     def find_job(self, folder: RunFolder) -> JobHandle | None:
-        """The job of the present build of the folder that waits or runs, or None."""
+        """The job of the present build of the folder that waits or runs, or None.
+
+        Every other job of the folder that waits or runs is cancelled (`_job_in_queue`).
+        """
         return self._job_in_queue(folder, self._build_info(folder).get("built_at"))
 
     def _job_in_queue(self, folder: RunFolder, built_at: str | None) -> JobHandle | None:

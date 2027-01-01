@@ -2869,6 +2869,44 @@ def _stop_after_the_first_job(tmp_path: Path) -> tuple[FakeHost, list[str], dict
     return host, submitted, extra
 
 
+def _lose_call(host: FakeHost, number: int) -> list[str]:
+    """Make the call `number` of the host fail as a lost connection does; the list gets the name of each call."""
+    calls: list[str] = []
+
+    def counted(name: str, real):
+        def call(*args, **kwargs):
+            calls.append(name)
+            if len(calls) == number:
+                raise ConnectionLost("ssh: connection timed out")
+            return real(*args, **kwargs)
+        return call
+
+    for name in ("run", "read_text", "write_text", "exists", "mkdir", "put", "get", "expand"):
+        setattr(host, name, counted(name, getattr(host, name)))
+    return calls
+
+
+def test_a_restart_goes_on_after_one_lost_call_while_it_checks_the_run_folders(tmp_path):
+    """Only the first call of the command has no second try. A refused run is submitted after the other runs."""
+    def restart(folder: Path, number: int) -> tuple[list[str], list[str], ExperimentFlow]:
+        folder.mkdir()
+        host, submitted, extra = _stop_after_the_first_job(folder)
+        calls = _lose_call(host, number)
+        flow = make_flow(folder, host, extra)
+        flow.run()
+        return calls, submitted, flow
+
+    calls, jobs, whole = restart(tmp_path / "whole", 0)
+    with pytest.raises(ConnectionLost):
+        restart(tmp_path / "first", 1)
+    checks = calls.index("run")        # the first command on the host comes after the checks of all folders
+    assert checks > 6
+    for number in range(2, checks + 1):
+        _, submitted, flow = restart(tmp_path / str(number), number)
+        assert sorted(submitted) == sorted(jobs), f"call {number}: {calls[number - 1]}"
+        assert flow.evaluations == whole.evaluations, f"call {number}: {calls[number - 1]}"
+
+
 def test_an_ended_run_is_evaluated_when_the_other_runs_of_its_batch_are_refused(tmp_path):
     host, submitted, extra = _stop_after_the_first_job(tmp_path)
     refused = _refuse_sbatch(host)

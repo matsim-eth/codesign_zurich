@@ -208,6 +208,7 @@ class ExperimentFlow:
         self._domains: KnobDomains | None = None
         self._definitions: MetricDefinitions | None = None
         self._ref_outputs: RunOutputs | None = None
+        self._runs_root: str | None = None     # the root folder of the runs, as the host expands it
         self._counter: int | None = None
         self.evaluations: list[Evaluation] = []
         self.failed: list[str] = []          # the run ids of a pilot that did not complete
@@ -274,10 +275,11 @@ class ExperimentFlow:
         return self.results_dir / "platforms.yaml"
 
     def _folder(self, run_id: str) -> RunFolder:
-        self.settings.require("runs_root")
-        root = self.host.expand(self.settings.runs_root).rstrip("/")  # type: ignore[arg-type]
+        if self._runs_root is None:    # asked once, so that a connection lost later does not end the command here
+            self.settings.require("runs_root")
+            self._runs_root = self.host.expand(self.settings.runs_root).rstrip("/")  # type: ignore[arg-type]
         exp = self.experiment.experiment_id
-        return RunFolder(root=f"{root}/{exp}/{run_id}", experiment=exp, run_id=run_id)
+        return RunFolder(root=f"{self._runs_root}/{exp}/{run_id}", experiment=exp, run_id=run_id)
 
     def _run_index(self, run_id: str) -> int | None:
         """The number of a run in its run id; None for the reference run and for any other name."""
