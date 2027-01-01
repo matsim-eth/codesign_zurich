@@ -18,7 +18,7 @@ from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch
 from zrt.game import FLEET_FILE, PERSONS_FILE, GameRun, expected, load_game, sample_counts, simulate, stream_seed, systematic
 from zrt.game.appliers import game_registry
 from zrt.game.host import GAME_CODE_VERSION, GAME_MODEL_TAG, GameHost, prepare_game
-from zrt.hosts import LocalHost
+from zrt.hosts import CommandResult, LocalHost
 from zrt.executor.slurm import map_state, parse_sacct
 from zrt.metrics import MetricExtractor, RunOutputs
 
@@ -504,3 +504,28 @@ def test_a_resumed_flow_polls_a_job_that_the_first_process_submitted(tmp_path):
     flow2.run()
     assert not set(host1.submitted) & set(host2.submitted)
     assert set(host1.submitted) | set(host2.submitted) == {f"game-quick-r{i:04d}" for i in range(10)} | {"game-quick-ref"}
+
+
+def test_a_search_with_a_refused_batch_goes_on_as_an_uninterrupted_one(tmp_path):
+    whole_file = small_game_experiment(tmp_path / "whole", 3)
+    flow, host = game_experiment(tmp_path / "whole", whole_file)
+    expected = flow.run()
+
+    cut_file = small_game_experiment(tmp_path / "cut", 3)
+    flow1, host1 = game_experiment(tmp_path / "cut", cut_file)
+    submit = host1._sbatch
+
+    def refuse_after_the_design(script):
+        if len(host1.submitted) >= 7:               # the reference run and the 6 runs of the design
+            return CommandResult(1, "", "sbatch: error: refused")
+        return submit(script)
+
+    host1._sbatch = refuse_after_the_design
+    with pytest.raises(RuntimeError, match=r"(?s)no job could be submitted.*The batch is kept"):
+        flow1.run()
+    assert len(load_yaml(flow1.evaluations_path, EvaluationFile).evaluations) == 6
+    flow2, host2 = game_experiment(tmp_path / "cut", cut_file)
+    assert flow2.run() == expected
+    assert load_yaml(flow2.evaluations_path, EvaluationFile).evaluations == \
+        load_yaml(flow.evaluations_path, EvaluationFile).evaluations
+    assert len(host1.submitted) + len(host2.submitted) == len(host.submitted)

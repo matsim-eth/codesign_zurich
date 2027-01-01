@@ -15,7 +15,7 @@ import yaml
 from zrt.builder.appliers import load_overrides, load_runner_options
 from zrt.builder.builder import RunFolder
 from zrt.data import PersonalSettings, RunFile, RunRecord, from_yaml_text, to_yaml_text
-from zrt.hosts import Host, HostError
+from zrt.hosts import HOST_ERRORS, Host, HostError
 
 from .slurm import _job_name, map_state, parse_sacct, render_job_script
 
@@ -52,6 +52,11 @@ def _is_logged(count: int, exc: Exception) -> bool:
     return count % POLL_LOG_EVERY == 0 or (count == 1 and not isinstance(exc, _UnknownJob))
 
 
+def _of_host(exc: Exception) -> bool:
+    """Whether the error is one of the host or of Slurm, which can pass, and not one of a run itself."""
+    return isinstance(exc, (*HOST_ERRORS, ExecutorError))
+
+
 @dataclass
 class PollErrors:
     """The polling errors in a row of one run. The errors of the host and the other errors count apart."""
@@ -59,8 +64,7 @@ class PollErrors:
     limit: int = 0      # with so many errors in a row, the run is given up
 
     def add(self, exc: Exception, max_poll_errors: int) -> None:
-        of_host = isinstance(exc, (HostError, ExecutorError, OSError, subprocess.SubprocessError))
-        limit = max_poll_errors if of_host else min(max_poll_errors, MAX_OTHER_ERRORS)
+        limit = max_poll_errors if _of_host(exc) else min(max_poll_errors, MAX_OTHER_ERRORS)
         self.count = self.count + 1 if limit == self.limit else 1
         self.limit = limit
 
@@ -140,16 +144,15 @@ class RunExecutor:
         try:
             result = self.host.run(f"sbatch --parsable {shlex.quote(folder.job_script)}", login_shell=True,
                                    check=False, timeout=_SBATCH_TIMEOUT)
-            if result.returncode == 255:    # the exit status of ssh itself: sbatch may have accepted the job
-                raise HostError(result.stderr.strip() or "ssh ended with the exit status 255")
         except (subprocess.TimeoutExpired, HostError) as exc:
             if isinstance(exc, HostError):
                 problem = f"the call of sbatch for run '{folder.run_id}' failed on the host: {exc}."
             else:
                 problem = f"the answer of sbatch for run '{folder.run_id}' did not come (time-out {_SBATCH_TIMEOUT} s)."
             raise ExecutorError(
-                f"{problem} The run is recorded as failed and is not submitted again, but its job may run: look for "
-                f"it on the cluster with 'squeue -u $USER -n {_job_name(folder.run_id)}'"
+                f"{problem} Its job may run all the same: look for it on the cluster with "
+                f"'squeue -u $USER -n {_job_name(folder.run_id)}' and cancel it, because the run counts as "
+                f"not submitted"
             ) from exc
         if result.returncode != 0:
             raise ExecutorError(f"sbatch failed for run '{folder.run_id}': {result.stderr.strip() or result.stdout.strip()}")

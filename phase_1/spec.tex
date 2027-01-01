@@ -381,9 +381,15 @@ test the interfaces only; how a component meets them is the choice of its owner.
     job's number. An error that does not come from the host (its connection, Slurm or a file), such as a run file that
     is not valid, does not pass with time: it counts apart, and 10 failures in a row are enough.
     \item \texttt{sacct} has a time-out of 120 s. Its empty answer, usual for some seconds after a submission, counts as
-    a poll that fails. \texttt{sbatch} has a time-out of 300 s: if its answer does not come, or the call ends with
-    another error of the host, the run is recorded as failed and is not submitted again, because its job may run. The
-    message gives the error and the command that looks for the job.
+    a poll that fails. \texttt{sbatch} has a time-out of 300 s. If its answer does not come, or the call ends with
+    another error of the host, the run counts as not submitted, although its job may run. The message gives the error and
+    the command that looks for the job, so that the person can cancel it.
+    \item The exit status 255 of \texttt{ssh} means that the connection failed. It is an error of the host for every
+    command, never the answer of the command.
+    \item When the host or Slurm refuses every job of the given runs, and no earlier job of them is known, the
+    orchestrator ends with an error and writes no record for these runs (section \emph{Experiment flow}, \emph{No job can
+    be submitted}). When at least one job is known, a run whose submission fails is recorded as failed, and the other runs
+    go on. An error that belongs to one run, for example a value that the job script refuses, always makes this run fail.
     \item A location of the personal settings may hold a variable, for example \texttt{\$SCRATCH}. The host expands it
     with \texttt{bash}, whatever the login shell of the account is. If the variable is not set on the host, or is empty,
     the program stops with its name. The two folders on the computer that runs the experiment
@@ -394,7 +400,7 @@ test the interfaces only; how a component meets them is the choice of its owner.
 \blockhead{Acceptance criteria}
 \begin{itemize}
   \item Every run that the program waits for leaves a run record, also when its submission fails; its status is
-  completed, failed or cancelled.
+  completed, failed or cancelled. One exception: when no job of a batch can be submitted, its runs have no record.
   \item A run started by any collaborator from the same run folder and code version uses the same inputs and
   the same random seed.
   \item Run records hold locations relative to the root folder of the runs (key \texttt{runs\_root} of the
@@ -830,6 +836,23 @@ The targets of the best-response share and of the hypervolume share, at least 90
   submitted, and submits the other runs. These files are written whole or not at all (a temporary file, then a
   replace; when Windows refuses the replace, because another process has the file open, the flow tries again for
   some seconds). A stop between the submission of a job and the record of its identifier submits that run again.
+  \item \textbf{No job can be submitted} (Lorenzo, 1 Jan 2027; Jira task \emph{The flow stops and keeps the batch when no
+  job can be submitted}): when the cluster does not answer, or refuses every job of a batch, the flow stops with the
+  reason and keeps the batch in \path{pending.yaml}. No run counts as failed for this, so a search loses nothing of its
+  budget. The same command, started again later, submits the same runs, under the same identifiers.
+  \begin{itemize}
+    \item The rule covers the building of the run folders too, because a lost connection stops a batch there first.
+    \item When at least one job of the batch is submitted, or still runs from an earlier call, the flow goes on, and a
+    run that could not be built or submitted counts as failed.
+    \item An error that belongs to one run always makes this run fail. Otherwise a batch of one run with such an error
+    would stop the experiment for ever.
+    \item The cause can be a run setting, for example a share that Slurm does not know. So a kept run is built again
+    when its run file is not the present one.
+    \item When the cluster does not answer while the flow finishes an interrupted batch, the flow stops and leaves the
+    batch as it is: its jobs may run.
+    \item The reference run follows the same rule: a reference run without a job has no record, and the next call submits
+    it.
+  \end{itemize}
   \item \textbf{Reference job and outputs cache}: the flow records the job of the reference run in
   \path{reference_job.yaml} when it submits it; a resume uses the job's final record, or polls the job, instead of
   submitting a second one. The reference run runs again when its scenario or its settings differ from the present
@@ -850,7 +873,8 @@ The targets of the best-response share and of the hypervolume share, at least 90
   the file exists, another call stops. A killed process leaves the file: the person checks that no flow runs on this
   folder, and then removes it. On a resume, a run of the pending batch counts as built only when its folder
   has \path{build_info.yaml}, which the run builder writes last, and its run file has the knobs and the seed of the
-  run. Any other folder is moved aside and built again; its job, if it has one, is cancelled, and the run is
+  run; for a run without a job, the whole run file must be the present one. Any other folder is moved aside and built
+  again; its job, if it has one, is cancelled, and the run is
   submitted again. A run record counts only if it belongs to the job of the pending batch. With the game host, the
   game file is copied with the other inputs, and a change of it stops a resume.
   \item \textbf{Platform of a search} (Lorenzo, 29 Dec 2026; Jira task \emph{Search: the same result on every
@@ -891,7 +915,8 @@ The targets of the best-response share and of the hypervolume share, at least 90
 \blockhead{Acceptance criteria}
 \begin{itemize}
   \item A search that stops at any point, and goes on with the same command, gives the same runs and the same search
-  result as a search without a stop. If a killed process left \path{flow.lock}, the person removes it first.
+  result as a search without a stop. This also holds when the flow stops because no job can be submitted. If a killed
+  process left \path{flow.lock}, the person removes it first.
   \item A completed run is not simulated again, with two exceptions: the reference run, when its scenario or its settings
   changed or its outputs are missing; and, in a pilot, a run whose evaluation failed, in the same cases.
   \item When the pre-flight check finds a problem, the flow submits no job.
@@ -1983,6 +2008,7 @@ chooses the implementation and records it here.
 \quadrow{31 Dec 2026}{The third check of the framework, the specification, the guides and the code against each other (Jira task \emph{Third check of the scoping, the spec, the guides and the code}). Code: the pre-flight check of a search names a free placement rule and a reserve as large as the budget, and warns when there is no $\delta$; a metric whose parts are all empty is missing, also when the outer aggregator is the sum; \texttt{zrt validate} counts the profiles from 1; the two folders of the personal settings on the computer of the experiment take variables such as \texttt{\$HOME}. Rules written down: the elements of an empty part (section \emph{Metric extraction}), the fixed numbers of the method (section \emph{Search driver}), and smaller ones in the data objects; 1056 tests}{\path{phase_1/}, \path{CLAUDE.md}}{\texttt{b28547dc5}}
 \quadrow{1 Jan 2027}{A failed evaluation in a pilot (Jira task \emph{Metrics of a finished pilot run: compute them again, without a new simulation}; section \emph{Experiment flow}): when the evaluation of a completed run has failed, the next call of \texttt{zrt experiment} repeats the evaluation from the kept outputs, without a job; it simulates the profile again only when the outputs of the run are missing, or when the scenario or the settings of the run have changed; each entry of the list of profiles needs a completed run of its own. The outputs also count as missing when the output folder holds no file; the reference run and \texttt{zrt extract} follow the same rule. A warning when the settings of a finished run cannot be compared with the present ones, because its run folder is gone; 1075 tests}{\path{phase_1/pipeline/}}{\texttt{3b4ee1015}, \texttt{a269db595}, \texttt{422a11c6c}, \texttt{3c588d0e5}}
 \quadrow{1 Jan 2027}{The repository is polished, and the framework, the specification, the guides and the code are traced against each other, row by row (Jira task \emph{Polish the repository, and trace the framework, the specification and the code against each other}). Code: a sliding window whose width is not a multiple of its step could hold one time bin too many, by rounding; when the connection is lost during \texttt{sbatch}, the message says that the job may run; the domain of \texttt{fleet\_size} refuses a dimension other than 1; the pre-flight check of a pilot warns when a money flow has no entry. Rules written down: the empty parts of link-bins (section \emph{Metric extraction}), the reference point of the acquisition and the size of the first design (section \emph{Search driver}), what the comparison of the test game refuses (section \emph{Test game}), and the characters of the identifiers (section \emph{Data objects}); 1082 tests}{\path{phase_1/}, \path{CLAUDE.md}}{\texttt{52987d73e}}
+\quadrow{1 Jan 2027}{A batch without a job is kept (Jira task \emph{The flow stops and keeps the batch when no job can be submitted}; sections \emph{Run executor} and \emph{Experiment flow}): when the cluster does not answer, or refuses every job of a batch, the flow stops, no run counts as failed, and the same command submits the same runs later; a start of a stopped experiment during an outage changes nothing; the exit status 255 of \texttt{ssh} is an error of the host for every command; a kept run is built again when its run file is not the present one; 1120 tests}{\path{phase_1/pipeline/}}{\texttt{0dd8d0b2e}}
 \quadrow{1 Jan 2027}{The tax may charge driving (Jira task \emph{Scoping: the tax may also charge driving}): in \texttt{scoping.tex}, the tax rates charge the use of public ground or driving, and the rate per vehicle-km has no area, because a run gives one distance for each vehicle movement}{\path{phase_1/scoping.tex}}{\texttt{b3a22260f}}
 \tabend
 

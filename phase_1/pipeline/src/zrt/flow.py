@@ -49,8 +49,8 @@ from .builder import ApplierRegistry, BuildError, RunBuilder, RunFolder
 from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, MetricRecord, Model,
                    PersonalSettings, Profile, RunFile, RunRecord, RunSettings, SearchResult, Strategy, dump_yaml,
                    from_yaml_text, load_yaml, write_text_atomic, zone_problems)
-from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
-from .hosts import Host, files_are_here
+from .executor import ExecutorError, JobHandle, Orchestrator, RunExecutor, clean_message
+from .hosts import HOST_ERRORS, Host, files_are_here
 from .metrics import MetricExtractor, RunOutputs, provider_problems
 from .report import ReportBuilder, report_after_experiment, report_problems
 from .reproducibility import library_versions, platform_changes, platform_record, run_seed
@@ -712,7 +712,11 @@ class ExperimentFlow:
             submitted.append(handle.job_id)
             self._save_reference_job(handle.job_id)
 
-        record = self.orchestrator.run_all([built], on_submit=on_submit)[0]
+        try:
+            record = self.orchestrator.run_all([built], on_submit=on_submit)[0]
+        except ExecutorError as exc:        # no record: the next call submits it
+            raise RuntimeError(f"the reference run {self.reference_id} is not submitted: {exc}. Start the same command "
+                               f"again later") from exc
         self._save_record(record)
         if submitted:
             self._save_reference_job(submitted[0], done=True)
@@ -767,6 +771,7 @@ class ExperimentFlow:
 
         results: dict[int, Evaluation] = {}
         folders: dict[int, RunFolder] = {}
+        unbuilt: dict[int, Exception] = {}      # the host failed: failed or kept, as the submissions decide
         for i, run in enumerate(runs):
             try:
                 self._retire_cache(run.run_id)
@@ -774,6 +779,9 @@ class ExperimentFlow:
             except BuildError as exc:
                 log.warning("run %s cannot be built: %s", run.run_id, exc)
                 results[i] = self._failed(run, str(exc), profiles[i].seed)[1]
+            except HOST_ERRORS as exc:
+                log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
+                unbuilt[i] = exc
             except Exception as exc:  # a failure while building one run must not stop the experiment
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
                 results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}", profiles[i].seed,
@@ -781,7 +789,7 @@ class ExperimentFlow:
             if i in results:
                 batch.runs[i].evaluation = results[i]
         self._save_pending(batch)
-        return self._run_batch(batch, runs, folders, results, reference)
+        return self._run_batch(batch, runs, folders, results, reference, unbuilt=unbuilt)
 
     def _save_pending(self, batch: PendingBatch) -> None:
         dump_yaml(batch, self.pending_path)
@@ -789,7 +797,8 @@ class ExperimentFlow:
     def _run_batch(self, batch: PendingBatch, runs: list[RunFile], folders: dict[int, RunFolder],
                    results: dict[int, Evaluation], reference: RunOutputs,
                    handles: dict[str, JobHandle] | None = None,
-                   ended: dict[int, RunRecord] | None = None) -> list[Evaluation]:
+                   ended: dict[int, RunRecord] | None = None,
+                   unbuilt: dict[int, Exception] | None = None) -> list[Evaluation]:
         """Run the folders of a batch, record each run as it ends, then append the batch to the evaluations.
 
         `results` holds the evaluations already known, by position in the batch. `handles` maps the run id of a
@@ -797,6 +806,11 @@ class ExperimentFlow:
         final records that an earlier process left, by position. The batch is appended to evaluations.yaml in the
         order of its profiles, and pending.yaml is marked done after that. When the outputs of a run cannot be read,
         the other runs are settled first; then RuntimeError names the runs, and pending.yaml keeps the batch.
+
+        `unbuilt` holds, by position, the errors of the host for the runs whose folder could not be built. When a job
+        of the batch is known, these runs are recorded as failed. When the host or Slurm refuses every job, or no job
+        is known and a folder could not be built, RuntimeError is raised and the batch is kept: its runs without an
+        evaluation and without a job stay in pending.yaml, and a later call submits them.
         """
         defs = self.definitions
         objective_names = [m.name for m in defs.objectives()]
@@ -831,15 +845,36 @@ class ExperimentFlow:
         order = sorted(i for i in folders if i not in ended)
         known = handles or {}
         old = {k: known[folders[i].run_id] for k, i in enumerate(order) if folders[i].run_id in known}
-        records = (self.orchestrator.run_all([folders[i] for i in order], on_record=on_record,
-                                             on_submit=on_submit, handles=old) if order else [])
+        unbuilt = unbuilt or {}
+        records: list[RunRecord] = []
+        kept = None                   # why no job can be submitted: the batch is then kept
+        if order:
+            try:
+                records = self.orchestrator.run_all([folders[i] for i in order], on_record=on_record,
+                                                    on_submit=on_submit, handles=old)
+            except ExecutorError as exc:
+                kept = str(exc)
         for i, record in zip(order, records):
             if i not in results:      # the callback of the orchestrator did not settle this run
                 settle_or_keep(i, record)
+        if kept is None and unbuilt and not any(r.job_id for r in batch.runs):
+            first = unbuilt[min(unbuilt)]
+            kept = f"{type(first).__name__} while building: {first}"
+        if kept is None:              # after the runs: a stop before this point builds these folders again
+            for i, exc in unbuilt.items():
+                results[i] = self._failed(runs[i], f"{type(exc).__name__} while building: {exc}",
+                                          batch.runs[i].profile.seed, MAX_ERROR_LENGTH)[1]
+                batch.runs[i].evaluation = results[i]
+                self._save_pending(batch)
+        problems = []
         if errors:
             reasons = "; ".join(f"{run_id}: {type(exc).__name__}: {exc}" for run_id, exc in errors.items())
-            raise RuntimeError(f"the outputs of the runs {', '.join(errors)} cannot be copied or read ({reasons}): "
-                               f"start the same command again; it evaluates these runs without new jobs")
+            problems.append(f"the outputs of the runs {', '.join(errors)} cannot be copied or read ({reasons}): "
+                            f"start the same command again; it evaluates these runs without new jobs")
+        if kept is not None:
+            problems.append(f"{kept}. The batch is kept: start the same command again later, it submits the same runs")
+        if problems:
+            raise RuntimeError(". ".join(problems))
         new = [results[i] for i in range(len(runs))]
         self.evaluations.extend(new)
         self._save_evaluations()
@@ -867,11 +902,12 @@ class ExperimentFlow:
             log.warning("the record of run %s cannot be read: %s", folder.run_id, exc)
         return None
 
-    def _is_built(self, folder: RunFolder, run: RunFile) -> bool:
+    def _is_built(self, folder: RunFolder, run: RunFile, *, whole: bool) -> bool:
         """Whether the run folder is the whole folder of `run`.
 
         The builder writes build_info.yaml last, so a folder without it is partial. The run file must have the knobs
-        and the seed of `run`: a folder of an earlier run with the same id does not count.
+        and the seed of `run`: a folder of an earlier run with the same id does not count. With `whole`, the run file
+        must equal `run` in every field, so that a run without a job gets the present settings.
         """
         if not (self.host.exists(folder.build_info_file) and self.host.exists(folder.run_file)):
             return False
@@ -880,6 +916,8 @@ class ExperimentFlow:
             found = from_yaml_text(text, RunFile)
         except (ValueError, yaml.YAMLError):
             return False
+        if whole:
+            return found == run
         return ((found.run_id, found.municipality, found.operator, found.scenario.people_knobs, found.settings.seed)
                 == (run.run_id, run.municipality, run.operator, run.scenario.people_knobs, run.settings.seed))
 
@@ -888,9 +926,10 @@ class ExperimentFlow:
 
         A run with an evaluation in the file keeps it. A run with a final record of its job is evaluated from that
         record. A run with a job id is polled until its job ends. A run without a job is submitted now. A run folder
-        that is not the whole folder of its run (`_is_built`) is moved aside and built again; its job, if it has one,
-        is cancelled and the run is submitted again. The run ids of the batch are the ones it had, in the order of
-        its profiles.
+        that is not the whole folder of its run (`_is_built`; without a job, also one with other settings) is moved
+        aside and built again; its job, if it has one, is cancelled and the run is submitted again. The run ids of the
+        batch are the ones it had, in the order of its profiles. An error of the host while a folder is checked or
+        built stops with RuntimeError: pending.yaml keeps the batch, and a later call finishes it.
         """
         batch = self._pending
         if batch is None:
@@ -910,7 +949,7 @@ class ExperimentFlow:
                 folders[i], ended[i] = folder, record
                 continue
             try:
-                built = self._is_built(folder, run)
+                built = self._is_built(folder, run, whole=job_id is None)
                 if not built or job_id is None:                 # built or submitted anew: no old outputs
                     self._retire_cache(run.run_id)
                 if not built:                                   # no folder, a partial one or one of another run
@@ -919,6 +958,9 @@ class ExperimentFlow:
                         batch.runs[i].job_id = None
                         self._save_pending(batch)
                     folder = self.builder.build(run, self.domains, overwrite=True)
+            except HOST_ERRORS as exc:     # its job may run well: record nothing
+                raise RuntimeError(f"the host does not answer ({type(exc).__name__}: {exc}). The batch is kept: start "
+                                   f"the same command again later") from exc
             except Exception as exc:
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
                 results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}",
