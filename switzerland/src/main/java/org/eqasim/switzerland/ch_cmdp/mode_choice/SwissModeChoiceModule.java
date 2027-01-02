@@ -36,6 +36,7 @@ import org.eqasim.switzerland.ch_cmdp.utils.pricing.inputs.PricingDescriptionRea
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.SwissCarCostModel;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.SwissParkingCostModel;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.SwissPtCostModel;
+import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.SwissPtIncentiveCostModel;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.costs.SwissWeissCarCostModel;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.parameters.SwissCmdpModeParameters;
 import org.eqasim.switzerland.ch_cmdp.mode_choice.parameters.SwissCostParameters;
@@ -98,7 +99,10 @@ public class SwissModeChoiceModule extends AbstractEqasimExtension {
 		bindUtilityEstimator(WALK_ESTIMATOR_NAME).to(SwissWalkDetailedUtilityEstimator.class);
 		bindUtilityEstimator(CP_ESTIMATOR_NAME).to(SwissCarPassengerDetailedUtilityEstimator.class);
 
-		bindCostModel(PT_COST_MODEL_NAME).to(SwissPtCostModel.class);
+		// The PT price is the fare of SwissPtCostModel minus the incentive (0 by default: the price is the fare).
+		// MATSim injects only classes that a module binds, so the fare model needs its own binding.
+		bindCostModel(PT_COST_MODEL_NAME).to(SwissPtIncentiveCostModel.class);
+		bind(SwissPtCostModel.class);
 
 		bind(SwissPersonPredictor.class);
 		bind(CarPassengerPredictor.class);
