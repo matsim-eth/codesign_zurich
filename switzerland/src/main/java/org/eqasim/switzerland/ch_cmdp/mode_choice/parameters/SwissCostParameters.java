@@ -16,6 +16,9 @@ public class SwissCostParameters implements ParameterDefinition {
 
 	public double ptRegionalRadius_km = 0.0;
 
+	// The incentive of the municipality for one PT trip: paid up to the fare of the trip
+	public double ptTripIncentive_CHF = 0.0;
+
 	public static SwissCostParameters buildDefault() {
 		SwissCostParameters parameters = new SwissCostParameters();
 		// car
