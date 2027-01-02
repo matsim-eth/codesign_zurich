@@ -2,8 +2,9 @@
 
 `zrt` is a Python package. It takes an experiment from its files to its result. It builds the run folders of the
 simulation. It sends the runs to Euler (the ETH cluster) with Slurm (the job scheduler of Euler). It reads the
-outputs, computes the metrics, and searches for good policies. It also gives a command line, `zrt`. The package
-never contains a metric or a model value. The metric owners write small objects, and the package calls them.
+outputs, computes the metrics, and searches for good policies. It also gives a command line, `zrt`. The core of the
+package never contains a metric or a model value. The owners write small objects for them, and the core calls them
+(section 4).
 
 The values in the examples are made up. They are not decisions of the study. Run every command in this file from
 the folder `phase_1/pipeline` of the repository, unless the text says another place.
@@ -18,9 +19,10 @@ the folder `phase_1/pipeline` of the repository, unless the text says another pl
 | executor | `zrt.executor` | writes the Slurm job script, submits it, follows it, writes the run record; runs many jobs at once | Run executor |
 | metrics | `zrt.metrics` | calls the providers of the metric owners and applies the scheme of `scoping.tex` | Metric extraction |
 | search | `zrt.search` | the nested Bayesian search with BoTorch | Search driver |
-| municipality | `zrt.municipality` | the tax and the subsidy of the municipality, and a check of their forms against the knob domains | Interfaces of the code changes, Money flows |
+| municipality | `zrt.municipality` | the tax and the subsidy of the municipality, each with a check of its form against the knob domains | Interfaces of the code changes, Money flows |
 | flow | `zrt.flow`, `zrt.report` | drives one experiment: checks, reference run, runs, metrics, search; calls the report builder | Experiment flow, Report builder (the hook only) |
 | container | `zrt.container` | runs an experiment in a container image, so that every computer gives the same result | Search driver, *Container* |
+| test game | `zrt.game` | replaces the simulation by a synthetic game with a known answer, to test the search and the flow (section 3.5) | Test game |
 | command line | `zrt.cli` | the command `zrt` | none (a tool of the pipeline) |
 | reproducibility | `zrt.reproducibility` | fixes the numerical settings of the libraries; records the platform and the versions | Search driver (*Same arithmetic*), Experiment flow (*Platform of a search*) |
 
@@ -30,7 +32,8 @@ Every step below has three parts: the command, the place where you run it, and a
 
 ### 1.1 On a work computer (Git Bash)
 
-- Needs Python 3.10 or newer. Check: `python --version` prints 3.10 or higher.
+- Needs Python 3.10, 3.11, 3.12 or 3.13: the fixed versions of numpy and SciPy (`constraints.txt`) have no ready
+  package for a later Python. Check: `python --version` prints one of the four.
 - Place: Git Bash, in the folder `phase_1/pipeline`.
 
 ```bash
@@ -39,7 +42,13 @@ source .venv/Scripts/activate
 pip install -c constraints.txt -e ".[search,dev]"
 ```
 
-On macOS or Linux, use `source .venv/bin/activate` as the second line. Git ignores the folder `.venv`.
+On macOS or Linux, the first two lines are `python3 -m venv .venv` and `source .venv/bin/activate`. If
+`python3 --version` prints another version than these four, use the command of one of them, for example `python3.13`.
+Git ignores the folder `.venv`.
+
+On a Mac with an Intel processor, the third line fails: the fixed version of PyTorch has no ready package for it
+(checked on 1 Jan 2027). Install without the search there: `pip install -c constraints.txt -e ".[dev]"`. Then run a
+search in the container, with the option `--container` (section 3.6).
 
 Check: `zrt --help` prints the list of commands.
 
@@ -80,6 +89,8 @@ cp phase_1/settings.template.yaml phase_1/settings.local.yaml
     files of the test game (section 3.5) and, on Euler, for the container image (section 3.6). The default is
     `~/.cache/zrt`. The folder must be outside every git repository: the raw outputs come from the confidential model
     and must never be committed. With `--host euler`, `zrt experiment` refuses a folder inside a repository.
+  - These two folders may hold `~` or a variable, for example `$HOME`. A variable that is not set stops the command with
+    its name.
   - `jar_path` (optional): the jar of the model, as a path on Euler. The clone of the repository on Euler may have
     another name than `codesign_zurich`. Then set `jar_path` to match.
 - Check, from `phase_1/pipeline`: `zrt settings` lists each key as `set`, `not set` or `default`; for
@@ -106,17 +117,18 @@ Do this only when the flow itself runs on Euler (section 3.3). Place: your own S
 
 The package gets a clone of its own. The clone that built the jar must stay at the code version of the runs,
 because the run executor checks it before every job; the package may be newer. The commands below make a small
-clone that holds only the files directly in `phase_1` and the package (about 3 MB). They work with the git of Euler
-(2.34); keep the `init` line, because this version accepts `--cone` only there.
+clone that holds only the files directly in `phase_1`, the package and the zones of the service area (about 6 MB). They
+work with the git of Euler (2.34); keep the `init` line, because this version accepts `--cone` only there.
 
 ```bash
 git clone --depth 1 --branch cmdp_codesign --filter=blob:none --sparse https://github.com/matsim-eth/codesign_zurich.git $HOME/zrt_code
 git -C $HOME/zrt_code sparse-checkout init --cone
-git -C $HOME/zrt_code sparse-checkout set phase_1/pipeline
+git -C $HOME/zrt_code sparse-checkout set phase_1/pipeline phase_1/geodata
 ```
 
-Check: `ls $HOME/zrt_code/phase_1` lists `pipeline` and `settings.template.yaml`. Do not change the sparse checkout
-later: git then removes the ignored files of the folders that leave it, your settings file included.
+Check: `ls $HOME/zrt_code/phase_1` lists `geodata`, `pipeline` and `settings.template.yaml`. If a clone lacks
+`geodata`, add it: `git -C $HOME/zrt_code sparse-checkout add phase_1/geodata`. Do not take a folder out of the sparse
+checkout later: git then removes its ignored files, your settings file included.
 
 Then the Python environment. The two `module load` commands are separate lines on purpose. A pipe or a combined
 line can lose the loaded modules (`phase_1/requirements.md`, *If a step fails*). The first `pip` line installs the
@@ -164,17 +176,20 @@ Without them, they are skipped.
 
 Give another settings file with `--settings FILE` before the command name. `zrt validate`, `zrt container build` and
 `zrt report --experiments-root` use no personal setting and work without the file.
-The option `--host` is `euler` (default) or `local` (`zrt experiment` and `zrt extract` also take `game`, section 3.5).
-Write it after the command name. Add `-v` before the command name to see progress messages. A command that fails prints
-`error: ...` and exits with code 1. An error in the command line itself, such as an unknown option, exits with code 2.
+The option `--host` says where the runs are. `euler` (default): on Euler, which your computer reaches over SSH. `local`:
+on the computer where you type the command. Use `local` on Euler itself (section 3.3); a work computer has no Slurm to
+start a run. `zrt experiment` and `zrt extract` also take `game`, for the test game (section 3.5).
+Write the option after the command name. Add `-v` before the command name to see progress messages. A command that fails
+prints `error: ...` and exits with code 1. An error in the command line itself, such as an unknown option, exits with
+code 2.
 
 | Command | What it does | Example |
 |---|---|---|
 | `zrt settings` | shows which personal settings are set | `zrt settings` |
-| `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment` | `zrt validate experiment examples/experiment.yaml` |
+| `zrt validate KIND FILE` | checks the format of a file; KIND is `run`, `domains`, `metrics` or `experiment`. For `experiment`, it also checks the knob values of the profiles and calls the checks of the providers (section 4.3). It starts no run | `zrt validate experiment examples/experiment.yaml` |
 | `zrt build RUN_FILE` | builds the run folder on the host; `--domains FILE` also checks the knob values against the domains; `--overwrite` moves an old folder to `<run id>.prev-<UTC time>` beside it and builds a new one | `zrt build examples/run_file_robotaxi.yaml` |
-| `zrt submit RUN_FOLDER` | submits the job of a built folder; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
-| `zrt run RUN_FILE` | builds, submits and waits | `zrt run examples/run_file_robotaxi.yaml` |
+| `zrt submit RUN_FOLDER` | submits the job of a built folder, or uses the job of this folder that already waits or runs; `--wait` waits and writes the run record | `zrt submit --wait '$HOME/zrt_runs/example-pilot/example-r0001'` |
+| `zrt run RUN_FILE` | builds, submits and waits; takes `--domains` and `--overwrite` as `zrt build` does | `zrt run examples/run_file_robotaxi.yaml` |
 | `zrt experiment EXPERIMENT_FILE` | checks the experiment, runs the reference run, then the profiles (a pilot) or the search; writes the results to the results folder | `zrt experiment examples/experiment.yaml` |
 | `zrt extract EXPERIMENT_FILE` | computes the metrics of the completed runs of an experiment again, with changed metric definitions (section 3.7) | `zrt extract examples/experiment.yaml` |
 | `zrt container build` | builds the container image on this computer (section 3.6); `--wheels FOLDER` takes the packages from a folder; `--sif FOLDER` also writes the image as one file for Euler | `zrt container build` |
@@ -184,6 +199,10 @@ Write it after the command name. Add `-v` before the command name to see progres
 - `zrt submit` needs a folder that `zrt build` made. Run `zrt build examples/run_file_robotaxi.yaml` first. The
   folder must be `<runs_root>/<experiment>/<run id>`. Use your own `runs_root` in the example; `$HOME/zrt_runs` is
   only an example. A folder at another place is refused.
+- Before you build a run, set `code_version` in its run file to the commit of your jar. This command prints it, in your
+  SSH session on Euler: `git -C $HOME/codesign_zurich rev-parse --short=9 HEAD`. The run executor compares the two, and
+  stops when they differ. It reads the copy of the run file in the run folder: after a change of `code_version`, build
+  the folder again, with `--overwrite`. The example files hold the commit of an older jar.
 - Checks. `zrt validate` prints `OK: <file> is a valid <kind> file`. `zrt build` prints `built <folder>`. `zrt run`
   and `zrt submit --wait` print `run <id>: completed`. `zrt report` prints `report built: <path>`.
 - `zrt build`, `zrt run` and `zrt experiment` also take `--applier PACKAGE.MODULE:NAME`, once for each knob applier
@@ -192,8 +211,9 @@ Write it after the command name. Add `-v` before the command name to see progres
   stops with a message. When you run the same experiment again with an input file that changed, it stops with
   the message "the inputs changed since the experiment started"; `--overwrite` replaces the stored copies. The
   evaluations already stored are kept, and they were computed with the old inputs. The reference run runs again
-  when its scenario or its settings changed (of the resources, only `cpus` counts). To compute the
-  metrics of finished runs again with new definitions, use `zrt extract` (section 3.7). The inputs are
+  when its scenario or its settings changed (of the resources, only `cpus` counts), or when its outputs are missing
+  (section 3.2). To compute the metrics of finished runs again with new definitions, use `zrt extract` (section 3.7).
+  The inputs are
   checked once, at the start of the command. With `--host game`, the game file `game.yaml` is an input too. When a
   search goes on after a stop, on another platform or with other versions, it also stops; `--accept-platform` lets it
   go on (section 3.2). `--container` runs the experiment in the container (section 3.6).
@@ -202,8 +222,13 @@ Write it after the command name. Add `-v` before the command name to see progres
   A config without this parameter, such as that of the test game, is not checked.
 - An experiment file has `profiles` (a pilot) or `search`, not both. A file with neither is refused. Check:
   `zrt validate experiment FILE` prints `OK`.
-- A run whose submission fails also leaves a run record with the status `failed`, with `zrt run`,
-  `zrt submit --wait` and `zrt experiment`.
+- A run whose submission fails also leaves a run record with the status `failed`, with `zrt run` and
+  `zrt submit --wait`; the record of an earlier job in the folder stays as it is. `zrt experiment` tries the submission
+  again. When no job can be submitted, it stops and keeps the runs that wait (section 3.2).
+- A run folder never has two jobs at a time. So after a stop of `zrt run` or `zrt submit --wait`, for example a closed
+  laptop, `zrt submit --wait RUN_FOLDER` goes on waiting for the job that waits or runs. If the job has ended already,
+  the command submits a new one, and the run is simulated again. When you build a folder again while its old job waits
+  or runs, the next submission cancels the old job.
 - The iterations: `iterations` of the run settings is the number of iterations of a run. Without it, a run has 41
   iterations, 0 to 40, like the supplier's stored run.
 - The seed: `seed` of the run settings of an experiment is the base seed. Each run of the experiment, the reference
@@ -250,10 +275,13 @@ Write it after the command name. Add `-v` before the command name to see progres
      of its experiment. The message names the fields that differ;
    - an output that a metric provider needs is not matched by `outputs_to_keep` (bash globs relative to the output
      folder, as the job uses them: `*` does not cross `/`, so `*.csv` does not match `ITERS/it.1/x.csv`);
+   - a provider cannot be loaded, or its check (section 4.3) finds a wrong form or a wrong parameter in the metric
+     definitions. The message names the metric or the money flow, and the provider;
    - the zones file is missing or broken, or a choice of `service_area` is not the name of one of its zones; or the
      form of `service_area` is `streets`;
-   - the service area of a search can be empty, and the domain of `fleet_size` does not contain 0: with an empty
-     service area there is no robotaxi service, so the only fleet is 0. The search then makes one run for this policy;
+   - the service area of a search can be empty (a `service_area` without a `fixed_value` always can), and the domain of
+     `fleet_size` does not contain 0: with an empty service area there is no robotaxi service, so the only fleet is 0.
+     The search then makes one run for this policy;
    - a profile of a pilot makes no valid run file, for example an empty service area with a positive fleet, or has a
      knob outside its domain. The message names the number of the profile;
    - the check of an applier (section 4.1) refuses a value, for example a wrong name in `service_type`. For a pilot,
@@ -262,12 +290,16 @@ Write it after the command name. Add `-v` before the command name to see progres
      undefined);
    - the `money_flows` of a search lack the entry of one of the five money flows (section 4.3);
    - the `delta` of a search does not have one number for each objective;
+   - the `reserve` of a search is not smaller than its `budget_runs`, or a knob of the type `placement` has no
+     `fixed_value`: a search cannot choose a placement rule;
    - a search needs PyTorch and BoTorch, and one of them cannot be imported;
    - with `--host euler`, the cache folder is inside a git repository;
    - the flow runs as a Slurm job on Euler, on the public share, and a run asks for more than 47 cores.
 2. **The reference run**, once. It has no robotaxi and no knob of the municipality or of the operator. Its record
-   is reused later only if its status is `completed`, its outputs exist and its run file holds the present scenario
-   and settings (of the resources, only `cpus` counts).
+   is reused later only if its status is `completed`, its output folder still holds files or there is a local copy of
+   them, and its run file holds the present scenario and settings (of the resources, only `cpus` counts).
+   When the run folder is gone and the local copy is there, the command cannot compare the settings: it warns and uses
+   the copy. This holds for the runs of a pilot too.
    Its job is recorded in `reference_job.yaml` when it is submitted: after a stop, the next call waits for that
    job instead of submitting a second one.
 3. **A pilot** runs the profiles of the file. **A search** runs the batches of its driver.
@@ -288,14 +320,14 @@ required.
 |---|---|---|
 | `epsilon` | required | the tolerance of the ε-best responses of the operator, in the unit of the profit; 0 or more |
 | `budget_runs` | required | the number of runs of the search, without the reference run; 1 or more |
-| `initial_policies` | 6 | the number of policies of the first design; 1 or more |
+| `initial_policies` | 6 | the number of policies of the first design; 1 or more. The design has fewer when the budget without the reserve is too small for it |
 | `initial_responses` | 3 | the number of operator responses for each policy of the first design; 1 or more |
 | `batch_policies` | 2 | the number of new policies in each later batch; 1 or more |
 | `batch_responses` | 2 | the number of operator responses for each policy of a later batch; 1 or more |
 | `seed` | 0 | the seed of the random numbers of the search |
-| `delta` | none | the tolerances on the objectives, one positive number each; without them, the front is P_ε |
+| `delta` | none | the tolerances on the objectives, one positive number each; without them, the front is P_ε, for tests only |
 | `feasibility_level` | 0.95 | the probability for the constraints (see below); more than 0 and less than 1 |
-| `reserve` | 0 | the last runs of the budget, which repeat the worst responses of the front; 0 or more |
+| `reserve` | 0 | the last runs of the budget, with new seeds at the estimated worst responses of the front; 0 or more, and less than `budget_runs` |
 | `hv_approx_min_objectives` | 4 | from this number of objectives, qLogNEHVI is approximate; 1 or more |
 | `hv_alpha` | none | the level of this approximation, 0 or more; without it, BoTorch's value, at least 1e-3 |
 
@@ -312,7 +344,7 @@ The results folder holds:
 | `experiment_entry.yaml` | id, purpose, settings, epsilon, status, the runs so far, the paths of the input copies |
 | `inputs/experiment.yaml`, `inputs/knob_domains.yaml`, `inputs/metric_definitions.yaml` | byte-for-byte copies of the experiment file, the knob domains and the metric definitions, made before the first run |
 | `evaluations.yaml` | every evaluation so far |
-| `pending.yaml` | the batch being run: its runs, profiles and job identifiers |
+| `pending.yaml` | the batch being run: its runs, profiles and job identifiers, and the evaluations of the runs that have ended |
 | `inputs/zones.geojson` | the copy of the zones file, if the experiment file names one |
 | `inputs/game.yaml` | with `--host game` only: the copy of the game file |
 | `flow.lock` | exists only while the command runs: its process id and start time (UTC) |
@@ -336,22 +368,67 @@ submitted again always gets a new copy.
 If the command stops (a crash, a closed laptop), run **the same command again**. The flow reads
 `evaluations.yaml`. A pilot skips the profiles that already completed. A search counts the earlier evaluations in
 its budget and uses them in its models. New runs get new identifiers: the numbers continue after the highest one
-in the results folder, and an identifier is never used twice. In a pilot, a profile that failed is run again under
-a new identifier. In a search, a failed run stays failed and counts in the budget. A run that cannot be built gives
-a failed run, not a crash.
+in the results folder, and an identifier is never used twice. In a pilot, a profile whose simulation failed is run
+again under a new identifier. In a search, a failed run stays failed and counts in the budget. A run that cannot be
+built, for example because an applier refuses its knob value, gives a failed run, not a crash.
 
-**Outputs that cannot be read.** When the outputs of a completed run cannot be copied or read, the flow stops with a
-message that names the run. Run the same command again: it goes on without a new run. When the output folder of a
-run does not exist, the run counts as failed.
+**A short interruption of the connection.** When a call to Euler fails while the flow checks or builds a run folder,
+submits a run or copies its outputs, the flow tries it again once a minute, 10 times in all. When a copy still fails, the
+flow goes on with the other runs of the batch, and tries the copy again in the same way after them. So an interruption
+of some minutes makes no run fail and does not stop the flow. The first failure prints a warning with the reason. When
+the connection goes silent in the middle of a call, the call ends after about 2 minutes, and counts as failed. Only the
+first calls of a command, before it checks or builds a run folder, have no second try: run the command again.
+
+**No job can be submitted.** When Euler does not answer for a longer time, or refuses every job that still waits, the
+flow stops with the reason and keeps the batch. No run counts as failed for this, and a search loses nothing of its
+budget. Remove the cause, or wait until Euler answers, and run the same command again: it submits the runs that wait,
+under the same identifiers. If the flow runs as a job on Euler (section 3.3), send its job script again.
+
+- As long as another job of the batch waits or runs, the flow goes on trying, without a limit. Without such a job, it
+  stops after 10 tries in a row, about 10 minutes.
+- The runs of the batch that have ended keep their results. The next call does not simulate them again.
+- An error of the scenario copy, for example another model tag or a missing config, is in every run of the experiment. So
+  no run fails for it: the flow stops at once and keeps the batch. Correct the copy, and run the same command again.
+- An error that belongs to one run, such as a value that the job script refuses or an error of an applier, always makes
+  this run fail, at the first try. It does not stop the flow.
+- When the cause is a run setting of the experiment file, for example a wrong `code_version` or a wrong `share` in
+  `resources`, do not wait for the 10 tries: stop the command with Ctrl-C, correct the setting, and add `--overwrite` to
+  the command. The kept runs are then built again with the new settings, under the same identifiers. Do not wait either
+  when the first warning names a variable of `scenario_dir` or `jar_path` that is not set on Euler: correct it, and run
+  the same command again, without `--overwrite`.
+- When the answer of `sbatch` is lost, the job may run although the flow counts the run as not submitted. So the flow
+  asks Slurm for a job of the same run folder that waits or runs, at the next polls and before each submission, and it
+  uses this job. If the folder has been built again since, the flow cancels the job and submits a new one.
+- When Euler does not answer while the flow checks the run folders of an interrupted batch, the flow also stops after
+  the 10 tries. It leaves the batch as it is, and the jobs go on. Once the flow waits for these jobs, the limit of 24
+  hours holds (*A lost connection while jobs run*, below).
+
+**A metric that failed, in a pilot.** A run also counts as failed when its simulation completed but an objective, a
+constraint or a money flow is missing, for example after an error in the code of a provider. Correct the code and run
+the same command again. The flow then evaluates this run again from the outputs that it kept, under the same
+identifier. It submits no job, and it replaces the `metric_record.yaml` and the evaluation of this run. Check: the last
+line names no failed run.
+
+- The completed runs stay as they are. If your correction changes their values too, or if only a diagnostic metric was
+  missing, compute the metrics of every run again with `zrt extract` (section 3.7).
+- The flow simulates the profile again, under a new identifier, when its outputs are gone (the output folder does not
+  exist or holds no file, and there is no local copy), or when the scenario or the settings of the run have changed (of
+  the resources, only `cpus` counts).
+- To simulate the profile again although its outputs are there, give it a `seed` in the experiment file and add
+  `--overwrite` to the command.
+
+**Outputs that cannot be read.** When the outputs of a completed run still cannot be copied or read after all these
+tries, the flow stops with a message that names the run. Run the same command again: it goes on without a new run. When
+the output folder of a run does not exist or holds no file, and there is no local copy, the run counts as failed.
 
 **A new version of `zrt`.** Finish an experiment with the version of the package that started it: do not update your
 branch (`git pull`) before its last run has ended. A new version can give the runs other seeds or other run files, and
 the flow then submits the reference run and the open runs again. A search stops by itself in this case (see *Another
 platform* below); a pilot does not.
 
-**A lost connection.** A command that waits for a job asks Slurm for its state once a minute. A poll that fails is
-repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed. An error that does not come
-from the host, such as a run file that is not valid, ends the run after 10 failures in a row.
+**A lost connection while jobs run.** A command that waits for a job asks Slurm for its state once a minute. A poll that
+fails is repeated. After 24 hours of failures in a row, the job is cancelled and recorded as failed. An error that does
+not come from the host, such as a run file that is not valid, ends the run after 10 failures in a row.
 
 **The lock.** Only one command runs on a results folder at a time. At its start, `zrt experiment` creates the file
 `flow.lock` in the results folder. It removes the file at its end, also after an error or Ctrl-C. If the file exists,
@@ -365,8 +442,9 @@ rm <results folder>/flow.lock
 
 Then run the command again.
 
-**Another platform.** A search goes on only on the platform that started it: the same operating system, processor type,
-library versions and code of `zrt`. If one of them has changed, the command stops before it submits a run and names
+**Another platform.** A search goes on only on the platform that started it: the same operating system, the same type of
+processor (`x86-64` or ARM; the model of the processor does not count), and the same library versions and code of `zrt`.
+If one of them has changed, the command stops before it submits a run and names
 the changes, because the later runs may differ from those of an uninterrupted search. The results stay as they are.
 You have three ways to go on:
 
@@ -377,17 +455,20 @@ You have three ways to go on:
 
 The flow writes `pending.yaml` before it runs a batch: the run identifiers and profiles of the batch, the job
 identifier of each run once it is submitted, and the evaluation of each run once it has ended. A run that ended
-is never run again. One stop is an exception: a stop between the submission of a job and the record of its
-identifier makes the next call submit that run again. When the command stops inside a batch, the next call finishes
-that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits the runs that were
-not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then the search goes
-on.
+is never run again. There is one exception: a job whose identifier the flow does not know, because the command stopped
+just after the submission, or because the answer of `sbatch` was lost. The flow then looks for the job. It uses the job
+if it still waits or runs; if the job has ended, it submits the run again. After such a stop, the reference run is
+always built and submitted again. When the command stops inside a batch,
+the next call finishes that batch first: it evaluates the runs that ended, waits for the jobs that still run, submits
+the runs that were not submitted, and appends the whole batch to `evaluations.yaml` in the order of its profiles. Then
+the search goes on.
 
 In this resume, a run counts as built only when its folder has `build_info.yaml`, which the builder writes last,
-and its `run_file.yaml` has the knobs and the seed of the run. Any other folder is moved to
-`<run id>.prev-<UTC time>` beside it, and the run is built again. If such a run already had a job, the job is
-cancelled and the run is submitted again. A run record counts only if it belongs to the job of the batch. So an old
-folder with the same run identifier never gives its metrics to a new profile.
+and its `run_file.yaml` has the knobs and the seed of the run. For a run without a job, the whole `run_file.yaml` must
+be the present one. Any other folder is moved to `<run id>.prev-<UTC time>` beside it, and the run is built again. If
+such a run already had a job, the job is cancelled and the run is submitted again. A run record counts only if it
+belongs to the job of the batch. So an old folder with the same run identifier never gives its metrics to a new
+profile.
 
 The search draws its random numbers from its seed and the number of evaluations so far, so a stopped and
 resumed search gives the result of an uninterrupted one with the same seed. Every checkpoint file is written to a
@@ -429,18 +510,35 @@ python -m zrt -v experiment $HOME/<your folder>/my_experiment.yaml --host local
     48, the first run waits forever: `squeue -u $USER -o "%i %j %T %r"` shows the reason
     `QOSMaxCpuPerUserLimit`. Runs of 47 cores run one at a time; n runs at a time need at most 47/n cores each,
     rounded down.
-- **On Euler, inside `tmux`, on a login node** (not tested). Place: your SSH session on Euler, after section 1.4.
+- **On Euler, inside `tmux`, on a login node** (tested on 1 Jan 2027 with the test game). Only for a small experiment:
+  the login nodes are for light tasks, and a search is heavy for them. Place: your SSH session on Euler, after
+  section 1.4. Euler has 50 login nodes, and each new login can reach another one. A `tmux` session stays on the node
+  where you start it. So note the name of the node first:
 
 ```bash
+hostname                                    # the name of the node, for example eu-login-09
 tmux new -s zrt
-source $HOME/zrt-venv/bin/activate          # after the two module load lines
-cd $HOME/zrt_code/phase_1/pipeline
-zrt experiment my_experiment.yaml --host local
 ```
 
-  Leave with `Ctrl-b` then `d`. Come back later with `tmux attach -t zrt`. Check: after you reattach, the
-  command still runs, and the results folder grows. BoTorch is heavy for a login node, so keep the search small
-  there.
+  Then, inside the session:
+
+```bash
+module load stack/2024-06 gcc/12.2.0
+module load python/3.11.6
+source $HOME/zrt-venv/bin/activate
+cd $HOME/zrt_code/phase_1/pipeline
+zrt -v experiment $HOME/<your folder>/my_experiment.yaml --host local
+```
+
+  Leave with `Ctrl-b` then `d`. To come back, log in from your work computer to the same node, then attach:
+
+```bash
+ssh -o HostKeyAlias=euler.ethz.ch <your euler_user>@<name of the node>.euler.ethz.ch
+tmux attach -t zrt
+```
+
+  All login nodes have the key of `euler.ethz.ch`; the option makes SSH compare the node with this key. Check: after
+  you attach again, the command still runs, and the results folder grows. At the end, `exit` closes the session.
 
 The results of an experiment on Euler stay in `results_store_dir` on Euler. The README of the results store says
 how they enter the store.
@@ -456,8 +554,9 @@ stops and asks for at most 47 (section 3.3).
 
 The test game replaces the MATSim run by a small synthetic mode-choice model with a closed-form expected outcome
 (`phase_1/spec.tex`, *Test game*). It tests the experiment flow and the search driver without Euler. All numbers are
-invented. The real flow, builder, executor, metric core and search driver run; only the cluster is played by
-`zrt.game.host.GameHost`, and the metric owners' providers by `zrt.game.providers`.
+invented. The real flow, builder, executor, metric core and search driver run. Only three parts are replaced: the
+cluster by `zrt.game.host.GameHost`, the owners' appliers by `zrt.game.appliers` and the owners' providers by
+`zrt.game.providers`.
 
 - Place: `phase_1/pipeline`. Command:
 
@@ -481,11 +580,12 @@ zrt experiment examples/game/experiment.yaml --host game
   `search_result.yaml` is in the results folder, and `runs/` holds 25 run records.
 - The closed form: `zrt.game.expected(load_game(path), GameRun(...))` gives the expected outcome of one run over the
   seed, for the tests.
-- The true answer. To measure a search against it, compute the truth at the sample size of the experiment, then
-  compare. Place: `phase_1/pipeline`. Commands, for the full search at s = 0.1 (`experiment_full_s01.yaml`, results
-  in its default folder):
+- The true answer. To measure a search against it, run the search, compute the truth at the sample size of the
+  experiment, then compare. Place: `phase_1/pipeline`. Commands, for the full search at s = 0.1, with 150 runs (about 40
+  minutes) and its results in the default folder:
 
   ```bash
+  zrt experiment examples/game/experiment_full_s01.yaml --host game
   python -m zrt.game.truth examples/game/game.yaml examples/game/knob_domains.yaml examples/game/metric_definitions.yaml --eps 25 --delta 20,0.01 --points 9 --int-step 5 --sample-size 0.1 --out ~/.cache/zrt/game/truth_s01.yaml
   python -m zrt.game.compare ~/.cache/zrt/game/results/experiments/game-full-s01/search_result.yaml ~/.cache/zrt/game/truth_s01.yaml ~/.cache/zrt/game/compare_s01
   ```
@@ -510,16 +610,18 @@ zrt experiment examples/game/experiment.yaml --host game
   `pip install -c constraints.txt -e ".[search,game,dev]"`.
   Check: `python -c "import matplotlib"` prints nothing.
 - Two options of the command exist for the robustness tests. They work only with `--host game`; with another host
-  the command stops with an error.
+  the command stops with an error. A search that is done submits no job, so give each test a results folder of its own
+  with `--results-dir`.
   - `--fail-fraction F` makes each job fail with probability F (the reference run never fails). Which runs fail is
     fixed by the search seed and the run identifier, so a resumed experiment fails the same runs. Example:
-    `zrt experiment examples/game/experiment.yaml --host game --fail-fraction 0.1`. Check: the output has
-    failed runs in `runs/<run id>/run_record.yaml` (status `failed`), and the search still ends.
+    `zrt experiment examples/game/experiment.yaml --host game --fail-fraction 0.1 --results-dir ~/.cache/zrt/game/fail10`.
+    Check: `grep -l "status: failed" ~/.cache/zrt/game/fail10/runs/*/run_record.yaml` names the failed runs, and the
+    search still ends.
   - `--stop-after N` makes the host raise `KeyboardInterrupt` (as Ctrl-C does) at the submission that comes after N
     jobs; the reference run counts as job 1. Example, to stop inside the first design:
-    `zrt experiment examples/game/experiment.yaml --host game --stop-after 5`. Then run the command again without the
-    option: the experiment finishes the interrupted batch first (section 3.2) and ends with the search result of an
-    experiment that was not stopped, apart from the experiment identifier in the run identifiers. Check:
+    `zrt experiment examples/game/experiment.yaml --host game --stop-after 5 --results-dir ~/.cache/zrt/game/stop5`. Then
+    run the command again without `--stop-after`: the experiment finishes the interrupted batch first (section 3.2) and
+    ends with the search result of an experiment that was not stopped. Check:
     `evaluations.yaml` holds 24 evaluations and no run identifier appears twice.
 
 ### 3.6 The container
@@ -575,8 +677,9 @@ zrt experiment examples/game/experiment.yaml --host game --container
 
 **On Euler.** Euler has no Docker. It has Apptainer, which runs the same image from one file.
 
-1. Once, in your SSH session on Euler: ask for access with `get-access`. Check: `id | grep ID-HPC-SINGULARITY` prints a
-   line.
+1. Once, in your SSH session on Euler: ask for access with `get-access apptainer`, and answer its question with `y`.
+   Euler says that the access can take up to 90 minutes; in our test it took 10. Check, in a new SSH session:
+   `id | grep ID-HPC-SINGULARITY` prints a line.
 2. On your work computer, with Docker started, in `phase_1/pipeline`: `zrt container build --sif <folder>`. It needs 5
    to 10 minutes and downloads the program Apptainer (158 MB) at the first use. Check: the folder has the file
    `zrt-<id>.sif`, of about 400 MB.
@@ -585,10 +688,24 @@ zrt experiment examples/game/experiment.yaml --host game --container
    ```bash
    ssh <your euler_user>@euler.ethz.ch 'mkdir -p ~/.cache/zrt/container'
    scp <folder>/zrt-<id>.sif <your euler_user>@euler.ethz.ch:.cache/zrt/container/
+   sha256sum <folder>/zrt-<id>.sif
+   ssh <your euler_user>@euler.ethz.ch 'sha256sum .cache/zrt/container/zrt-<id>.sif'
    ```
 
-4. On Euler, add `--container` to the command of the job script (section 3.3). The flow job then needs
-   no other change. Check: `search_result.yaml` has the entry `container`.
+   Check: the last two commands give the same number. With a file that is not complete, the container stops with
+   "Something went wrong trying to read the squashfs image".
+4. Once, on Euler: repeat the small search of the check in a job. Place: `phase_1/pipeline`, with your environment
+   active (section 1.4).
+
+   ```bash
+   sbatch --account=public --cpus-per-task=1 --mem-per-cpu=4000 --time=00:30:00 --output=check-%j.log --wrap "zrt container check"
+   ```
+
+   It takes less than a minute after the start of the job. Check: the last line of `check-<job id>.log` says that the
+   container gives the stored result.
+5. For an experiment, add `--container` to the command of the job script (section 3.3). The flow job then needs
+   no other change (tested on 1 Jan 2027 with a pilot of two runs). Check, for a search: `search_result.yaml` has the
+   entry `container`.
 
 **When the download of the packages fails.** On some computers, a security program replaces the certificates of the web
 sites, and the build stops with `CERTIFICATE_VERIFY_FAILED`. Then download the packages with the pip of your computer, on one
@@ -631,13 +748,15 @@ the metrics and the money flows of every completed run again, from the outputs t
   metric, with the reason. It then exits with code 1. A metric is missing, for example, if its provider needs a file that
   the runs did not keep (`outputs_to_keep`).
 - A record with a missing metric stays as it is. When the missing file is there again, give the definitions a new version.
-- With `--host euler`, the command copies the files that the new providers need from Euler, as `zrt experiment` does.
+- With `--host euler`, the command copies the files that the new providers need from Euler, as `zrt experiment` does. It
+  also tries a copy that fails again, 10 times in all (section 3.2).
 
 ## 4. Add your part without editing the core
 
 You add a file of your own. You never edit `flow.py`, `builder/` or `metrics/`. The core finds your object by its
 import path, written `package.module:Name`. A class is created without arguments. Your module must be importable:
-put it in the package folder `src/zrt/...` of your own branch, or in a folder on `PYTHONPATH`.
+put it in the package folder `src/zrt/...` of your own branch, or in a folder on `PYTHONPATH`. The command `zrt` does not
+look in the current folder by itself: for a module there, write `PYTHONPATH=.` before the command.
 **The code of the experiments of the report is in the package**, merged into `cmdp_codesign`
 (`phase_1/collaboration_protocol.md`, section 6). A trial can use a folder on `PYTHONPATH`.
 A file that names an import path is code: the core imports and runs it. Use only paths that you trust.
@@ -689,6 +808,10 @@ class FleetSize:
 
 The knobs `tax_rates` and `subsidy_rates` act on the money flows only: they need no applier.
 
+An error in your applier makes its run fail, and the run record holds the message. The other runs of the batch go on.
+One error is different: when a call of `context.host` loses the connection (`zrt.hosts.ConnectionLost`, or a time-out),
+the flow builds the run again after a minute (section 3.2). So do not catch this error in your applier.
+
 An applier can have a method `check(run) -> list[str]`, for a rule across knobs (for example, start points of the
 robotaxi outside the service area). The builder calls it for every run that has the knob or sets the setting of the
 applier's name (a setting: not in a reference run), with or without `--domains`. Each message names the knob or
@@ -709,23 +832,45 @@ fault of the check, every run of the search fails when it is built, after the re
                 for s in run.settings.service_type.stations if area is not None and ZONE_OF_STATION[s] not in area]
 ```
 
-Check: build a run file that sets the knob, then read the overrides. Place: `phase_1/pipeline`, with
-`my_appliers.py` on `PYTHONPATH`. `zrt build` prints `built <folder>`, and the file `<folder>/overrides.yaml` on
-the host lists `robotaxi.fleetSize` with the source `fleet_size`.
+Check: build a run that has the knob, then read its overrides. This starts no run. Place: `phase_1/pipeline`, with the
+first example above in `my_appliers.py`. Copy `examples/run_file_robotaxi.yaml` to `my_run.yaml`, and add these lines at
+its end:
+
+```yaml
+operator:
+  knobs:
+    fleet_size: 100
+```
+
+Then:
+
+```bash
+PYTHONPATH=. zrt build my_run.yaml --applier my_appliers:FleetSize
+ssh <your euler_user>@euler.ethz.ch 'cat <folder>/overrides.yaml'
+```
+
+The first command prints `built <folder>`. The second lists the key `robotaxi.fleetSize` with the value `'100'` and the
+source `fleet_size`. Without `--applier`, the first command stops with `no applier for knob 'fleet_size'`.
 
 ### 4.2 A quantity provider (metrics)
 
-It gives the elements of one quantity: a table with a column `element` (unique) and a column `value`, and
-optional columns `time` and attributes. Write its import path in the `provider` field of the metric in
-`metric_definitions.yaml`. The `quantity_params` of the metric arrive as `params`.
+It gives the elements of one quantity: a table with a column `element` (unique) and a column `value`, and optional
+columns: `time` and attributes. `time` is in seconds after midnight; for a link or a stop in a time bin, it is the start
+of the bin. Write the import path of the provider in the `provider` field of the metric in `metric_definitions.yaml`.
+The `quantity_params` of the metric arrive as `params`.
 
 Rules of the core for the elements:
 
-- The provider returns the values of the simulated run, not divided by the sample size. For an extensive metric (a
-  count, a mass, vehicle-hours) set `extensive: true`; the default is `false`, unlike for a money flow.
-- `element_difference` refuses an element id that appears twice in one run.
+- The provider returns the values of the simulated run, not divided by the sample size. For an extensive metric
+  (`phase_1/scoping.tex`, *Scheme*) set `extensive: true`: for example a count per link and hour, or a sum of masses
+  over the vehicle passages. A mean over persons, rides or vehicle passages is not extensive. The default is `false`,
+  unlike for a money flow.
+- An element with the value `NaN` makes the metric missing. Return no element for it, for example for a person for whom
+  the run gives no value.
+- `element_difference` refuses an element id that appears twice in one run. It uses only the elements that both runs
+  have. So a quantity of counts lists every element, also those with the value 0.
 - The order of the elements does not matter. Two equal runs write the same lines, but some files hold them in another
-  order: `output_events.xml.gz`, `eqasim_drt_vehicle_movements.csv`, `eqasim_drt_vehicle_activities.csv`,
+  order: `output_events.xml.zst`, `eqasim_drt_vehicle_movements.csv`, `eqasim_drt_vehicle_activities.csv`,
   `output_detailed_link_statistics.csv.gz` and `pt_link_volumes.csv.gz`. A sum of decimal numbers in another order can
   change its last digit, and a search would then choose other runs. If your provider adds decimal numbers of several
   lines, for example the distances of one vehicle, sort the lines first, or add the numbers with `math.fsum`.
@@ -734,17 +879,28 @@ Rules of the core for the elements:
   without an element has the value 0 for `sum`; for another inner aggregator it is left out.
   - With `partition_key: time_bin`, the core makes the parts: every time bin of `filter.time_window`. Example: a window
     from 6:00 to 9:00 with bins of one hour has three parts, also when no vehicle drives between 6:00 and 7:00.
-  - With another partition key, your provider returns at least one element for every part, with the value 0 where
-    nothing happens. Example: a metric by district needs an element for each district, also for a district without a
-    robotaxi trip.
+  - With another partition key, the core knows only the parts that hold an element. With the inner aggregator `sum` and
+    without `outer_weights`, your provider returns an element with the value 0 for each empty part, and the filter must
+    keep it. Example: the number of robotaxi trips by district needs an element for each district, also for a district
+    without a trip. In every other case, return no element for an empty part: with `mean`, an element with the value 0
+    would change the metric.
+  - The provider receives `quantity_params` only, so it does not see the aggregators. If it serves metrics of both
+    kinds, tell it through a key of `quantity_params`. Its method `check` (section 4.3) receives the whole definition
+    of the metric, and can compare this key with the aggregator.
 - With a partition key, the elements without a value of the key form one more part, with a warning. A filter on
   that column can exclude them.
 - `time_bins` needs `partition_key: time_bin` and a `filter.time_window` that ends with a time bin: its length is the
   width of a bin plus a whole number of steps. The first bin starts at `start_s` of the window, not at midnight.
+  The core does not know the width of the bins of the outputs: the link files, for example, are hourly. Give your
+  provider a method `check` (section 4.3) that refuses a start, a width or a step that is not a multiple of it.
 - A part whose weights are all 0 is left out, together with its outer weight. This holds for the inner
   aggregators that divide by the total weight: `mean`, `share_above`, `quantile`, `power_mean` and
   `kolm_pollak`. If every part is left out, the metric has no value.
 - `sum`, `max` and `min` take no weights: a definition with `weights` or `outer_weights` for them is refused.
+- Four aggregators need a parameter: `quantile` needs `zeta` (between 0 and 1), `share_above` needs `theta`,
+  `power_mean` needs `rho`, and `kolm_pollak` needs `alpha` (not 0). Example:
+  `{name: share_above, params: {theta: 1.5}}`. In `time_bins`, a definition without `step_s` has disjoint bins: the
+  step is the width.
 - The comparison `ratio` needs a positive value in the reference run. If it is 0 or negative, the metric has
   no value.
 - If the provider or the scheme raises, or the value is not finite, the metric record lists the metric under
@@ -763,7 +919,9 @@ class CarShare:
 ```
 
 ```yaml
-# in metric_definitions.yaml
+# metric_definitions.yaml
+experiment: example-pilot
+version: example-1
 metrics:
   - name: car_share
     provider: "my_metrics:CarShare"
@@ -780,6 +938,8 @@ output folder of the run: `*` does not cross `/`, so `*.csv` keeps `modestats.cs
 A pattern that matches a folder keeps the whole folder, but the pre-flight check matches each needed file part by
 part: list the needed files themselves.
 
+A provider can also check its parameters in the metric definitions before the first run (section 4.3).
+
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_metrics:CarShare').needed_outputs)"`
 prints `['modestats.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
 
@@ -792,7 +952,7 @@ not `1.0`). Example, the delay per link:
 
 ```yaml
   - {name: delay_per_link, provider: "my_metrics:Delay", partition_key: link, keep_parts: true,
-     inner_aggregator: {name: sum}, sense: minimise, role: diagnostic, unit: s}
+     inner_aggregator: {name: sum}, sense: minimise, role: diagnostic, extensive: true, unit: vehicle-h}
 ```
 
 A metric can also be a money flow of the run, without a provider: `money_flow: Pi` (the operator's profit) or
@@ -803,8 +963,8 @@ scheme. The bound applies after the sense. "B is at least -5 million CHF per day
   - {name: budget, money_flow: B, sense: maximise, role: constraint, bound: 5000000, unit: CHF}
 ```
 
-The search needs a constraint whose values vary by 0.01 or more between policies. For a constraint on a small share,
-let the provider return per cent, and give the bound in per cent.
+State a constraint in the unit that suits the report, for example a share or per cent, and give its bound in the same
+unit. The search does not need a special unit.
 
 ### 4.3 A money-flow provider (metrics)
 
@@ -823,7 +983,7 @@ and the operating cost to 0, and does not call their providers. Such a run still
 transport, except the reference run, whose flows are all 0.
 
 A search needs an entry for each of the five money flows. A flow that is always 0 has the entry `null`. The
-pre-flight check stops the search otherwise.
+pre-flight check stops the search otherwise. A pilot counts a flow without an entry as 0, and the pre-flight check warns.
 
 ```python
 # my_money.py
@@ -837,13 +997,13 @@ class FareRevenue:
 ```
 
 ```yaml
-# in metric_definitions.yaml
+# in metric_definitions.yaml, beside the keys experiment, version and metrics
 money_flows:
   vat_rate: 0.081          # illustrative
   tax: null                # null: this flow is always 0 in the example
   subsidy: null
   incentives: null
-  revenue: {provider: "my_money:FareRevenue"}
+  revenue: {provider: "my_money:FareRevenue", form: base_plus_distance}
   operating_cost: null
 ```
 
@@ -852,6 +1012,41 @@ reason under `missing`, with the key `money_flows`.
 
 Check: `python -c "from zrt.metrics.providers import load_object; print(load_object('my_money:FareRevenue').needed_outputs)"`
 prints `['money.csv']`. Then `zrt validate metrics metric_definitions.yaml` prints `OK`.
+
+**A check before the runs.** A provider can have a method `check(name, definition, domains) -> list[str]`. It finds
+a wrong form or a wrong parameter in the metric definitions before a run uses cluster time. A quantity provider
+(section 4.2) and a money-flow provider can both have it. The arguments are:
+
+- `name`: the name of the metric, or of the money flow (for example `revenue`);
+- `definition`: the entry of the metric definitions that names the provider. A money-flow entry holds `provider`,
+  `form`, `params` and `extensive`. A metric entry holds the keys of the metric, for example `quantity_params`;
+- `domains`: the knob domains of the experiment. `domains.get("fare")` gives the domain of a knob, or `None`.
+
+It returns one message for each problem, and an empty list when nothing is wrong. The program calls it once for each
+entry that names the provider. `zrt experiment` calls it in its pre-flight check and stops with the messages before
+the first run. `zrt validate experiment EXPERIMENT_FILE` calls it too, and starts no run. The method is optional: a
+provider without it is valid. An error that the check raises is a problem too, and so is a provider that cannot be
+loaded. The check gets copies, so it cannot change the experiment.
+
+For example, `FareRevenue` accepts only the form `base_plus_distance` and needs a knob `fare` of dimension 2, as in
+`examples/knob_domains.yaml`. Add this method to the class:
+
+```python
+    def check(self, name, definition, domains):
+        problems = []
+        if definition.form != "base_plus_distance":
+            problems.append(f"the form is '{definition.form}', and only 'base_plus_distance' is known")
+        fare = domains.get("fare")
+        if fare is None or fare.dimension != 2:
+            problems.append("the provider needs a knob 'fare' of dimension 2")
+        return problems
+```
+
+Check: copy the folder `examples`, put `my_money.py` into the copy, and add the key `money_flows` above to its
+`metric_definitions.yaml`. In the copy, run `PYTHONPATH=. zrt validate experiment experiment.yaml`. With
+`form: base_plus_distance`, it prints
+`OK: experiment.yaml is a valid experiment file`. With `form: flat`, it prints
+`error: money flow 'revenue' (provider 'my_money:FareRevenue'): the form is 'flat', and only 'base_plus_distance' is known`.
 
 ### 4.4 A report builder (report)
 
@@ -880,8 +1075,8 @@ class MyReport:
         return out
 ```
 
-Use it after the experiments: `zrt report report.yaml --report-builder my_report:MyReport`. Or at the end of an
-experiment: `zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
+Use it after the experiments: `PYTHONPATH=. zrt report report.yaml --report-builder my_report:MyReport`. Or at the end of
+an experiment: `PYTHONPATH=. zrt experiment EXPERIMENT_FILE --report-builder my_report:MyReport --report-file report.yaml`.
 With `-v` before the command (`zrt -v report ...`), an error of the report builder comes with its traceback.
 
 Check: `python -c "from zrt.report import load_report_builder; load_report_builder('my_report:MyReport'); print('OK')"`
@@ -929,7 +1124,7 @@ The tax is the sum of rate times quantity over its components:
 
 - **Outputs read:** `eqasim_drt_vehicle_movements.csv` and `eqasim_drt_vehicle_activities.csv` for the tax,
   `eqasim_drt_passenger_rides.csv` for the subsidy. The model writes them when `eqasim.analysisInterval` > 0. List
-  them in `outputs_to_keep`. Every robotaxi service of the run counts, at any time of the run.
+  them in `outputs_to_keep`. Every robotaxi service of the run counts.
 - **Sample size:** both providers return the amount of the simulated run, so both flows keep `extensive: true`,
   the default. The fixed fee and the fee per vehicle are lump sums: the provider multiplies them by the sample
   size, and the record holds them whole, as section 4.3 asks of a flow with a lump sum and other terms. Do not
@@ -940,8 +1135,10 @@ The tax is the sum of rate times quantity over its components:
   (`waiting_types`, `stop_types`). All waiting counts, also before the first ride of a vehicle and after its last
   one. A stop is one stop of a vehicle, which may serve several passengers. With a rate on waiting or on stops,
   an activity of a type in neither list is an error, unless `other_types` names it.
-- **Open activities:** with a rate on waiting, a waiting activity on public ground without a start or an end
-  time needs `day_start_s` or `day_end_s`.
+- **The day of the waiting:** a run can last longer than a day (the supplied fleet is in service for 30 hours),
+  and a vehicle uses the ground for at most 24 hours of a day. So the waiting counts only between `day_start_s`
+  and `day_end_s`, by default 0 and 86400. A waiting activity without a start or an end reaches to that bound.
+  Stops, rides and vehicle-km count at any time of the run: they belong to the day of the persons.
 - **Vehicle-km:** those of the whole run, added with `math.fsum`, as the waiting hours are: the order of the
   lines does not change an amount. A movement gives one distance, so the two rates per vehicle-km have no area. A movement that the run does not finish has no count of passengers: it pays the rate per vehicle-km, not
   the rate per empty vehicle-km.
@@ -955,12 +1152,11 @@ The tax is the sum of rate times quantity over its components:
   the model always writes is an error of the provider. The run then has no money flows, and the metric record
   gives the reason (section 4.3).
 
-Check before an experiment: `python -m zrt.municipality metric_definitions.yaml knob_domains.yaml` prints `OK`, or
-one line per problem. It checks the form and its parameters, `extensive`, the number of rates against the
-dimension of the knob, that the rates cannot be negative, the knob `fleet_size` for the fee per vehicle, and that
-each of the two providers stands under its own flow. It checks the tax and the subsidy only: the pre-flight
-check of a search asks for the entries of the other flows. A provider sees the rates only after a run, so run
-this check first.
+Check before the runs: both providers have the method `check` of section 4.2. The pre-flight check of an
+experiment and `zrt validate experiment` call it for the entries `tax` and `subsidy`: the form and its parameters,
+`extensive`, the number of rates against the dimension of the knob, the knob `fleet_size` for the fee per
+vehicle, and each provider under its own flow. A provider sees the rates only after a run, so a wrong number of
+rates would otherwise cost a batch of runs.
 
 ## 5. Notes
 

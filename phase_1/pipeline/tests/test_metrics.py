@@ -203,6 +203,17 @@ def test_disjoint_time_bins_hold_every_time_of_the_window_once(width):
     assert sorted(e for _, p in parts for e in p["element"]) == sorted(f"e{i}" for i in range(len(times)))
 
 
+@pytest.mark.parametrize("width", range(1, 25))
+def test_every_window_holds_the_bins_of_its_width(width):
+    for step in range(1, width + 1):                    # in quarters of an hour, like the width
+        last = (96 - width) // step
+        end = last * step + width
+        quarters = table(np.ones(end), time=900.0 * np.arange(end))
+        d = binned(0, 900 * end, 900 * width, 900 * step, inner_aggregator=agg("sum"), outer_aggregator=agg("max"))
+        assert [len(p) for _, p in _windows(d, quarters)] == [width] * (last + 1)
+        assert evaluate_metric(d, quarters, None, 1.0) == width
+
+
 @pytest.mark.parametrize("key, aggregator", [("weights", "inner_aggregator"), ("outer_weights", "outer_aggregator")])
 @pytest.mark.parametrize("name", ["sum", "max", "min"])
 def test_weights_that_the_aggregator_ignores_are_refused(key, aggregator, name):
@@ -299,8 +310,11 @@ def test_filtered_sum_of_no_element_is_zero():
 
 def test_parts_of_no_element():
     df = table([1.0], mode=["car"], g=["a"], time=[0.0]).iloc[0:0]
-    assert np.isnan(evaluate_metric(defn(partition_key="g", outer_aggregator=agg("mean")), df, None, 1.0))
-    assert evaluate_metric(defn(partition_key="g", outer_aggregator=agg("sum")), df, None, 1.0) == 0.0
+    # every part is empty and has no mean: the metric is missing, whatever the outer aggregator
+    for outer in (agg("mean"), agg("sum")):
+        assert np.isnan(evaluate_metric(defn(partition_key="g", outer_aggregator=outer), df, None, 1.0))
+    sums = defn(partition_key="g", inner_aggregator=agg("sum"), outer_aggregator=agg("sum"))
+    assert evaluate_metric(sums, df, None, 1.0) == 0.0
     d = defn(partition_key="g", outer_aggregator=agg("mean"), outer_weights="count")
     assert np.isnan(evaluate_metric(d, df, None, 1.0))
     # time bins exist without elements: their means are missing, so their sum is missing too
@@ -310,6 +324,15 @@ def test_parts_of_no_element():
     # with no partition key the whole set is one part: its mean is missing, whatever the outer aggregator
     for outer in (agg("sum"), agg("share_above", theta=0.0)):
         assert np.isnan(evaluate_metric(defn(outer_aggregator=outer), df, None, 1.0))
+
+
+def test_an_empty_part_is_left_out_unless_the_inner_aggregator_is_the_sum():
+    df = table([10.0, 10.0], g=["a", "a"])                     # nothing happens in part b
+    with_zero = table([10.0, 10.0, 0.0], g=["a", "a", "b"])    # the same, with an element of value 0 for b
+    sums = defn(partition_key="g", inner_aggregator=agg("sum"), outer_aggregator=agg("mean"))
+    assert evaluate_metric(sums, with_zero, None, 1.0) == 10.0       # (20 + 0) / 2: the provider returns the 0
+    assert evaluate_metric(defn(partition_key="g"), df, None, 1.0) == 10.0       # no mean in b: b is left out
+    assert evaluate_metric(defn(partition_key="g"), with_zero, None, 1.0) == 5.0  # so a 0 for b would be wrong
 
 
 def test_unused_category_is_not_a_part():
@@ -603,6 +626,17 @@ def test_extractor_money_flow_metrics_without_a_robotaxi(tmp_path):
 class Broken(ToyQuantity):
     def elements(self, outputs, params):
         raise KeyError("x" * 1000)
+
+
+def test_the_text_of_an_error_is_cleaned_before_it_is_cut(tmp_path):
+    class Lost(ToyQuantity):
+        def elements(self, outputs, params):
+            raise ValueError("x" * 280 + " /home/ann/cache/trips.csv")
+
+    defs = MetricDefinitions(experiment="x", version="v1", metrics=[defn(name="lost", provider="toy:L")])
+    r = make_outputs(tmp_path, "r", [1.0])
+    rec = MetricExtractor(defs, lambda p: Lost(), clean=lambda t: t.replace("/home/ann", "~")).extract(make_run(), r, r)
+    assert rec.missing["lost"] == [("ValueError: " + "x" * 280 + " ~/cache/trips.csv")[:297] + "..."]
 
 
 def test_extractor_one_failing_metric_keeps_the_others(tmp_path, caplog):

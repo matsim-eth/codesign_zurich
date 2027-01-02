@@ -17,7 +17,7 @@ from zrt.data import (Experiment, KnobDomains, MetricDefinitions, MetricRecord, 
 from zrt.data import common as data_common
 from zrt.executor import Orchestrator, RunExecutor
 from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch, PlatformFile
-from zrt.hosts import CommandResult, HostError, LocalHost
+from zrt.hosts import CommandResult, ConnectionLost, HostError, LocalHost
 from zrt.metrics import MetricExtractor, RunOutputs
 from zrt.reproducibility import run_seed
 
@@ -398,6 +398,65 @@ def test_reference_is_reused_only_when_completed_with_its_outputs(tmp_path):
     shutil.rmtree(tmp_path / "outputs" / "toy-ref", ignore_errors=True)
     make_flow(tmp_path, host, {}).run()
     assert submitted == ["toy-ref", "toy-ref", "toy-ref"]  # its outputs are gone: it runs again
+    for file in (tmp_path / "outputs" / "toy-ref").iterdir():
+        file.unlink()
+    make_flow(tmp_path, host, {}).run()
+    assert submitted == ["toy-ref"] * 4                    # a cleanup left its folder without the files
+
+
+def _without_money(tmp_path: Path, host: FakeHost, run_id: str) -> None:
+    """Make the run `run_id` write no money.csv, as a run without a robotaxi writes no robotaxi file."""
+    pattern, sbatch = next(r for r in host.responses if r[0].pattern == "sbatch")
+
+    def submit(command: str) -> CommandResult:
+        result = sbatch(command)
+        (tmp_path / "outputs" / run_id / "money.csv").unlink(missing_ok=True)
+        for path in [p for p in host.files if p.endswith(f"/{run_id}/outputs/money.csv")]:
+            del host.files[path]
+        return result
+
+    host.responses.insert(0, (pattern, submit))
+
+
+def _only_money(monkeypatch) -> None:
+    """Every provider reads money.csv only."""
+    class Share(MoneyProvider):
+        def elements(self, outputs: RunOutputs, params: dict) -> pd.DataFrame:
+            return pd.DataFrame({"element": ["x"], "value": [self.amount(outputs, None, None, {})]})
+
+    monkeypatch.setitem(PROVIDERS, "toy:share", Share("revenue"))
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_a_reference_run_without_the_files_of_the_providers_is_reused(tmp_path, monkeypatch, remote):
+    """The reference run has no robotaxi: when every provider reads robotaxi files, it writes none of them."""
+    host, submitted = make_host(tmp_path)
+    where = {}
+    if remote:
+        _remote_outputs(tmp_path, host)
+        where["outputs_for"] = None
+    _without_money(tmp_path, host, "toy-ref")
+    _only_money(monkeypatch)
+    for _ in range(3):
+        flow = make_flow(tmp_path, host, _one_profile(), **where)
+        flow.run()
+        assert flow.failed == [] and submitted == ["toy-ref", "toy-r0000"]
+
+
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_a_reference_run_that_a_cleanup_removed_before_its_first_copy_runs_again(tmp_path, left):
+    """Another computer, or a new cache folder: there is no local copy yet."""
+    host, submitted = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    for path in [p for p in host.files if "/toy-ref/outputs/" in p]:
+        del host.files[path]
+        if left == "empty folder":
+            host.dirs.add(path.rsplit("/", 1)[0])
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    assert submitted == ["toy-ref"]                         # the local copy is there
+    make_flow(tmp_path, host, {}, outputs_for=None, cache_dir=tmp_path / "cache2").run()
+    assert submitted == ["toy-ref", "toy-ref"]
 
 
 def test_build_exception_gives_a_failed_evaluation(tmp_path):
@@ -407,13 +466,14 @@ def test_build_exception_gives_a_failed_evaluation(tmp_path):
 
     def build(run, *a, **kw):
         if run.run_id == "toy-r0001":
-            raise HostError("ssh failed")
+            raise RuntimeError("the build broke")
         return real(run, *a, **kw)
 
     flow.builder.build = build
     evs = flow.simulate([profile(0.2, 0.3, 4.0, 5), profile(0.3, 0.3, 4.0, 5), profile(0.4, 0.3, 4.0, 5)])
     assert [e.status for e in evs] == ["completed", "failed", "completed"]
-    assert "ssh failed" in load_yaml(flow.results_dir / "runs" / "toy-r0001" / "run_record.yaml", RunRecord).message
+    record = load_yaml(flow.results_dir / "runs" / "toy-r0001" / "run_record.yaml", RunRecord)
+    assert "the build broke" in record.message
 
 
 def test_a_long_build_error_is_cut_after_the_personal_paths_are_removed(tmp_path):
@@ -422,12 +482,42 @@ def test_a_long_build_error_is_cut_after_the_personal_paths_are_removed(tmp_path
     flow.ensure_reference()
 
     def build(*a, **kw):
-        raise HostError("x" * 494 + " /home/u/model/scenario/y")
+        raise RuntimeError("x" * 494 + " /home/u/model/scenario/y")
 
     flow.builder.build = build
     [evaluation] = flow.simulate([profile(0.2, 0.3, 4.0, 5)])
     message = load_yaml(flow._record_path(evaluation.run_id), RunRecord).message
-    assert message == ("HostError while building: " + "x" * 494)[:500]
+    assert message == ("RuntimeError while building: " + "x" * 494)[:500]
+
+
+def _file_at_home(name: str) -> FileNotFoundError:
+    return FileNotFoundError(2, "No such file or directory", str(Path(os.path.expanduser("~")) / name))
+
+
+def test_no_record_holds_a_personal_path_of_this_computer(tmp_path):
+    """Neither the record of a run that an applier stops nor the one of a metric whose provider misses a file."""
+    class NoStreets(Setter):
+        def apply(self, value, draft, context):
+            if value == 0.5:
+                raise _file_at_home("my_streets.geojson")
+            super().apply(value, draft, context)
+
+    class NoFile(ShareProvider):
+        def elements(self, outputs, params):
+            raise _file_at_home(".cache/zrt/toy/modestats.csv")
+
+    host, _ = make_host(tmp_path)
+    registry = ApplierRegistry([NoStreets("tax_rates"), *(Setter(k) for k in KNOBS if k != "tax_rates")])
+    flow = make_flow(tmp_path, host, {}, registry=registry)
+    flow._extractor = None                                         # the flow makes its own extractor
+    flow.extractor._loader = {**PROVIDERS, "toy:share": NoFile()}.__getitem__
+    evaluations = flow.simulate([profile(0.5, 0.3, 4.0, 5), profile(0.2, 0.3, 4.0, 5)])
+    assert [e.status for e in evaluations] == ["failed", "failed"]
+    run, metrics = flow._record_path("toy-r0000"), flow._metric_path("toy-r0001")
+    assert "No such file or directory: '~" in load_yaml(run, RunRecord).message
+    assert "No such file or directory: '<local_cache_dir>" in load_yaml(metrics, MetricRecord).missing["car_share"][0]
+    user = Path(os.path.expanduser("~")).name
+    assert user not in run.read_text(encoding="utf-8") and user not in metrics.read_text(encoding="utf-8")
 
 
 def test_search_resume_passes_the_prior_evaluations(tmp_path, monkeypatch):
@@ -690,7 +780,7 @@ def test_preflight_of_a_search_leaves_a_check_of_a_free_knob_to_the_builder(tmp_
     flow, _ = _checked_flow(tmp_path, SEARCH, Checker("service_type", check))
     with caplog.at_level("WARNING", logger="zrt.flow"):
         assert flow.preflight() == []
-    warnings = [r.getMessage() for r in caplog.records if r.name == "zrt.flow"]
+    warnings = [r.getMessage() for r in caplog.records if r.name == "zrt.flow" and "appliers" in r.getMessage()]
     assert len(warnings) == 1 and "KeyError" in warnings[0] and "'fare'" in warnings[0]
     assert "every run of the search fails when it is built, after the reference run" in warnings[0]
 
@@ -1178,6 +1268,9 @@ def test_complete_adds_the_fixed_knobs_to_a_copy():
                    "operator": {"knobs": {"fare": 1.0}, "forms": {"fare": "per_km"}}}]},
 ])
 def test_preflight_needs_an_applier_for_a_fixed_knob(tmp_path, extra):
+    if "search" in extra:
+        pytest.importorskip("torch")
+        pytest.importorskip("botorch")
     host, _ = make_host(tmp_path)
     flow = make_flow(tmp_path, host, extra, domains=_fixed(fleet_size=5),
                      registry=ApplierRegistry([Setter(k) for k in KNOBS if k != "fleet_size"]))
@@ -1251,6 +1344,182 @@ def test_a_value_that_is_not_finite_gives_a_failed_evaluation(tmp_path, caplog, 
     assert ev.status == "failed" and ev.objectives == [] and ev.constraints == [] and ev.profit is None
     assert any("toy-r0000" in r.getMessage() and "finite" in r.getMessage() for r in caplog.records)
     assert (flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml").is_file()
+
+
+# -- a pilot: a completed run is evaluated again -----------------------------------------------------------
+
+class BrokenMoney(MoneyProvider):
+    """A provider with a fault: every run that it reads has no money flows."""
+
+    def amount(self, outputs: RunOutputs, run: RunFile, form, params: dict) -> float:
+        raise ValueError("a fault of the provider")
+
+
+class MoreMoney(MoneyProvider):
+    needed_outputs = ["money.csv", "extra.csv"]
+
+
+def _one_profile() -> dict:
+    return {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump()]}
+
+
+def _broken_pilot(tmp_path: Path, monkeypatch, extra: dict) -> tuple[FakeHost, list[str], ExperimentFlow]:
+    """A pilot whose runs all complete and have no evaluation; the provider is repaired after it."""
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, extra)
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        flow.run()
+    assert flow.failed == submitted[1:]
+    return host, submitted, flow
+
+
+def _stored(flow: ExperimentFlow) -> list[tuple[str, str]]:
+    return [(e.run_id, e.status) for e in load_yaml(flow.evaluations_path, EvaluationFile).evaluations]
+
+
+def test_a_completed_run_with_a_missing_metric_is_evaluated_again_without_a_job(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    flow = make_flow(tmp_path, host, _one_profile())
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert _stored(flow) == [("toy-r0000", "completed")] and flow.failed == []
+    assert load_yaml(flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord).missing == {}
+
+
+def test_a_run_that_fails_the_evaluation_again_is_named_and_not_simulated(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    monkeypatch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+    flow = make_flow(tmp_path, host, _one_profile())
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert flow.failed == ["toy-r0000"] and _stored(flow) == [("toy-r0000", "failed")]
+
+
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_a_run_whose_outputs_are_gone_is_simulated_again(tmp_path, monkeypatch, caplog, left):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    outputs = tmp_path / "outputs" / "toy-r0000"
+    outputs.rename(tmp_path / "removed")
+    if left == "empty folder":
+        outputs.mkdir()
+    flow = make_flow(tmp_path, host, _one_profile())
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")] and flow.failed == []
+    assert any("toy-r0000" in r.getMessage() and "are gone" in r.getMessage() for r in caplog.records)
+
+
+def test_a_run_without_the_files_of_the_providers_is_evaluated_again_and_not_simulated(tmp_path, monkeypatch):
+    """Its other files show that no cleanup removed them: a new simulation would write none of them either."""
+    host, submitted = make_host(tmp_path)
+    _without_money(tmp_path, host, "toy-r0000")
+    _only_money(monkeypatch)
+    for _ in range(2):
+        flow = make_flow(tmp_path, host, _one_profile())
+        flow.run()
+        assert flow.failed == ["toy-r0000"] and submitted == ["toy-ref", "toy-r0000"]
+
+
+def test_a_run_with_other_settings_is_simulated_again(tmp_path, monkeypatch, caplog):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    extra = {**_one_profile(), "run_settings": {**SETTINGS, "iterations": 6}}
+    flow = make_flow(tmp_path, host, extra, overwrite_inputs=True)
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-ref", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert any("toy-r0000" in r.getMessage() and "settings.iterations" in r.getMessage() for r in caplog.records)
+
+
+def test_a_profile_listed_twice_has_both_runs_evaluated_again(tmp_path, monkeypatch):
+    twice = {"profiles": _one_profile()["profiles"] * 2}
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, twice)
+    flow = make_flow(tmp_path, host, twice)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")] and flow.failed == []
+
+
+def test_a_profile_listed_twice_gets_the_second_run_that_it_misses(tmp_path):
+    fail = {"toy-r0001"}
+    host, submitted = make_host(tmp_path, fail)
+    twice = {"profiles": _one_profile()["profiles"] * 2}
+    make_flow(tmp_path, host, twice).run()
+    fail.clear()
+    flow = make_flow(tmp_path, host, twice)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001", "toy-r0002"]
+    assert flow.failed == []
+
+
+def test_a_failed_evaluation_of_a_removed_profile_stays(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _one_profile())
+    other = {"profiles": [profile(0.5, 0.1, 6.0, 7).model_dump()]}
+    flow = make_flow(tmp_path, host, other, overwrite_inputs=True)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")] and flow.failed == []
+
+
+def test_a_search_does_not_evaluate_a_failed_run_again(tmp_path, monkeypatch, one_run_driver):
+    host, submitted = make_host(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        make_flow(tmp_path, host, SEARCH).run()
+    flow = make_flow(tmp_path, host, SEARCH)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert load_yaml(flow.results_dir / "runs" / "toy-r0000" / "metric_record.yaml", MetricRecord).missing
+
+
+def test_a_copy_that_fails_in_the_evaluation_again_stops_and_the_next_call_evaluates(tmp_path, monkeypatch):
+    host, submitted = _remote_host(tmp_path)
+    extra = {**_one_profile(), "run_settings": {**SETTINGS,
+                                                "outputs_to_keep": [*SETTINGS["outputs_to_keep"], "extra.csv"]}}
+    with monkeypatch.context() as patch:
+        patch.setitem(PROVIDERS, "toy:cost", BrokenMoney("cost"))
+        make_flow(tmp_path, host, extra, outputs_for=None).run()
+    # the repaired provider needs one more file that the run kept, so the call copies it
+    monkeypatch.setitem(PROVIDERS, "toy:cost", MoreMoney("cost"))
+    host.files["/home/u/zrt_runs/toy/toy-r0000/outputs/extra.csv"] = "x"
+    _break_get(host, "toy-r0000", 10)
+    with pytest.raises(RuntimeError, match="run toy-r0000 cannot be copied or read.*start the same command again"):
+        make_flow(tmp_path, host, extra, outputs_for=None).run()
+    flow = make_flow(tmp_path, host, extra, outputs_for=None)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000"]
+    assert _stored(flow) == [("toy-r0000", "completed")]
+
+
+def test_a_stop_keeps_the_runs_already_evaluated_again(tmp_path, monkeypatch):
+    host, submitted, _ = _broken_pilot(tmp_path, monkeypatch, _two_profiles())
+    flow = make_flow(tmp_path, host, _two_profiles())
+    real, seen = flow.extractor.extract, []
+
+    def extract(run, *a):
+        if seen:
+            raise KeyboardInterrupt
+        seen.append(run.run_id)
+        return real(run, *a)
+
+    flow.extractor.extract = extract
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    assert _stored(flow) == [("toy-r0000", "completed"), ("toy-r0001", "failed")]
+    again = make_flow(tmp_path, host, _two_profiles())
+    real_again, seen_again = again.extractor.extract, []
+
+    def count(run, *a):
+        seen_again.append(run.run_id)
+        return real_again(run, *a)
+
+    again.extractor.extract = count
+    again.run()
+    assert seen_again == ["toy-r0001"] and submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _stored(again) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
 
 
 # -- the job of the reference run across a stop ---------------------------------------------------------
@@ -1593,6 +1862,21 @@ def test_the_reference_is_reused_when_only_the_time_changed(tmp_path):
     assert submitted == ["toy-ref"]
 
 
+def test_settings_that_cannot_be_compared_give_a_warning(tmp_path, caplog):
+    """The run folder is gone, as after a cleanup of the scratch storage, and the local copy of the outputs is there."""
+    host, submitted = make_host(tmp_path)
+    _remote_outputs(tmp_path, host)
+    make_flow(tmp_path, host, {}, outputs_for=None).run()
+    for path in [p for p in host.files if "/toy-ref/" in p]:
+        del host.files[path]
+    settings = {**SETTINGS, "sample_size": 0.2}
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        make_flow(tmp_path, host, {"run_settings": settings}, outputs_for=None, overwrite_inputs=True).run()
+    assert submitted == ["toy-ref"]
+    assert any("the run file of run toy-ref cannot be read, so its settings cannot be compared" in r.getMessage()
+               for r in caplog.records)
+
+
 # -- a copy that fails ----------------------------------------------------------------------------------
 
 def _break_get(host: FakeHost, run_id: str, times: int) -> None:
@@ -1667,6 +1951,18 @@ def test_a_missing_output_folder_gives_a_failed_evaluation(tmp_path, caplog):
 
 # -- pre-flight of a search and of the people's knobs ---------------------------------------------------
 
+def test_preflight_warns_about_a_search_without_delta(tmp_path, caplog):
+    pytest.importorskip("torch")
+    pytest.importorskip("botorch")
+    host, _ = make_host(tmp_path)
+    without = {k: v for k, v in SEARCH["search"].items() if k != "delta"}
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        assert make_flow(tmp_path, host, {"search": {**without, "delta": [0.1, 0.1]}}).preflight() == []
+        assert "no delta" not in caplog.text
+        assert make_flow(tmp_path, host, {"search": without}).preflight() == []
+    assert "the search has no delta: its front is P_eps, for tests only" in caplog.text
+
+
 def test_preflight_names_a_delta_of_another_length(tmp_path):
     pytest.importorskip("torch")
     pytest.importorskip("botorch")
@@ -1680,6 +1976,33 @@ def test_preflight_names_a_delta_of_another_length(tmp_path):
     assert submitted == []
 
 
+def test_preflight_names_a_reserve_that_takes_the_whole_budget(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {"search": {**SEARCH["search"], "reserve": 12}})
+    problems = [p for p in flow.preflight() if "reserve" in p]
+    assert len(problems) == 1 and "is 12" in problems[0] and "12 runs" in problems[0]
+    with pytest.raises(ValueError, match="reserve"):
+        flow.run()
+    assert submitted == []
+    smaller = make_flow(tmp_path, host, {"search": {**SEARCH["search"], "reserve": 11}})
+    assert not any("reserve" in p for p in smaller.preflight())
+
+
+@pytest.mark.parametrize("extra, named", [({}, True), ({"fixed_value": {"rule": "uniform"}}, False)])
+def test_preflight_of_a_search_names_a_free_placement_rule(tmp_path, extra, named):
+    host, submitted = make_host(tmp_path)
+    domains = {**DOMAINS, "knobs": DOMAINS["knobs"] + [{"knob": "start_points", "type": "placement", **extra}]}
+    flow = make_flow(tmp_path, host, SEARCH, domains=domains)
+    problems = [p for p in flow.preflight() if "placement" in p]
+    assert len(problems) == named and all("start_points" in p and "fixed_value" in p for p in problems)
+    if named:
+        with pytest.raises(ValueError, match="free placement rule"):
+            flow.run()
+    assert submitted == []
+    pilot = make_flow(tmp_path, host, {}, domains=domains)     # its profiles give the values
+    assert not any("placement" in p for p in pilot.preflight())
+
+
 def test_preflight_names_the_libraries_that_cannot_be_imported(tmp_path, monkeypatch):
     host, submitted = make_host(tmp_path)
     flow = make_flow(tmp_path, host, SEARCH)
@@ -1691,7 +2014,7 @@ def test_preflight_names_the_libraries_that_cannot_be_imported(tmp_path, monkeyp
     assert submitted == []
 
 
-def test_preflight_names_the_money_flows_without_an_entry(tmp_path):
+def test_preflight_names_the_money_flows_without_an_entry(tmp_path, caplog):
     host, submitted = make_host(tmp_path)
     flow = make_flow(tmp_path, host, SEARCH)
     path = tmp_path / "exp" / "metrics.yaml"
@@ -1701,7 +2024,9 @@ def test_preflight_names_the_money_flows_without_an_entry(tmp_path):
     assert "revenue" not in problems[0]
     pilot = make_flow(tmp_path, host, {})
     path.write_text(yaml.safe_dump(METRICS), encoding="utf-8")
-    assert pilot.preflight() == []                                  # a pilot needs none
+    with caplog.at_level("WARNING", logger="zrt.flow"):
+        assert pilot.preflight() == []                              # a pilot goes on, and says what it counts as 0
+    assert "no entry for tax, subsidy, incentives: the pilot counts each of them as 0" in caplog.text
     nulls = {**METRICS, "money_flows": {**METRICS["money_flows"], "tax": None, "subsidy": None, "incentives": None}}
     complete = make_flow(tmp_path, host, SEARCH, metrics=nulls)
     assert not any("money_flows" in p for p in complete.preflight())
@@ -2173,9 +2498,12 @@ def test_extract_leaves_out_a_run_whose_profile_is_no_longer_valid(tmp_path):
     assert "pydantic" not in reason and "\n" not in reason
 
 
-def test_extract_leaves_out_a_run_without_outputs(tmp_path):
+@pytest.mark.parametrize("left", ["no folder", "empty folder"])
+def test_extract_leaves_out_a_run_without_outputs(tmp_path, left):
     host, _ = _pilot(tmp_path)
     (tmp_path / "outputs" / "toy-r0000").rename(tmp_path / "moved")
+    if left == "empty folder":
+        (tmp_path / "outputs" / "toy-r0000" / "ITERS").mkdir(parents=True)
     done = _extract(tmp_path, host)
     assert list(done.left_out) == ["toy-r0000"] and done.left_out["toy-r0000"].startswith("no outputs")
     assert done.written == ["toy-r0001"]
@@ -2209,12 +2537,15 @@ def test_extract_stops_at_a_provider_that_cannot_be_loaded(tmp_path):
 
 @pytest.mark.parametrize("damage, message", [
     ("outputs", "outputs of the reference run toy-ref are gone"),
+    ("files", "outputs of the reference run toy-ref are gone"),
     ("record", "reference run toy-ref has no completed record"),
 ])
 def test_extract_needs_the_reference_run(tmp_path, damage, message):
     host, submitted = _pilot(tmp_path)
-    if damage == "outputs":
+    if damage in ("outputs", "files"):
         (tmp_path / "outputs" / "toy-ref").rename(tmp_path / "moved")
+        if damage == "files":
+            (tmp_path / "outputs" / "toy-ref").mkdir()
     else:
         (tmp_path / "results" / "runs" / "toy-ref" / "run_record.yaml").rename(tmp_path / "moved.yaml")
     before = _files(tmp_path / "results")
@@ -2258,7 +2589,7 @@ def test_extract_completes_the_cache_from_the_cluster(tmp_path, monkeypatch):
         host.files[f"/home/u/zrt_runs/toy/{run_id}/outputs/trips.csv"] = "iteration;car;pt\n1;0.1;0.2\n"
     monkeypatch.setitem(PROVIDERS, "toy:share", TripsProvider())
     working = host.get
-    _break_get(host, "toy-r0000", 1)
+    _break_get(host, "toy-r0000", 99)
     with pytest.raises(RuntimeError, match="toy-r0000.*start the same command again"):
         _extract(tmp_path, host, outputs_for=None)
     host.get = working
@@ -2267,3 +2598,485 @@ def test_extract_completes_the_cache_from_the_cluster(tmp_path, monkeypatch):
     assert len(submitted) == 3
     for run_id in ("toy-ref", "toy-r0000", "toy-r0001"):
         assert "trips.csv" in _cached(tmp_path / "cache" / "outputs" / "toy" / run_id)
+
+
+def test_one_lost_copy_in_extract_leaves_no_run_out(tmp_path, monkeypatch):
+    host, submitted = _remote_host(tmp_path)
+    make_flow(tmp_path, host, _two_profiles(), outputs_for=None).run()
+    for run_id in ("toy-ref", "toy-r0000", "toy-r0001"):
+        host.files[f"/home/u/zrt_runs/toy/{run_id}/outputs/trips.csv"] = "iteration;car;pt\n1;0.1;0.2\n"
+    monkeypatch.setitem(PROVIDERS, "toy:share", TripsProvider())
+    _break_get(host, "toy-r0000", 1)
+    done = _extract(tmp_path, host, outputs_for=None)
+    assert done.written == ["toy-r0000", "toy-r0001"] and done.left_out == {}
+
+
+# -- a lost call while a stored run is compared with the present settings ----------------------------------
+
+def _lose_the_run_file(host: FakeHost, call: str, times: int) -> None:
+    """Make the next `times` calls of `call` on the run file of the reference run fail as a lost connection does."""
+    real, left = getattr(host, call), [times]
+
+    def lost(path: str):
+        if path.endswith("toy-ref/run_file.yaml") and left[0]:
+            left[0] -= 1
+            raise ConnectionLost("ssh: connection timed out")
+        return real(path)
+
+    setattr(host, call, lost)
+
+
+@pytest.mark.parametrize("call", ["exists", "read_text"])
+def test_one_lost_call_does_not_reuse_a_reference_run_with_other_settings(tmp_path, call):
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).ensure_reference()
+    _lose_the_run_file(host, call, 1)
+    settings = {**SETTINGS, "sample_size": 0.2}
+    make_flow(tmp_path, host, {"run_settings": settings}, overwrite_inputs=True).ensure_reference()
+    assert submitted == ["toy-ref", "toy-ref"]
+
+
+@pytest.mark.parametrize("call", ["exists", "read_text"])
+def test_a_connection_that_stays_lost_at_the_comparison_ends_the_call(tmp_path, call):
+    host, submitted = make_host(tmp_path)
+    make_flow(tmp_path, host, {}).ensure_reference()
+    before = dict(host.files)
+    _lose_the_run_file(host, call, 99)
+    settings = {**SETTINGS, "sample_size": 0.2}
+    flow = make_flow(tmp_path, host, {"run_settings": settings}, overwrite_inputs=True)
+    with pytest.raises(RuntimeError, match="(?s)connection timed out.*toy-ref is not compared.*again later"):
+        flow.ensure_reference()
+    assert submitted == ["toy-ref"] and host.files == before
+
+
+# -- no job can be submitted: the batch is kept -----------------------------------------------------------
+
+def _refuse_sbatch(host: FakeHost) -> set[str]:
+    """The run ids that sbatch refuses; the test fills and empties the set."""
+    refused: set[str] = set()
+    real = next(fn for pattern, fn in host.responses if pattern.pattern == "sbatch")
+
+    def sbatch(command: str) -> CommandResult:
+        if command.split("/")[-2] in refused:
+            return CommandResult(1, "", "sbatch: error: invalid account")
+        return real(command)
+
+    host.responses.insert(0, (re.compile("sbatch"), sbatch))
+    return refused
+
+
+def _lose_the_connection(host: FakeHost, when) -> None:
+    """The first command of a build raises ConnectionLost whenever `when()` is true."""
+    def describe(command: str) -> CommandResult:
+        if when():
+            raise ConnectionLost("ssh: connection timed out")
+        return CommandResult(0, "model-v2\n", "")
+
+    host.responses.insert(0, (re.compile("describe --tags"), describe))
+
+
+def _two() -> dict:
+    return {"profiles": [profile(0.2, 0.3, 4.0, 5).model_dump(), profile(0.5, 0.1, 6.0, 7).model_dump()]}
+
+
+def _pending(flow: ExperimentFlow) -> PendingBatch:
+    return load_yaml(flow.pending_path, PendingBatch)
+
+
+def _assert_kept(flow: ExperimentFlow, host: FakeHost, run_ids: list[str]) -> None:
+    pending = _pending(flow)
+    assert not pending.done and [r.run_id for r in pending.runs] == run_ids
+    assert all(r.evaluation is None and r.job_id is None for r in pending.runs)
+    assert not flow.evaluations_path.exists() and not flow.lock_path.exists()
+    for run_id in run_ids:
+        assert not (flow.results_dir / "runs" / run_id / "run_record.yaml").exists()
+        assert f"/home/u/zrt_runs/toy/{run_id}/run_record.yaml" not in host.files
+
+
+def _statuses(flow: ExperimentFlow) -> list[tuple[str, str]]:
+    return [(e.run_id, e.status) for e in load_yaml(flow.evaluations_path, EvaluationFile).evaluations]
+
+
+def test_a_batch_with_every_job_refused_is_kept_and_the_same_command_submits_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.update({"toy-r0000", "toy-r0001"})
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError,
+                       match=r"(?s)no job could be submitted \(runs waiting: 2, tries: 10\).*The batch is kept"):
+        flow.run()
+    _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
+    refused.clear()
+    flow2 = make_flow(tmp_path, host, _two())
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+    assert flow2.failed == []
+
+
+@pytest.mark.parametrize("cause", ["another model tag", "no config"])
+def test_an_error_of_the_scenario_copy_fails_no_run(tmp_path, cause):
+    """Every run has this error: if it made runs fail, a search would lose its whole budget at once."""
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two())
+    flow.ensure_reference()
+    if cause == "another model tag":
+        config, reason = None, "found 'model-v3'"
+        host.responses.insert(0, (re.compile("describe --tags"), lambda _: CommandResult(0, "model-v3\n", "")))
+    else:
+        config, reason = host.files.pop(f"{SCEN}/toy_config.xml"), "toy_config.xml' is missing"
+    for _ in range(2):                                   # a new batch, then a restart that builds the kept one
+        with pytest.raises(RuntimeError, match=rf"{reason}.*Every run of the experiment has.*The batch is kept"):
+            make_flow(tmp_path, host, _two()).run()
+        _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
+    if config is None:
+        host.responses.pop(0)
+    else:
+        host.files[f"{SCEN}/toy_config.xml"] = config
+    make_flow(tmp_path, host, _two()).run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_one_refused_run_beside_an_ended_one_is_kept_and_the_same_command_submits_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.add("toy-r0000")
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)\(runs waiting: 1, tries: 10\).*kept.*submits the runs that wait"):
+        flow.run()
+    pending = _pending(flow)
+    assert not pending.done and not flow.evaluations_path.exists()
+    assert pending.runs[0].evaluation is None and pending.runs[0].job_id is None
+    assert pending.runs[1].evaluation.status == "completed"
+    assert not (flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml").exists()
+    refused.clear()
+    flow2 = make_flow(tmp_path, host, _two())
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0001", "toy-r0000"]
+    assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+    assert flow2.failed == [] and _pending(flow2).done
+
+
+def test_a_connection_lost_while_the_whole_batch_is_built_keeps_the_batch(tmp_path):
+    host, submitted = make_host(tmp_path)
+    down = [True]
+    _lose_the_connection(host, lambda: down[0] and bool(submitted))     # after the reference run
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError,
+                       match=r"(?s)no answer \(ConnectionLost: .*connection timed out.*The batch is kept"):
+        flow.run()
+    _assert_kept(flow, host, ["toy-r0000", "toy-r0001"])
+    down[0] = False
+    flow2 = make_flow(tmp_path, host, _two())
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow2) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_one_lost_call_while_a_folder_is_built_gives_no_failed_run(tmp_path):
+    host, submitted = make_host(tmp_path)
+    lost: list[int] = []
+
+    def once() -> bool:
+        if submitted and not lost:
+            lost.append(1)
+            return True
+        return False
+
+    _lose_the_connection(host, once)
+    flow = make_flow(tmp_path, host, _two())
+    flow.run()
+    assert lost and _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"] and _pending(flow).done
+
+
+def test_a_connection_lost_while_the_reference_run_is_built_names_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    _lose_the_connection(host, lambda: True)
+    with pytest.raises(RuntimeError, match=r"(?s)timed out.*reference run toy-ref is not built.*again later"):
+        make_flow(tmp_path, host, _two()).run()
+    assert submitted == []
+
+
+def test_three_lost_copies_in_a_row_do_not_stop_the_flow(tmp_path):
+    host, submitted = _remote_host(tmp_path)
+    _break_get(host, "toy-r0000", 3)
+    flow = make_flow(tmp_path, host, {}, outputs_for=None)
+    [evaluation] = flow.simulate([profile(0.2, 0.3, 4.0, 5)])
+    assert evaluation.status == "completed" and submitted == ["toy-ref", "toy-r0000"]
+
+
+class Failing(Setter):
+    """An applier that raises `error` for the knob value `bad`, `times` times."""
+
+    def __init__(self, name: str, bad: float, error: Exception, times: int = 99):
+        super().__init__(name)
+        self.bad, self.error, self.times = bad, error, times
+
+    def apply(self, value, draft, context):
+        if value == self.bad and self.times:
+            self.times -= 1
+            raise self.error
+        super().apply(value, draft, context)
+
+
+def _with_applier(applier: Setter) -> ApplierRegistry:
+    return ApplierRegistry([applier if k == applier.name else Setter(k) for k in KNOBS])
+
+
+@pytest.mark.parametrize("error", [OSError("no such table"), HostError("command failed")])
+def test_an_error_of_the_host_that_an_applier_raises_fails_its_run_only(tmp_path, error):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two(), registry=_with_applier(Failing("fare", 4.0, error)))
+    flow.run()
+    assert _statuses(flow) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    message = load_yaml(flow.results_dir / "runs" / "toy-r0000" / "run_record.yaml", RunRecord).message
+    assert message == f"knob 'fare' cannot be applied: {type(error).__name__}: {error}"
+    assert submitted == ["toy-ref", "toy-r0001"]
+
+
+def test_an_applier_that_loses_the_connection_once_is_tried_again(tmp_path):
+    host, submitted = make_host(tmp_path)
+    applier = Failing("fare", 4.0, ConnectionLost("ssh: connection timed out"), times=1)
+    flow = make_flow(tmp_path, host, _two(), registry=_with_applier(applier))
+    flow.run()
+    assert applier.times == 0 and _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_a_build_error_keeps_its_failed_evaluation_beside_a_run_that_is_kept(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    flow.ensure_reference()
+    down = [True]
+    _lose_the_connection(host, lambda: down[0])
+    bad = Profile(municipality=Strategy(knobs={"tax_rates": 5.0, "subsidy_rates": 0.1}),
+                  operator=Strategy(knobs={"fare": 1.0, "fleet_size": 1}, forms={"fare": "per_km"}))
+    with pytest.raises(RuntimeError, match="The batch is kept"):
+        flow.simulate([bad, profile(0.2, 0.3, 4.0, 5)])
+    pending = _pending(flow)
+    assert pending.runs[0].evaluation.status == "failed" and pending.runs[1].evaluation is None
+    down[0] = False
+    flow2 = make_flow(tmp_path, host, {})
+    flow2._load_state()
+    flow2._finish_pending(flow2.ensure_reference())
+    assert _statuses(flow2) == [("toy-r0000", "failed"), ("toy-r0001", "completed")]
+    assert submitted == ["toy-ref", "toy-r0001"]
+
+
+def test_a_start_during_an_outage_changes_nothing_and_the_next_call_polls_the_same_jobs(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two())
+    flow.ensure_reference()
+    _stop_while_polling(flow)
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    before = flow.pending_path.read_bytes()
+    assert all(r.job_id is not None for r in _pending(flow).runs)
+
+    def lost(*args, **kwargs):
+        raise HostError("ssh: connection timed out")
+
+    host.exists = lost
+    flow2 = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)gives an error or no answer .*connection timed out.*batch is kept"):
+        flow2.run()
+    assert flow2.pending_path.read_bytes() == before
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert not any(c.startswith("scancel") for c in host.commands)
+    del host.exists
+    flow3 = make_flow(tmp_path, host, _two())
+    flow3.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    assert _statuses(flow3) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_a_connection_lost_while_a_pending_run_is_built_again_leaves_the_batch(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, {})
+    _stop_in_the_build(flow, [profile(0.2, 0.3, 4.0, 5)])
+    before = flow.pending_path.read_bytes()
+    _lose_the_connection(host, lambda: True)
+    flow2 = make_flow(tmp_path, host, {})
+    flow2._load_state()
+    with pytest.raises(RuntimeError, match="the host gives an error or no answer"):
+        flow2._finish_pending(flow2.ensure_reference())
+    assert flow2.pending_path.read_bytes() == before
+    assert not (flow2.results_dir / "runs" / "toy-r0000" / "run_record.yaml").exists()
+
+
+def _stop_after_the_first_job(tmp_path: Path) -> tuple[FakeHost, list[str], dict]:
+    """Three profiles, one job at a time: the stop comes when the first job has ended and is not yet evaluated."""
+    host, submitted = make_host(tmp_path)
+    extra = {"profiles": [p.model_dump() for p in _three_profiles()]}
+    flow = make_flow(tmp_path, host, extra)
+    flow.orchestrator.max_parallel = 1
+    flow.ensure_reference()
+
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    flow._evaluate = stop
+    with pytest.raises(KeyboardInterrupt):
+        flow.run()
+    assert [r.evaluation for r in _pending(flow).runs] == [None, None, None]
+    return host, submitted, extra
+
+
+def _lose_call(host: FakeHost, number: int) -> list[str]:
+    """Make the call `number` of the host fail as a lost connection does; the list gets the name of each call."""
+    calls: list[str] = []
+
+    def counted(name: str, real):
+        def call(*args, **kwargs):
+            calls.append(name)
+            if len(calls) == number:
+                raise ConnectionLost("ssh: connection timed out")
+            return real(*args, **kwargs)
+        return call
+
+    for name in ("run", "read_text", "write_text", "exists", "mkdir", "put", "get", "expand"):
+        setattr(host, name, counted(name, getattr(host, name)))
+    return calls
+
+
+def test_a_restart_goes_on_after_one_lost_call_while_it_checks_the_run_folders(tmp_path):
+    """Only the first call of the command has no second try. A refused run is submitted after the other runs."""
+    def restart(folder: Path, number: int) -> tuple[list[str], list[str], ExperimentFlow]:
+        folder.mkdir()
+        host, submitted, extra = _stop_after_the_first_job(folder)
+        calls = _lose_call(host, number)
+        flow = make_flow(folder, host, extra)
+        flow.run()
+        return calls, submitted, flow
+
+    calls, jobs, whole = restart(tmp_path / "whole", 0)
+    with pytest.raises(ConnectionLost):
+        restart(tmp_path / "first", 1)
+    checks = calls.index("run")        # the first command on the host comes after the checks of all folders
+    assert checks > 6
+    for number in range(2, checks + 1):
+        _, submitted, flow = restart(tmp_path / str(number), number)
+        assert sorted(submitted) == sorted(jobs), f"call {number}: {calls[number - 1]}"
+        assert flow.evaluations == whole.evaluations, f"call {number}: {calls[number - 1]}"
+
+
+def test_an_ended_run_is_evaluated_when_the_other_runs_of_its_batch_are_refused(tmp_path):
+    host, submitted, extra = _stop_after_the_first_job(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.update({"toy-r0001", "toy-r0002"})
+    flow = make_flow(tmp_path, host, extra)
+    with pytest.raises(RuntimeError, match=r"no job could be submitted \(runs waiting: 2, tries: 10\)"):
+        flow.run()
+    pending = _pending(flow)
+    assert pending.runs[0].evaluation.status == "completed"
+    assert [(r.evaluation, r.job_id) for r in pending.runs[1:]] == [(None, None)] * 2
+    refused.clear()
+    flow2 = make_flow(tmp_path, host, extra)
+    flow2.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001", "toy-r0002"]
+    assert [s for _, s in _statuses(flow2)] == ["completed"] * 3
+
+
+def test_one_error_names_the_outputs_that_cannot_be_read_and_the_kept_batch(tmp_path):
+    host, submitted, extra = _stop_after_the_first_job(tmp_path)
+    _refuse_sbatch(host).update({"toy-r0001", "toy-r0002"})
+
+    def broken(folder, record):
+        if folder.run_id == "toy-r0000":
+            raise OSError("copy failed")
+        return RunOutputs(tmp_path / "outputs" / folder.run_id, folder.run_id, 0.1)
+
+    flow = make_flow(tmp_path, host, extra, outputs_for=broken)
+    with pytest.raises(RuntimeError, match=r"(?s)toy-r0000 cannot be copied.*no job could be submitted.*is kept"):
+        flow.run()
+
+
+def test_a_refused_reference_run_has_no_record_and_the_next_call_submits_it(tmp_path):
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.add("toy-ref")
+    flow = make_flow(tmp_path, host, _two())
+    with pytest.raises(RuntimeError, match=r"(?s)reference run toy-ref .*invalid account.*again later"):
+        flow.run()
+    assert not (flow.results_dir / "runs" / "toy-ref" / "run_record.yaml").exists()
+    assert "/home/u/zrt_runs/toy/toy-ref/run_record.yaml" not in host.files
+    refused.clear()
+    make_flow(tmp_path, host, _two()).run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+
+
+def _own_error(flow: ExperimentFlow, run_id: str) -> None:
+    submit = flow.orchestrator.executor.submit
+
+    def broken(folder):
+        if folder.run_id == run_id:
+            raise ValueError("the run file is not valid")
+        return submit(folder)
+
+    flow.orchestrator.executor.submit = broken
+
+
+def test_a_run_with_an_error_of_its_own_stays_failed_in_a_kept_batch(tmp_path):
+    host, submitted = make_host(tmp_path)
+    _refuse_sbatch(host).add("toy-r0001")
+    flow = make_flow(tmp_path, host, _two())
+    _own_error(flow, "toy-r0000")
+    with pytest.raises(RuntimeError, match=r"\(runs waiting: 1, tries: 10\)"):
+        flow.run()
+    pending = _pending(flow)
+    assert not pending.done and pending.runs[0].evaluation.status == "failed"
+    assert pending.runs[1].evaluation is None and pending.runs[1].job_id is None
+
+
+def test_a_run_with_an_error_of_its_own_is_saved_before_the_host_stops_the_build(tmp_path):
+    host, submitted = make_host(tmp_path)
+    flow = make_flow(tmp_path, host, _two())
+    flow.ensure_reference()
+    real = flow.builder.build
+
+    def build(run, *a, **kw):
+        if run.run_id == "toy-r0000":
+            raise RuntimeError("the build broke")
+        if run.run_id == "toy-r0001":
+            raise ConnectionLost("ssh: connection timed out")
+        return real(run, *a, **kw)
+
+    flow.builder.build = build
+    with pytest.raises(RuntimeError, match="The batch is kept"):
+        flow.run()
+    pending = _pending(flow)
+    assert pending.runs[0].evaluation.status == "failed" and pending.runs[1].evaluation is None
+
+
+def _refused_pilot(tmp_path: Path) -> tuple[FakeHost, list[str]]:
+    """A pilot of two profiles whose jobs are all refused once; the later calls are accepted."""
+    host, submitted = make_host(tmp_path)
+    refused = _refuse_sbatch(host)
+    refused.update({"toy-r0000", "toy-r0001"})
+    with pytest.raises(RuntimeError, match="The batch is kept"):
+        make_flow(tmp_path, host, _two()).run()
+    refused.clear()
+    return host, submitted
+
+
+def test_a_kept_run_is_built_again_with_the_corrected_settings(tmp_path):
+    host, submitted = _refused_pilot(tmp_path)
+    resources = {**SETTINGS["resources"], "mem_per_cpu_mb": 3000}
+    extra = {**_two(), "run_settings": {**SETTINGS, "resources": resources}}
+    flow = make_flow(tmp_path, host, extra, overwrite_inputs=True)
+    flow.run()
+    assert submitted == ["toy-ref", "toy-r0000", "toy-r0001"]
+    for run_id in ("toy-r0000", "toy-r0001"):
+        run = from_yaml_text(host.files[f"/home/u/zrt_runs/toy/{run_id}/run_file.yaml"], RunFile)
+        assert run.settings.resources.mem_per_cpu_mb == 3000
+    assert _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]
+
+
+def test_a_kept_run_with_unchanged_settings_is_not_built_again(tmp_path):
+    host, submitted = _refused_pilot(tmp_path)
+    flow = make_flow(tmp_path, host, _two())
+    built = _count_builds(flow)
+    flow.run()
+    assert built == [] and not any(c.startswith("mv ") for c in host.commands)
+    assert _statuses(flow) == [("toy-r0000", "completed"), ("toy-r0001", "completed")]

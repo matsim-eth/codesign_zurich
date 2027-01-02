@@ -82,6 +82,9 @@ class KnobDomain(Model):
             raise ValueError(f"knob '{name}' is unknown; known knobs: {', '.join(KNOBS)}")
         if self.type != info.kind:
             raise ValueError(f"knob '{name}' has type '{self.type}', but its type is '{info.kind}'")
+        if name == "fleet_size" and self.dimension != 1:
+            raise ValueError(f"knob '{name}' is one number (phase_1/scoping.tex, Knobs), but its dimension is "
+                             f"{self.dimension}: leave dimension out")
         if self.type in ("real", "integer"):
             if self.lower is None or self.upper is None:
                 raise ValueError(f"knob '{name}' needs lower and upper")

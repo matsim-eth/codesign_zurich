@@ -35,6 +35,7 @@ package "zrt.search.players" as PP {
     +space_o: StrategySpace
     +epsilon: float
     +n_candidates: int
+    +n_draws: int
     +seed: int
     +num_restarts: int
     +raw_samples: int
@@ -55,10 +56,13 @@ package "zrt.search.players" as PP {
     +k: int
     +h: int
     +feasibility_level: float
+    +hv_approx_min_objectives: int
+    +hv_alpha: float | None
     +num_restarts: int
     +raw_samples: int
     +seed: int
     +model: ModelListGP
+    +rule: str
     +acquisition: str
     +objective_rule: str
     +begin_round(seed) : None
@@ -166,13 +170,16 @@ class "MetricExtractor\n<size:11>zrt.metrics.extractor</size>" as ME {
   interface "QuantityProvider\n<size:11>zrt.metrics.providers</size>" as QuantityProvider {
     +needed_outputs: list[str]
     +elements(outputs, params) : DataFrame
+    +check(name, definition, domains) : list[str], optional
   }
   interface "MoneyFlowProvider\n<size:11>zrt.metrics.providers</size>" as MoneyFlowProvider {
     +needed_outputs: list[str]
     +amount(outputs, run, form, params) : float
+    +check(name, definition, domains) : list[str], optional
   }
   class "provider functions\n<size:11>zrt.metrics.providers</size>" as PF << (M,#FFF3B0) >> {
     +load_object(import_path) : object
+    +provider_problems(definitions, domains, load) : list[str]
   }
 
 package "zrt.metrics.scheme and zrt.metrics.aggregators" as PA {
@@ -196,11 +203,7 @@ class "Money-flow providers\nKimia: revenue,\noperating cost\nIlia: incentives" 
 class "Tax, Subsidy\n<size:11>zrt.municipality.money_flows</size>" as MT <<Ilia>> {
   +needed_outputs: list[str]
   +amount(outputs, run, form, params) : float
-}
-class "check functions\n<size:11>zrt.municipality</size>" as MC << (M,#FFF3B0) Ilia >> {
-  +TAX_COMPONENTS: dict
-  +check_definitions(definitions, domains) : list[str]
-  +main(argv) : int
+  +check(name, definition, domains) : list[str]
 }
 
 ExperimentFlow --> ME
@@ -217,7 +220,6 @@ QuantityProvider <|.. MS
 QuantityProvider <|.. OQ
 MoneyFlowProvider <|.. OM
 MoneyFlowProvider <|.. MT
-MC .up.> MT
 MS -[hidden]right- OQ
 OQ -[hidden]right- MT
 MT -[hidden]right- OM
@@ -370,8 +372,8 @@ package "zrt.game.host" as P_gh {
     +code_version: str
     +model_tag: str
     +seed: int
-    +stop_after: int
-    +state_dir: Path
+    +stop_after: int | None
+    +state_dir: Path | None
     +submitted: list[str]
     +run(command, login_shell, check, timeout) : CommandResult
     +expand(path) : str

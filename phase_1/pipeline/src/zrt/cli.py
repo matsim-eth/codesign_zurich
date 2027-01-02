@@ -14,7 +14,8 @@ from .data import (Experiment, KnobDomains, MetricDefinitions, PersonalSettings,
                    load_yaml)
 from .executor import Orchestrator, RunExecutor
 from .flow import ExperimentFlow
-from .hosts import Host, LocalHost, SshHost
+from .hosts import HOST_ERRORS, Host, LocalHost, SshHost
+from .metrics import provider_problems
 from .report import build_report, load_report_builder
 
 KINDS = {"run": RunFile, "domains": KnobDomains, "metrics": MetricDefinitions, "experiment": Experiment}
@@ -78,12 +79,13 @@ def cmd_validate(args: argparse.Namespace, settings: PersonalSettings, factory: 
     obj = load_yaml(path, KINDS[args.kind])
     if args.kind == "experiment":
         domains = load_yaml(path.parent / obj.knob_domains, KnobDomains)
-        load_yaml(path.parent / obj.metric_definitions, MetricDefinitions)
+        definitions = load_yaml(path.parent / obj.metric_definitions, MetricDefinitions)
         problems: list[str] = []
-        for i, p in enumerate(obj.profiles):
+        for i, p in enumerate(obj.profiles, start=1):      # as the pre-flight check counts them
             problems += [f"profile {i}: {m}" for m in domains.check_strategy("municipality", p.municipality)]
             problems += [f"profile {i}: {m}" for m in domains.check_strategy("operator", p.operator)]
         problems += domains.check_people(obj.scenario.people_knobs)
+        problems += provider_problems(definitions, domains)
         if problems:
             raise ValueError("; ".join(problems))
     _say(f"OK: {path} is a valid {args.kind} file")
@@ -338,7 +340,7 @@ _HANDLERS = {"settings": cmd_settings, "validate": cmd_validate, "build": cmd_bu
              "extract": cmd_extract,
              "report": cmd_report, "container": cmd_container}
 
-_ERRORS = (ValueError, OSError, RuntimeError, KeyError, ImportError, AttributeError, TypeError, yaml.YAMLError)
+_ERRORS = (*HOST_ERRORS, ValueError, RuntimeError, KeyError, ImportError, AttributeError, TypeError, yaml.YAMLError)
 
 
 def _failure(exc: Exception) -> int:

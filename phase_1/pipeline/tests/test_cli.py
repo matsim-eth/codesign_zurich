@@ -1,6 +1,7 @@
 """Tests of the command line with a fake host (illustrative values only)."""
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -117,7 +118,8 @@ def test_validate_names_the_bad_knob(settings_file, host, tmp_path, capsys):
     path = tmp_path / "experiment.yaml"
     path.write_text(yaml.safe_dump(data))
     assert cli(settings_file, host, "validate", "experiment", str(path)) == 1
-    assert "fleet_size" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "fleet_size" in error and "profile 1:" in error and "profile 0" not in error
 
 
 def test_build_writes_the_run_folder(settings_file, host, tmp_path, capsys):
@@ -150,6 +152,17 @@ def test_submit_then_run(settings_file, host, tmp_path, capsys):
     host.respond(r"sacct", CommandResult(0, "COMPLETED|2026-01-01T00:00:00|2026-01-01T01:00:00\n", ""))
     assert cli(settings_file, host, "run", str(path), "--overwrite") == 0
     assert "r1: completed" in capsys.readouterr().out
+
+
+def test_a_call_that_the_host_does_not_answer_gives_an_error_line(settings_file, host, tmp_path, capsys):
+    def no_answer(command):
+        raise subprocess.TimeoutExpired(command, 120)
+
+    assert cli(settings_file, host, "build", str(run_file_path(tmp_path))) == 0
+    host.respond("squeue", no_answer)
+    assert cli(settings_file, host, "submit", "/home/u/zrt_runs/exp1/r1") == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: Command 'squeue") and "timed out after 120 seconds" in err
 
 
 @pytest.mark.parametrize("command", ["run", "submit"])

@@ -37,26 +37,41 @@ import logging
 import math
 import os
 import re
+import shlex
+import subprocess
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypeVar
 
 import yaml
 from pydantic import ValidationError
 
-from .builder import ApplierRegistry, BuildError, RunBuilder, RunFolder
+from .builder import ApplierRegistry, BuildError, RunBuilder, RunFolder, ScenarioError
 from .data import (ID, MONEY_KNOBS, Evaluation, Experiment, KnobDomains, MetricDefinitions, MetricRecord, Model,
                    PersonalSettings, Profile, RunFile, RunRecord, RunSettings, SearchResult, Strategy, dump_yaml,
                    from_yaml_text, load_yaml, write_text_atomic, zone_problems)
-from .executor import JobHandle, Orchestrator, RunExecutor, clean_message
-from .hosts import Host, files_are_here
-from .metrics import MetricExtractor, RunOutputs
+from .executor import ExecutorError, JobHandle, Orchestrator, RunExecutor, clean_message
+from .executor.executor import MAX_TRIES
+from .hosts import HOST_ERRORS, ConnectionLost, Host, files_are_here
+from .metrics import MetricExtractor, RunOutputs, provider_problems
 from .report import ReportBuilder, report_after_experiment, report_problems
 from .reproducibility import library_versions, platform_changes, platform_record, run_seed
 
 log = logging.getLogger(__name__)
 
 MAX_ERROR_LENGTH = 500  # characters of an unexpected build error in the run record
+_T = TypeVar("_T")
+
+
+def _host_failed(what: str, exc: Exception) -> RuntimeError:
+    """The error that ends a call when an error of the host, or of the scenario copy on it, stays; `what` says what is
+    kept or not done."""
+    if isinstance(exc, ScenarioError):
+        return RuntimeError(f"{exc}. Every run of the experiment has this error. {what}: remove the cause, and start "
+                            f"the same command again")
+    return RuntimeError(f"the host gives an error or no answer ({type(exc).__name__}: {exc}). {what}: start the same "
+                        f"command again later")
 
 
 class EvaluationFile(Model):
@@ -197,6 +212,7 @@ class ExperimentFlow:
         self._domains: KnobDomains | None = None
         self._definitions: MetricDefinitions | None = None
         self._ref_outputs: RunOutputs | None = None
+        self._runs_root: str | None = None     # the root folder of the runs, as the host expands it
         self._counter: int | None = None
         self.evaluations: list[Evaluation] = []
         self.failed: list[str] = []          # the run ids of a pilot that did not complete
@@ -221,7 +237,8 @@ class ExperimentFlow:
     @property
     def extractor(self) -> MetricExtractor:
         if self._extractor is None:
-            self._extractor = MetricExtractor(self.definitions)
+            self._extractor = MetricExtractor(self.definitions,
+                                              clean=lambda text: clean_message(text, None, self.settings))
         return self._extractor
 
     @property
@@ -263,10 +280,11 @@ class ExperimentFlow:
         return self.results_dir / "platforms.yaml"
 
     def _folder(self, run_id: str) -> RunFolder:
-        self.settings.require("runs_root")
-        root = self.host.expand(self.settings.runs_root).rstrip("/")  # type: ignore[arg-type]
+        if self._runs_root is None:    # asked once, so that a connection lost later does not end the command here
+            self.settings.require("runs_root")
+            self._runs_root = self.host.expand(self.settings.runs_root).rstrip("/")  # type: ignore[arg-type]
         exp = self.experiment.experiment_id
-        return RunFolder(root=f"{root}/{exp}/{run_id}", experiment=exp, run_id=run_id)
+        return RunFolder(root=f"{self._runs_root}/{exp}/{run_id}", experiment=exp, run_id=run_id)
 
     def _run_index(self, run_id: str) -> int | None:
         """The number of a run in its run id; None for the reference run and for any other name."""
@@ -439,24 +457,42 @@ class ExperimentFlow:
         defs = self.definitions
         keep = exp.run_settings.outputs_to_keep
         for path in self._provider_paths():
-            for needed in self._provider(path).needed_outputs:  # type: ignore[attr-defined]
+            try:
+                provider = self._provider(path)
+            except Exception:  # provider_problems, below, names it
+                continue
+            for needed in provider.needed_outputs:  # type: ignore[attr-defined]
                 if not any(glob_matches(needed, pattern) for pattern in keep):
                     problems.append(f"provider '{path}' needs the output '{needed}', which no pattern of "
                                     f"run_settings.outputs_to_keep matches")
+        problems += provider_problems(self.definitions, self.domains, self._provider)
+        absent = [] if defs.money_flows is None else [
+            n for n in type(defs.money_flows).model_fields
+            if n != "vat_rate" and n not in defs.money_flows.model_fields_set]
+        if absent and exp.search is None:
+            log.warning("money_flows of the metric definitions has no entry for %s: the pilot counts each of them "
+                        "as 0", ", ".join(absent))
         if exp.search is not None:
             if not defs.objectives():
                 problems.append("a search needs at least one metric with the role objective")
             if defs.money_flows is None:
                 problems.append("a search needs money_flows in the metric definitions "
                                 "(without them the profit is undefined)")
-            else:
-                absent = [n for n in type(defs.money_flows).model_fields
-                          if n != "vat_rate" and n not in defs.money_flows.model_fields_set]
-                if absent:
-                    problems.append(f"money_flows of the metric definitions has no entry for {', '.join(absent)}: "
-                                    f"give the provider of each, or write null for a flow that is always 0")
+            elif absent:
+                problems.append(f"money_flows of the metric definitions has no entry for {', '.join(absent)}: "
+                                f"give the provider of each, or write null for a flow that is always 0")
+            problems += [f"knob '{d.knob}' is a free placement rule, which a search cannot choose: give it a "
+                         f"fixed_value in the knob domains"
+                         for d in self.domains.knobs if d.type == "placement" and d.fixed_value is None]
+            if exp.search.reserve >= exp.search.budget_runs:
+                problems.append(f"search.reserve of the experiment file is {exp.search.reserve}, and the budget is "
+                                f"{exp.search.budget_runs} runs: the reserve is a part of the budget, so it must be "
+                                f"smaller")
             delta, count = exp.search.delta, len(defs.objectives())
-            if delta is not None and count and len(delta) != count:
+            if delta is None:
+                log.warning("the search has no delta: its front is P_eps, for tests only (the target of the study "
+                            "has a delta)")
+            elif count and len(delta) != count:
                 problems.append(f"search.delta of the experiment file has {len(delta)} numbers for {count} "
                                 f"objectives: give one per objective")
             missing = [n for n in ("torch", "botorch") if importlib.util.find_spec(n) is None]
@@ -594,6 +630,8 @@ class ExperimentFlow:
         fresh = not cache.exists()
         if fresh and not self.host.exists(folder.outputs_dir):
             raise FileNotFoundError(f"the output folder {folder.outputs_dir} of run {folder.run_id} does not exist")
+        if fresh and not self.host.run(f"find {shlex.quote(folder.outputs_dir)}/ -type f -print -quit").stdout.strip():
+            raise FileNotFoundError(f"the output folder {folder.outputs_dir} of run {folder.run_id} holds no file")
         cache.mkdir(parents=True, exist_ok=True)
         # only what the providers read is copied; a file of the same job that is needed since then is added
         for needed in self._needed_outputs():
@@ -621,23 +659,57 @@ class ExperimentFlow:
             if source.exists():
                 source.rename(cache.with_name(f"{run_id}.old{n}.source.yaml"))
 
+    # -- the host ----------------------------------------------------------------------------------
+
+    def _retried(self, what: str, action: Callable[[], _T]) -> _T:
+        """The result of `action()`; an error of the host is tried again, MAX_TRIES tries in all.
+
+        A missing file goes up at once: it does not come back.
+        """
+        for attempt in range(1, MAX_TRIES):
+            try:
+                return action()
+            except FileNotFoundError:
+                raise
+            except HOST_ERRORS as exc:
+                log.warning("%s failed (%d of %d): %s: %s", what, attempt, MAX_TRIES, type(exc).__name__, exc)
+                self.orchestrator.sleep(self.orchestrator.poll_seconds)
+        return action()
+
+    def _build(self, run: RunFile) -> RunFolder:
+        return self._retried(f"building run {run.run_id}",
+                             lambda: self.builder.build(run, self.domains, overwrite=True))
+
+    def _outputs(self, folder: RunFolder, record: RunRecord) -> RunOutputs:
+        """The outputs of a completed run, from `outputs_for`."""
+        return self._retried(f"copying the outputs of run {folder.run_id}", lambda: self.outputs_for(folder, record))
+
     # -- runs --------------------------------------------------------------------------------------
 
     def _save_record(self, record: RunRecord) -> None:
         dump_yaml(record, self._record_path(record.run_id))
 
-    def _reference_changes(self, folder: RunFolder) -> list[str]:
-        """The fields of the run file that make the stored reference run another simulation than the present one.
+    def _changes(self, folder: RunFolder, run: RunFile) -> list[str]:
+        """The fields of the run file that make the stored run another simulation than the one of `run`.
 
-        The resources count only through `cpus`, the number of threads. A file that cannot be read gives no field: the
-        record is then reused.
+        The resources count only through `cpus`, the number of threads. A file that is missing or not valid gives no
+        field, and a warning: the record is then reused. A host that does not answer stops the call with RuntimeError.
         """
+        def read() -> str:
+            if not self.host.exists(folder.run_file):     # the folder may be gone while its outputs are in the cache
+                raise FileNotFoundError(f"{folder.run_file} does not exist")
+            return self.host.read_text(folder.run_file)
+
         try:
-            found = from_yaml_text(self.host.read_text(folder.run_file), RunFile).model_dump(mode="json")
-        except Exception as exc:     # the folder may be gone while its outputs are in the cache
-            log.info("the run file of the reference run %s cannot be read: %s", self.reference_id, exc)
+            text = self._retried(f"reading the run file of run {run.run_id}", read)
+            found = from_yaml_text(text, RunFile).model_dump(mode="json")
+        except (ConnectionLost, subprocess.TimeoutExpired) as exc:
+            raise _host_failed(f"The stored run {run.run_id} is not compared with the present settings", exc) from exc
+        except Exception as exc:
+            log.warning("the run file of run %s cannot be read, so its settings cannot be compared with the present "
+                        "ones: %s", run.run_id, exc)
             return []
-        wanted = self.reference_run_file().model_dump(mode="json")
+        wanted = run.model_dump(mode="json")
         changed = [f"{part}.{key}" for part in ("scenario", "settings") for key, value in wanted[part].items()
                    if key != "resources" and found[part][key] != value]
         if found["settings"]["resources"]["cpus"] != wanted["settings"]["resources"]["cpus"]:
@@ -647,7 +719,7 @@ class ExperimentFlow:
     def _reference_outputs(self, folder: RunFolder, record: RunRecord) -> RunOutputs:
         """The outputs of the reference run; FileNotFoundError when they are gone, RuntimeError on any other error."""
         try:
-            return self.outputs_for(folder, record)
+            return self._outputs(folder, record)
         except FileNotFoundError:
             raise
         except Exception as exc:
@@ -655,8 +727,8 @@ class ExperimentFlow:
                                f"({type(exc).__name__}: {exc}): start the same command again") from exc
 
     def ensure_reference(self) -> RunOutputs:
-        """Build and run r0 once; reuse its record when it is completed, its outputs exist and its run file holds the
-        present settings.
+        """Build and run r0 once; reuse its record when it is completed, its outputs are there (`_with_files`) and its
+        run file holds the present settings.
         """
         if self._ref_outputs is not None:
             return self._ref_outputs
@@ -669,14 +741,12 @@ class ExperimentFlow:
             if record.status != "completed":
                 log.warning("the record of the reference run %s says %s; running it again",
                             self.reference_id, record.status)
-            elif changed := self._reference_changes(folder):
+            elif changed := self._changes(folder, self.reference_run_file()):
                 log.warning("the reference run %s was simulated with another %s; running it again",
                             self.reference_id, ", ".join(changed))
             else:
                 try:
-                    outputs = self._reference_outputs(folder, record)
-                    if not Path(outputs.root).is_dir():
-                        raise FileNotFoundError(f"{outputs.root} does not exist")
+                    outputs = self._with_files(self._reference_outputs(folder, record))
                 except FileNotFoundError as exc:
                     log.warning("the outputs of the reference run %s cannot be read (%s); running it again",
                                 self.reference_id, exc)
@@ -685,14 +755,21 @@ class ExperimentFlow:
                     self._ref_outputs = outputs
                     return outputs
         self._retire_cache(self.reference_id)
-        built = self.builder.build(self.reference_run_file(), self.domains, overwrite=True)
+        try:
+            built = self._build(self.reference_run_file())
+        except HOST_ERRORS as exc:
+            raise _host_failed(f"The reference run {self.reference_id} is not built", exc) from exc
         submitted: list[str] = []
 
         def on_submit(_folder: RunFolder, handle: JobHandle) -> None:
             submitted.append(handle.job_id)
             self._save_reference_job(handle.job_id)
 
-        record = self.orchestrator.run_all([built], on_submit=on_submit)[0]
+        try:
+            record = self.orchestrator.run_all([built], on_submit=on_submit)[0]
+        except ExecutorError as exc:        # no record: the next call submits it
+            raise RuntimeError(f"the reference run {self.reference_id} is not submitted: {exc}. Start the same command "
+                               f"again later") from exc
         self._save_record(record)
         if submitted:
             self._save_reference_job(submitted[0], done=True)
@@ -750,7 +827,9 @@ class ExperimentFlow:
         for i, run in enumerate(runs):
             try:
                 self._retire_cache(run.run_id)
-                folders[i] = self.builder.build(run, self.domains, overwrite=True)
+                folders[i] = self._build(run)
+            except (ScenarioError, *HOST_ERRORS) as exc:     # no job of the batch is submitted yet
+                raise _host_failed("The batch is kept", exc) from exc
             except BuildError as exc:
                 log.warning("run %s cannot be built: %s", run.run_id, exc)
                 results[i] = self._failed(run, str(exc), profiles[i].seed)[1]
@@ -760,7 +839,7 @@ class ExperimentFlow:
                                           MAX_ERROR_LENGTH)[1]
             if i in results:
                 batch.runs[i].evaluation = results[i]
-        self._save_pending(batch)
+                self._save_pending(batch)
         return self._run_batch(batch, runs, folders, results, reference)
 
     def _save_pending(self, batch: PendingBatch) -> None:
@@ -777,6 +856,9 @@ class ExperimentFlow:
         final records that an earlier process left, by position. The batch is appended to evaluations.yaml in the
         order of its profiles, and pending.yaml is marked done after that. When the outputs of a run cannot be read,
         the other runs are settled first; then RuntimeError names the runs, and pending.yaml keeps the batch.
+
+        When the host or Slurm refuses the runs that still wait (`Orchestrator.run_all`), RuntimeError is raised and the
+        batch is kept: the evaluations of the ended runs are in pending.yaml, and a later call submits the other runs.
         """
         defs = self.definitions
         objective_names = [m.name for m in defs.objectives()]
@@ -811,15 +893,27 @@ class ExperimentFlow:
         order = sorted(i for i in folders if i not in ended)
         known = handles or {}
         old = {k: known[folders[i].run_id] for k, i in enumerate(order) if folders[i].run_id in known}
-        records = (self.orchestrator.run_all([folders[i] for i in order], on_record=on_record,
-                                             on_submit=on_submit, handles=old) if order else [])
+        records: list[RunRecord] = []
+        kept = None                   # why no job can be submitted: the batch is then kept
+        if order:
+            try:
+                records = self.orchestrator.run_all([folders[i] for i in order], on_record=on_record,
+                                                    on_submit=on_submit, handles=old)
+            except ExecutorError as exc:
+                kept = str(exc)
         for i, record in zip(order, records):
             if i not in results:      # the callback of the orchestrator did not settle this run
                 settle_or_keep(i, record)
+        problems = []
         if errors:
             reasons = "; ".join(f"{run_id}: {type(exc).__name__}: {exc}" for run_id, exc in errors.items())
-            raise RuntimeError(f"the outputs of the runs {', '.join(errors)} cannot be copied or read ({reasons}): "
-                               f"start the same command again; it evaluates these runs without new jobs")
+            problems.append(f"the outputs of the runs {', '.join(errors)} cannot be copied or read ({reasons}): "
+                            f"start the same command again; it evaluates these runs without new jobs")
+        if kept is not None:
+            problems.append(f"{kept}. The batch is kept: start the same command again later, it submits the runs that "
+                            f"wait")
+        if problems:
+            raise RuntimeError(". ".join(problems))
         new = [results[i] for i in range(len(runs))]
         self.evaluations.extend(new)
         self._save_evaluations()
@@ -847,11 +941,12 @@ class ExperimentFlow:
             log.warning("the record of run %s cannot be read: %s", folder.run_id, exc)
         return None
 
-    def _is_built(self, folder: RunFolder, run: RunFile) -> bool:
+    def _is_built(self, folder: RunFolder, run: RunFile, *, whole: bool) -> bool:
         """Whether the run folder is the whole folder of `run`.
 
         The builder writes build_info.yaml last, so a folder without it is partial. The run file must have the knobs
-        and the seed of `run`: a folder of an earlier run with the same id does not count.
+        and the seed of `run`: a folder of an earlier run with the same id does not count. With `whole`, the run file
+        must equal `run` in every field, so that a run without a job gets the present settings.
         """
         if not (self.host.exists(folder.build_info_file) and self.host.exists(folder.run_file)):
             return False
@@ -860,6 +955,8 @@ class ExperimentFlow:
             found = from_yaml_text(text, RunFile)
         except (ValueError, yaml.YAMLError):
             return False
+        if whole:
+            return found == run
         return ((found.run_id, found.municipality, found.operator, found.scenario.people_knobs, found.settings.seed)
                 == (run.run_id, run.municipality, run.operator, run.scenario.people_knobs, run.settings.seed))
 
@@ -868,9 +965,11 @@ class ExperimentFlow:
 
         A run with an evaluation in the file keeps it. A run with a final record of its job is evaluated from that
         record. A run with a job id is polled until its job ends. A run without a job is submitted now. A run folder
-        that is not the whole folder of its run (`_is_built`) is moved aside and built again; its job, if it has one,
-        is cancelled and the run is submitted again. The run ids of the batch are the ones it had, in the order of
-        its profiles.
+        that is not the whole folder of its run (`_is_built`; without a job, also one with other settings) is moved
+        aside and built again; its job, if it has one, is cancelled and the run is submitted again. The run ids of the
+        batch are the ones it had, in the order of its profiles. An error of the host while a folder is checked or
+        built, or an error of the scenario copy, stops with RuntimeError: pending.yaml keeps the batch, and a later call
+        finishes it.
         """
         batch = self._pending
         if batch is None:
@@ -890,7 +989,8 @@ class ExperimentFlow:
                 folders[i], ended[i] = folder, record
                 continue
             try:
-                built = self._is_built(folder, run)
+                built = self._retried(f"checking the folder of run {run.run_id}",
+                                      lambda: self._is_built(folder, run, whole=job_id is None))
                 if not built or job_id is None:                 # built or submitted anew: no old outputs
                     self._retire_cache(run.run_id)
                 if not built:                                   # no folder, a partial one or one of another run
@@ -898,7 +998,9 @@ class ExperimentFlow:
                         self.orchestrator.executor.cancel_quietly(JobHandle(run.run_id, job_id, folder))
                         batch.runs[i].job_id = None
                         self._save_pending(batch)
-                    folder = self.builder.build(run, self.domains, overwrite=True)
+                    folder = self._build(run)
+            except (ScenarioError, *HOST_ERRORS) as exc:     # its job may run well: record nothing
+                raise _host_failed("The batch is kept", exc) from exc
             except Exception as exc:
                 log.warning("run %s cannot be built: %s: %s", run.run_id, type(exc).__name__, exc)
                 results[i] = self._failed(run, f"{type(exc).__name__} while building: {exc}",
@@ -924,7 +1026,7 @@ class ExperimentFlow:
         if record.status != "completed":
             return Evaluation(run_id=run.run_id, profile=profile, status=record.status)
         try:
-            outputs = self.outputs_for(folder, record)
+            outputs = self._outputs(folder, record)
         except FileNotFoundError as exc:
             log.warning("run %s has no outputs: %s", run.run_id, exc)
             return Evaluation(run_id=run.run_id, profile=profile, status="failed")
@@ -969,6 +1071,63 @@ class ExperimentFlow:
                     log.warning("run %s, metric %s: the old table of its parts stays: %s", metrics.run_id, defn.name,
                                 exc)
 
+    # -- a pilot: the profiles that need a run ------------------------------------------------------
+
+    def _evaluate_again(self, old: Evaluation, reference: RunOutputs) -> Evaluation | None:
+        """A new evaluation of a completed run, from its kept outputs.
+
+        None when its profile needs a new simulation: the run did not complete, its run file holds other settings,
+        or its outputs are gone (`_with_files`). RuntimeError when the outputs cannot be copied or read.
+        """
+        path = self._record_path(old.run_id)
+        if not path.is_file() or (record := load_yaml(path, RunRecord)).status != "completed":
+            return None
+        run = self.run_file_for(old.profile, self._run_index(old.run_id))  # type: ignore[arg-type]
+        folder = self._folder(old.run_id)
+        if changed := self._changes(folder, run):
+            log.warning("run %s was simulated with another %s; its profile is simulated again",
+                        old.run_id, ", ".join(changed))
+            return None
+        try:
+            outputs = self._with_files(self._outputs(folder, record))
+        except FileNotFoundError as exc:
+            log.warning("the outputs of run %s are gone (%s); its profile is simulated again", old.run_id, exc)
+            return None
+        except Exception as exc:
+            raise RuntimeError(f"the outputs of run {old.run_id} cannot be copied or read ({type(exc).__name__}: "
+                               f"{exc}): start the same command again") from exc
+        log.info("run %s is evaluated again from its kept outputs", old.run_id)
+        return self._evaluate(run, folder, record, reference, [m.name for m in self.definitions.objectives()],
+                              self.definitions.constraints(), old.profile.seed)
+
+    def _open_profiles(self, reference: RunOutputs) -> list[Profile]:
+        """The profiles of the pilot that need a run, in the order of the experiment file.
+
+        Every entry of the list counts: a profile that it holds twice needs two runs. Completed runs whose evaluation
+        failed are evaluated again first; a run that gives an evaluation serves one entry, completed or not.
+        """
+        left = [(p, self._complete(p)) for p in self.experiment.profiles]
+
+        def entry(profile: Profile) -> int | None:
+            wanted = self._complete(profile)
+            return next((i for i, (_, complete) in enumerate(left) if complete == wanted), None)
+
+        for evaluation in self.evaluations:
+            if evaluation.status == "completed" and (k := entry(evaluation.profile)) is not None:
+                del left[k]
+        for i, evaluation in enumerate(self.evaluations):
+            if evaluation.status == "completed" or (k := entry(evaluation.profile)) is None:
+                continue
+            new = self._evaluate_again(evaluation, reference)
+            if new is None:
+                continue
+            self.evaluations[i] = new
+            self._save_evaluations()      # at once: a stop then loses nothing
+            del left[k]
+            if new.status != "completed":
+                self.failed.append(new.run_id)
+        return [p for p, _ in left]
+
     # -- the experiment ----------------------------------------------------------------------------
 
     def _lock(self) -> None:
@@ -999,14 +1158,14 @@ class ExperimentFlow:
         if exp.search is not None:
             self._check_platform()    # before anything in the folder changes
         self._write_entry("running")
-        self._finish_pending(self.ensure_reference())
+        reference = self.ensure_reference()
+        self._finish_pending(reference)
         result: SearchResult | None = None
         self.failed = []
         if exp.search is None:
-            done = [self._complete(e.profile) for e in self.evaluations if e.status == "completed"]
-            todo = [p for p in exp.profiles if self._complete(p) not in done]
+            todo = self._open_profiles(reference)
             if todo:
-                self.failed = [e.run_id for e in self.simulate(todo) if e.status != "completed"]
+                self.failed += [e.run_id for e in self.simulate(todo) if e.status != "completed"]
         else:
             from .search.driver import SearchDriver  # needs torch and botorch: imported only here
 
@@ -1096,9 +1255,17 @@ class ExperimentFlow:
         if not batch.done and left:
             log.warning("a batch is not finished, its runs are left out: %s", ", ".join(left))
 
-    def _existing(self, outputs: RunOutputs) -> RunOutputs:
-        if not Path(outputs.root).is_dir():
+    def _with_files(self, outputs: RunOutputs) -> RunOutputs:
+        """`outputs`, when the run has left a file; else FileNotFoundError.
+
+        A cleanup of the scratch storage can remove the files of a run and leave its folders. Any file counts: a run
+        without a robotaxi, such as the reference run, may write none of the files that the providers need. A local
+        copy is made only from a folder that holds a file (`_default_outputs`), so it counts even when it is empty.
+        """
+        if not outputs.root.is_dir():
             raise FileNotFoundError(f"{outputs.root} does not exist")
+        if outputs.root != self._cache_path(outputs.run_id) and not any(p.is_file() for p in outputs.root.rglob("*")):
+            raise FileNotFoundError(f"{outputs.root} holds no file")
         return outputs
 
     def _stored_reference(self) -> RunOutputs:
@@ -1109,7 +1276,7 @@ class ExperimentFlow:
             raise ValueError(f"the reference run {self.reference_id} has no completed record in {path.parent}: run "
                              f"the experiment first with 'zrt experiment'")
         try:
-            return self._existing(self._reference_outputs(self._folder(self.reference_id), record))
+            return self._with_files(self._reference_outputs(self._folder(self.reference_id), record))
         except FileNotFoundError as exc:
             raise ValueError(f"the outputs of the reference run {self.reference_id} are gone ({exc}): restore them, "
                              f"or run the experiment again with a new experiment id") from exc
@@ -1130,7 +1297,7 @@ class ExperimentFlow:
             done.left_out[run_id] = f"its profile makes no valid run: {_reasons(exc)}"
             return
         try:
-            outputs = self._existing(self.outputs_for(self._folder(run_id), record))
+            outputs = self._with_files(self._outputs(self._folder(run_id), record))
         except FileNotFoundError as exc:
             done.left_out[run_id] = f"no outputs ({exc})"
             return

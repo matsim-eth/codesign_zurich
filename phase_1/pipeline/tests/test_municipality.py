@@ -5,8 +5,8 @@ import pytest
 
 from zrt.data import KnobDomains, MetricDefinitions, MoneyFlowDefinition, MoneyFlowsDefinition, RunFile
 from zrt.metrics import MetricExtractor, MoneyFlowProvider, RunOutputs, load_object
-from zrt.municipality import TAX_COMPONENTS, Subsidy, Tax, check_definitions
-from zrt.municipality.__main__ import main
+from zrt.metrics.providers import provider_problems
+from zrt.municipality import TAX_COMPONENTS, Subsidy, Tax
 from zrt.municipality.money_flows import ACTIVITIES_FILE, MOVEMENTS_FILE, RIDES_FILE
 
 ALL = ["fixed", "per_vehicle", "per_waiting_hour", "per_stop", "per_vehicle_km", "per_empty_vehicle_km"]
@@ -130,18 +130,38 @@ def test_activity_types_are_parameters_and_an_unknown_type_stops(tmp_path):
     assert Tax().amount(out, run, "linear", as_waiting) == pytest.approx(3.0 * (4 + 100 / 3600))
 
 
-def test_waiting_without_a_start_or_an_end_needs_the_times_of_the_day(tmp_path):
+def test_waiting_counts_inside_the_day_only(tmp_path):
+    """A run can last 30 hours, and a vehicle uses the ground for at most 24 hours of a day."""
+    idle = ACTIVITIES.splitlines()[0] + "\ndrt;v1;a;0.0;0.0;0.0;108000.0;DrtStay\n"
+    run, params = make_run(tax=[1.0]), {"components": ["per_waiting_hour"]}
+    assert Tax().amount(make_outputs(tmp_path, activities=idle), run, "linear", params) == pytest.approx(24.0)
+    late = idle + "drt;v2;a;0.0;0.0;82800.0;90000.0;DrtStay\ndrt;v3;a;0.0;0.0;90000.0;93600.0;DrtStay\n"
+    (tmp_path / "late").mkdir()
+    out = make_outputs(tmp_path / "late", activities=late)
+    assert Tax().amount(out, run, "linear", params) == pytest.approx(24.0 + 1.0)             # v2: 23 h to 24 h
+    window = {**params, "day_start_s": 21600.0, "day_end_s": 79200.0}                           # 6 h to 22 h
+    assert Tax().amount(out, run, "linear", window) == pytest.approx(16.0)
+    whole = {**params, "day_end_s": 108000.0}                                                   # the 30 hours, stated
+    assert Tax().amount(out, run, "linear", whole) == pytest.approx(30.0 + 2.0 + 1.0)
+
+
+def test_stops_after_midnight_count(tmp_path):
+    late = ACTIVITIES + "drt;v2;a;0.0;0.0;90000.0;90060.0;DrtBusStop\n"
+    out = make_outputs(tmp_path, activities=late)
+    assert Tax().amount(out, make_run(tax=[0.5]), "linear", {"components": ["per_stop"]}) == pytest.approx(2.5)
+
+
+def test_waiting_without_a_start_or_an_end_reaches_to_the_edge_of_the_day(tmp_path):
     rows = "drt;v3;a;0.0;0.0;NaN;1800.0;DrtStay\ndrt;v3;a;0.0;0.0;84600.0;NaN;DrtStay\n"
     out = make_outputs(tmp_path, activities=ACTIVITIES + rows)
     run, params = make_run(tax=[3.0]), {"components": ["per_waiting_hour"]}
-    with pytest.raises(ValueError, match="1 waiting activities have no start time; give 'day_start_s'"):
-        Tax().amount(out, run, "linear", params)
-    with pytest.raises(ValueError, match="1 waiting activities have no end time; give 'day_end_s'"):
-        Tax().amount(out, run, "linear", {**params, "day_start_s": 0.0})
-    whole = {**params, "day_start_s": 0.0, "day_end_s": 86400.0}
-    assert Tax().amount(out, run, "linear", whole) == pytest.approx(3.0 * (4 + 0.5 + 0.5))
+    assert Tax().amount(out, run, "linear", params) == pytest.approx(3.0 * (4 + 0.5 + 0.5))
+    assert Tax().amount(out, run, "linear", {**params, "day_end_s": 86000.0}) == pytest.approx(
+        3.0 * (4 + 0.5 + 1400 / 3600))
+    bad = ACTIVITIES + "drt;v3;a;0.0;0.0;5000.0;4000.0;DrtStay\n"
+    (tmp_path / "bad").mkdir()
     with pytest.raises(ValueError, match="ends before it starts"):
-        Tax().amount(out, run, "linear", {**params, "day_start_s": 0.0, "day_end_s": 3600.0})
+        Tax().amount(make_outputs(tmp_path / "bad", activities=bad), run, "linear", params)
 
 
 def test_a_run_without_vehicle_movements_or_activities_pays_only_the_lump_sums(tmp_path):
@@ -158,7 +178,7 @@ def test_a_run_without_vehicle_movements_or_activities_pays_only_the_lump_sums(t
     (1.0, "linear", {"components": ["per_ride"]}, "must be distinct names of"),
     (1.0, "linear", {"components": [["fixed"]]}, "must be distinct names of"),
     (True, "linear", {"components": ["fixed"]}, "must hold numbers that are not negative"),
-    (1.0, "linear", {"components": ["per_waiting_hour"], "day_start_s": 9.0, "day_end_s": 3.0}, "must not be after 'day_end_s'"),
+    (1.0, "linear", {"components": ["per_waiting_hour"], "day_start_s": 9.0, "day_end_s": 3.0}, "must be before 'day_end_s'"),
     (1.0, "linear", {"components": ["per_stop"], "private_links": [12345.0]}, "'private_links' must be a list of names"),
     ([1.0, 1.0], "linear", {"components": ["fixed", "fixed"]}, "must be distinct names of"),
     (1.0, "linear", {"components": ["fixed"], "depots": []}, r"unknown parameters \['depots'\]"),
@@ -232,8 +252,8 @@ def test_a_negative_distance_stops_the_tax(tmp_path):
         Tax().amount(out, make_run(tax=[1.0]), "linear", {"components": ["per_vehicle_km"]})
 
 
-def test_a_stop_fee_alone_does_not_need_the_times_of_the_waiting(tmp_path):
-    out = make_outputs(tmp_path, activities=ACTIVITIES + "drt;v3;a;0.0;0.0;84600.0;NaN;DrtStay\n")
+def test_a_stop_fee_alone_does_not_read_the_times_of_the_waiting(tmp_path):
+    out = make_outputs(tmp_path, activities=ACTIVITIES + "drt;v3;a;0.0;0.0;5000.0;4000.0;DrtStay\n")
     assert Tax().amount(out, make_run(tax=[0.5]), "linear", {"components": ["per_stop"]}) == pytest.approx(2.0)
 
 
@@ -404,70 +424,68 @@ def test_zero_rates_give_zero_flows(tmp_path):
 
 # ---- the check before the runs ----
 
-def domains(tax_dim=6, subsidy_dim=1, fleet=True, tax_lower=0.0, fleet_dim=1) -> KnobDomains:
+def domains(tax_dim=6, subsidy_dim=1, fleet=True, tax_lower=0.0) -> KnobDomains:
     knobs = [
         {"knob": "tax_rates", "type": "real", "dimension": tax_dim, "lower": tax_lower, "upper": 1.0},
         {"knob": "subsidy_rates", "type": "real", "dimension": subsidy_dim, "lower": 0.0, "upper": 1.0},
     ]
     if fleet:
-        knobs.append({"knob": "fleet_size", "type": "integer", "dimension": fleet_dim, "lower": 0, "upper": 100})
+        knobs.append({"knob": "fleet_size", "type": "integer", "lower": 0, "upper": 100})
     return KnobDomains(experiment="x", knobs=knobs)
 
 
+def checks(defs: MetricDefinitions, doms: KnobDomains) -> list[str]:
+    """The messages of the two providers, as the pre-flight check of an experiment collects them."""
+    where = {"tax": "money flow 'tax' (provider 'zrt.municipality.money_flows:Tax'): ",
+             "subsidy": "money flow 'subsidy' (provider 'zrt.municipality.money_flows:Subsidy'): "}
+    out = []
+    for message in provider_problems(defs, doms):
+        flow = next(k for k, prefix in where.items() if message.startswith(prefix))
+        out.append(f"{flow}| {message[len(where[flow]):]}")
+    return out
+
+
 def test_check_accepts_matching_definitions_and_domains():
-    assert check_definitions(definitions(), domains()) == []
-    none = MetricDefinitions(experiment="x", version="v1", metrics=[])
-    assert check_definitions(none, domains()) == []
-    other = MetricDefinitions(experiment="x", version="v1", metrics=[], money_flows=MoneyFlowsDefinition(
-        vat_rate=0.0, tax=MoneyFlowDefinition(provider="zrt.game.providers:Tax")))
-    assert check_definitions(other, domains(tax_dim=1)) == []      # not our provider: not ours to check
+    assert provider_problems(definitions(), domains()) == []
+    assert Tax().check("tax", definitions().money_flows.tax, domains()) == []
+    assert Subsidy().check("subsidy", definitions().money_flows.subsidy, domains()) == []
 
 
 def test_check_names_each_problem():
-    assert check_definitions(definitions(), domains(tax_dim=2, subsidy_dim=3, fleet=False)) == [
-        "tax: the form needs 6 rates, the knob 'tax_rates' has dimension 2",
-        "tax: the fee per vehicle needs the knob 'fleet_size', of dimension 1, in the knob domains",
-        "subsidy: the form needs 1 rates, the knob 'subsidy_rates' has dimension 3",
+    assert checks(definitions(), domains(tax_dim=2, subsidy_dim=3, fleet=False)) == [
+        "tax| the form needs 6 rates, the knob 'tax_rates' has dimension 2",
+        "tax| the fee per vehicle needs the knob 'fleet_size' in the knob domains",
+        "subsidy| the form needs 1 rates, the knob 'subsidy_rates' has dimension 3",
     ]
     lump = definitions(tax_kw={"extensive": False}, subsidy_kw={"params": {"classes": "all"}})
-    assert check_definitions(lump, domains()) == [
-        "tax: the provider returns the amount of the simulated run: set extensive to true",
-        "subsidy: 'classes' must be a list of classes of rides, in the order of the rates",
+    assert checks(lump, domains()) == [
+        "tax| the provider returns the amount of the simulated run: set extensive to true",
+        "subsidy| subsidy: 'classes' must be a list of classes of rides, in the order of the rates",
     ]
-    assert check_definitions(definitions(), KnobDomains(experiment="x", knobs=[])) == [
-        "tax: the knob domains have no knob 'tax_rates'",
-        "tax: the fee per vehicle needs the knob 'fleet_size', of dimension 1, in the knob domains",
-        "subsidy: the knob domains have no knob 'subsidy_rates'",
+    assert checks(definitions(), KnobDomains(experiment="x", knobs=[])) == [
+        "tax| the knob domains have no knob 'tax_rates'",
+        "tax| the fee per vehicle needs the knob 'fleet_size' in the knob domains",
+        "subsidy| the knob domains have no knob 'subsidy_rates'",
     ]
 
 
-def test_check_finds_the_providers_under_any_import_path_and_in_any_place():
-    short = {"provider": "zrt.municipality:Tax", "extensive": False}
-    assert check_definitions(definitions(tax_kw=short), domains()) == [
-        "tax: the provider returns the amount of the simulated run: set extensive to true"]
+def test_check_finds_a_provider_under_the_wrong_flow():
     swapped = definitions(tax_kw={"provider": "zrt.municipality:Subsidy", "form": "per_ride", "params": {}},
                           subsidy_kw={"provider": "zrt.municipality.money_flows:Tax"})
-    assert check_definitions(swapped, domains()) == [
-        "tax: its provider is the provider of the subsidy", "subsidy: its provider is the provider of the tax"]
+    assert provider_problems(swapped, domains()) == [
+        "money flow 'tax' (provider 'zrt.municipality:Subsidy'): this is the provider of the money flow 'subsidy'",
+        "money flow 'subsidy' (provider 'zrt.municipality.money_flows:Tax'): this is the provider of the money flow "
+        "'tax'",
+    ]
+    short = definitions(tax_kw={"provider": "zrt.municipality:Tax", "extensive": False})
+    assert provider_problems(short, domains()) == [
+        "money flow 'tax' (provider 'zrt.municipality:Tax'): the provider returns the amount of the simulated run: "
+        "set extensive to true"]
+    assert Tax().check("some_metric", object(), domains()) == ["this is the provider of the money flow 'tax'"]
 
 
 def test_check_reads_the_parameters_and_the_bounds_before_a_run():
     wrong = definitions(tax_kw={"params": {"components": ALL, "private_links": "123"}})
-    assert check_definitions(wrong, domains()) == ["tax: 'private_links' must be a list of names"]
-    assert check_definitions(definitions(), domains(fleet_dim=2)) == [
-        "tax: the fee per vehicle needs the knob 'fleet_size', of dimension 1, in the knob domains"]
+    assert checks(wrong, domains()) == ["tax| tax: 'private_links' must be a list of names"]
     odd = domains(tax_lower=[0.0] * 5 + [float("nan")])
-    assert check_definitions(definitions(), odd) == ["tax: the lower bounds of the knob 'tax_rates' must be numbers"]
-
-
-def test_check_command(tmp_path, capsys):
-    from zrt.data import dump_yaml
-
-    dump_yaml(definitions(), tmp_path / "m.yaml")
-    dump_yaml(domains(), tmp_path / "ok.yaml")
-    dump_yaml(domains(tax_dim=2), tmp_path / "bad.yaml")
-    assert main([str(tmp_path / "m.yaml"), str(tmp_path / "ok.yaml")]) == 0
-    assert capsys.readouterr().out == "OK\n"
-    assert main([str(tmp_path / "m.yaml"), str(tmp_path / "bad.yaml")]) == 1
-    assert capsys.readouterr().out == "tax: the form needs 6 rates, the knob 'tax_rates' has dimension 2\n"
-    assert main([]) == 2
+    assert checks(definitions(), odd) == ["tax| the lower bounds of the knob 'tax_rates' must be numbers"]

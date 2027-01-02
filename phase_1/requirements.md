@@ -29,7 +29,7 @@ On Windows, run the commands of this file in Git Bash, which comes with Git for 
 | LaTeX with `latexmk`, to rebuild the PDFs in `phase_1` | TeX Live (https://tug.org/texlive/), which includes `latexmk`, or MiKTeX (https://miktex.org/download) | `latexmk -v` prints a version |
 | PlantUML and Graphviz, only to change the diagrams `phase_1/*.puml` | PlantUML: the file `plantuml-<version>.jar` of the latest release, from https://github.com/plantuml/plantuml/releases; it runs on the JDK above. Graphviz, which draws the layout: macOS `brew install graphviz`; Debian or Ubuntu `sudo apt install graphviz`; Windows the ZIP archive from https://graphviz.org/download/, unpacked in a folder of your choice. Then set the environment variable `GRAPHVIZ_DOT` to the program `dot` (on Windows `<folder>\bin\dot.exe`) | `java -jar <path of the jar> -testdot` prints the Graphviz version and `Installation seems OK` |
 | Docker, only to run the experiments of the report or to check the container (`phase_1/pipeline/README.md`, section 3.6) | Windows and macOS: Docker Desktop, from https://www.docker.com/products/docker-desktop/. Debian or Ubuntu: Docker Engine, as https://docs.docker.com/engine/install/ says | with Docker started, `docker version` prints a part `Client` and a part `Server` |
-| Python 3.10 or later, for the study's package `phase_1/pipeline` | https://www.python.org/downloads/. macOS: `brew install python`. Debian or Ubuntu: `sudo apt install python3 python3-venv` | `python --version` (or `python3 --version`) prints 3.10 or later |
+| Python 3.10, 3.11, 3.12 or 3.13, for the study's package `phase_1/pipeline`; the fixed versions of its libraries have no ready package for a later Python | https://www.python.org/downloads/. macOS: `brew install python@3.13`, whose command is `python3.13`. Debian or Ubuntu: `sudo apt install python3 python3-venv` | `python --version` (macOS or Linux: `python3 --version` or, for example, `python3.13 --version`) prints one of the four versions. Use this command also to make the environment of the package (`phase_1/pipeline/README.md`, section 1.1) |
 
 If `java -version` or `mvn -v` shows another Java, or `mvn` is not found, set the variables of your shell. Add these
 two lines, with your own folders, to `~/.bashrc` (on macOS, to `~/.zshrc`), then open a new terminal:
@@ -87,6 +87,15 @@ git clone --branch model-v2 git@gitlab.nccr-automation.ch:zurich-robotaxi/model.
 
 Check: `ls -l model/scenario/zurich_population.xml.gz` shows about 224 MB. A file of about 130 bytes is a Git LFS
 pointer: the download did not happen. Then run `git -C model lfs pull`, and check again.
+
+In the same folder, clone the results store, which holds the results of the report's experiments:
+
+```text
+git clone git@gitlab.nccr-automation.ch:zurich-robotaxi/results.git
+```
+
+Check: `ls results` lists `README.md`. Write the location of this clone into `results_store_dir` of your personal
+settings (`codesign_zurich/phase_1/settings.local.yaml`).
 
 ## 4. Euler: access and the model
 
@@ -165,8 +174,12 @@ Check: `ls -l $HOME/nobackup/model/scenario/zurich_population.xml.gz` shows abou
 bytes, Git LFS did not download the large files: run `git -C $HOME/nobackup/model lfs pull`, and check again. If it
 stays small, tell Lorenzo.
 
-On your work computer, write the location of the scenario into `scenario_dir` of your personal settings:
-`/cluster/home/<ETH user name>/nobackup/model/scenario`.
+On your work computer, write two locations on Euler into your personal settings:
+
+- `scenario_dir`: the scenario, `/cluster/home/<ETH user name>/nobackup/model/scenario`;
+- `runs_root`: the root folder of your runs, for example `/cluster/scratch/<ETH user name>/zrt_runs`. A run writes
+  about 2.9 GiB there. Euler's rule is that files on Scratch are deleted after two weeks, so keep nothing there that
+  must last. Do not count on this deletion either: a file that somebody reads again stays longer.
 
 If your clone is in `$HOME/model`, move it when none of your runs waits or runs, because a run reads the scenario there.
 Type these commands in your SSH session on Euler, not in a terminal of your work computer:
@@ -180,7 +193,8 @@ Check: `git -C $HOME/nobackup/model describe --tags` prints `model-v2`. Then cha
 
 - The clone keeps the token in the file `$HOME/nobackup/model/.git/config`. Your Euler home is private: only you can read it.
 - Every later Git command in this clone that changes its files, such as `git checkout` or `git pull`, needs Git LFS:
-  run the two `module load` commands above first, in each new login.
+  run the two `module load` commands above first, in each new login. Change the clone only when none of your runs waits
+  or runs, and after your experiment has ended: an experiment stops when the clone is at another tag.
 - When the token expires, Git answers `Authentication failed`. Ask Lorenzo for a new token, and put it into the
   clone:
 
@@ -211,11 +225,11 @@ Only for the experiments of the report that you run on Euler itself. Euler gives
 request. In your SSH session on Euler:
 
 ```text
-get-access
+get-access apptainer
 ```
 
-Answer its questions, and choose Apptainer. Check: `id | grep ID-HPC-SINGULARITY` prints a line. The rest is in
-`phase_1/pipeline/README.md`, section 3.6.
+Answer its question with `y`. The access can take up to 90 minutes. Check, in a new SSH session:
+`id | grep ID-HPC-SINGULARITY` prints a line. The rest is in `phase_1/pipeline/README.md`, section 3.6.
 
 ## 5. Check 2: a short run of the baseline
 
@@ -265,7 +279,9 @@ Check 2, the baseline works: `sacct -j <job id>` shows the state `COMPLETED`, an
 `cut -d';' -f1 $SCRATCH/zrt_test/output/modestats.csv` prints `iteration`, `0` and `1`, one per line.
 
 The output contains the synthetic population, so it falls under the data agreement: only authorised people may
-hold it, and it is deleted at the end of the project (protocol, section 5). Scratch deletes files after two weeks.
+hold it, and it is deleted at the end of the project (protocol, section 5). Do not wait for Scratch to delete it. When
+both checks have passed, delete the folder yourself, in your SSH session on Euler: `rm -r $SCRATCH/zrt_test`. Check:
+`ls $SCRATCH` does not show `zrt_test`.
 
 ## 6. Read before your first task
 

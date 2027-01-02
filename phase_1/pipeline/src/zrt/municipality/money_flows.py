@@ -15,8 +15,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from zrt.data import KnobDomains, MetricDefinitions, RunFile
-from zrt.metrics import RunOutputs, load_object
+from zrt.data import KnobDomains, MoneyFlowDefinition, RunFile
+from zrt.metrics import RunOutputs
 
 MOVEMENTS_FILE = "eqasim_drt_vehicle_movements.csv"
 ACTIVITIES_FILE = "eqasim_drt_vehicle_activities.csv"
@@ -85,8 +85,8 @@ class _TaxForm:
     stops: list[str]
     other: list[str]
     private_links: list[str]
-    day_start_s: float | None
-    day_end_s: float | None
+    day_start_s: float
+    day_end_s: float
 
 
 def _strings(params: dict, key: str, default: list[str]) -> list[str]:
@@ -117,9 +117,10 @@ def _tax_form(form: str | None, params: dict) -> _TaxForm:
     for key in ("day_start_s", "day_end_s"):
         if params.get(key) is not None and not _is_number(params[key]):
             raise ValueError(f"tax: '{key}' must be a number of seconds")
-    day_start, day_end = params.get("day_start_s"), params.get("day_end_s")
-    if day_start is not None and day_end is not None and day_start > day_end:
-        raise ValueError("tax: 'day_start_s' must not be after 'day_end_s'")
+    day_start = 0.0 if params.get("day_start_s") is None else float(params["day_start_s"])
+    day_end = 86400.0 if params.get("day_end_s") is None else float(params["day_end_s"])
+    if not day_start < day_end:
+        raise ValueError("tax: 'day_start_s' must be before 'day_end_s'")
     return _TaxForm(components, waiting, stops, other, _strings(params, "private_links", []), day_start, day_end)
 
 
@@ -156,15 +157,12 @@ def _public_ground_use(outputs: RunOutputs, f: _TaxForm, hours: bool) -> tuple[f
         return 0.0, n_stops
     wait = acts[acts["type"].isin(f.waiting)]
     start, end = wait["start_time"].astype(float), wait["end_time"].astype(float)
-    for series, key, value, what in ((start, "day_start_s", f.day_start_s, "start"),
-                                     (end, "day_end_s", f.day_end_s, "end")):
-        open_ = series.isna()
-        if open_.any():
-            if value is None:
-                raise ValueError(f"tax: {int(open_.sum())} waiting activities have no {what} time; give '{key}'")
-            series[open_] = float(value)
     if (end < start).any():
         raise ValueError("tax: a waiting activity ends before it starts")
+    # a vehicle uses the ground for at most the hours of the day: the waiting is counted inside the day, and an
+    # activity without a start or an end reaches to the start or the end of the day
+    start = start.fillna(f.day_start_s).clip(f.day_start_s, f.day_end_s)
+    end = end.fillna(f.day_end_s).clip(f.day_start_s, f.day_end_s)
     return math.fsum(end - start) / 3600.0, n_stops
 
 
@@ -174,9 +172,10 @@ class Tax:
     Parameters of the form `linear`: `components`, names of `TAX_COMPONENTS` in the order of the rates of the knob
     `tax_rates`; `waiting_types`, `stop_types` and `other_types`, the activity types of the vehicles that wait,
     that stop for passengers, and that are neither; `private_links`, the links off public ground, where waiting
-    and stops are free; `day_start_s` and `day_end_s`, the times of a waiting activity without a start or an end.
-    Every vehicle of every robotaxi service of the run counts, at any time of the run. A component with rate 0
-    reads no output.
+    and stops are free; `day_start_s` and `day_end_s`, the day inside which the waiting counts (default 0 and
+    86400: a run can last longer than a day, and a vehicle uses the ground for at most 24 hours of it). Every
+    vehicle of every robotaxi service of the run counts; stops and vehicle-km count at any time of the run. A
+    component with rate 0 reads no output.
     """
 
     needed_outputs = [MOVEMENTS_FILE, ACTIVITIES_FILE]
@@ -195,6 +194,17 @@ class Tax:
             hours, stops = _public_ground_use(outputs, f, "per_waiting_hour" in rates)
             total += rates.get("per_waiting_hour", 0.0) * hours + rates.get("per_stop", 0.0) * stops
         return total
+
+    def check(self, name: str, definition: object, domains: KnobDomains) -> list[str]:
+        """The problems of the entry `tax` of the money flows against the knob domains, before the first run."""
+        problems = _check_entry("tax", "tax_rates", lambda f, p: _tax_form(f, p).components, name, definition, domains)
+        try:
+            components = _tax_form(definition.form, dict(definition.params)).components
+        except (AttributeError, ValueError):     # not an entry of a money flow, or a form that the list above names
+            return problems
+        if "per_vehicle" in components and domains.get("fleet_size") is None:
+            problems.append("the fee per vehicle needs the knob 'fleet_size' in the knob domains")
+        return problems
 
 
 # -- subsidy --------------------------------------------------------------------------------------------------
@@ -282,6 +292,10 @@ class Subsidy:
             total += rate * int(keep.sum())
         return total
 
+    def check(self, name: str, definition: object, domains: KnobDomains) -> list[str]:
+        """The problems of the entry `subsidy` of the money flows against the knob domains, before the first run."""
+        return _check_entry("subsidy", "subsidy_rates", _ride_classes, name, definition, domains)
+
 
 # -- check before the runs ------------------------------------------------------------------------------------
 
@@ -292,49 +306,25 @@ def _is_bound(bound) -> bool:
     return all(_is_number(v) and v >= 0 for v in (bound if isinstance(bound, list) else [bound]))
 
 
-def check_definitions(definitions: MetricDefinitions, domains: KnobDomains) -> list[str]:
-    """One message per problem of the tax and the subsidy of the definitions, against the knob domains.
-
-    A provider sees the rates only after a run, so a wrong number of rates would cost the runs of a batch. A
-    money flow with another provider is not checked.
+def _check_entry(flow: str, knob: str, parts, name: str, definition: object, domains: KnobDomains) -> list[str]:
+    """The problems of one entry that names the provider of `flow`: its place, `extensive`, its form and the
+    number of its rates. A provider sees the rates only after a run, so a wrong number would cost a batch of runs.
     """
-    problems: list[str] = []
-    money = definitions.money_flows
-    ours = {"tax": (Tax, "tax_rates", lambda f, p: _tax_form(f, p).components),
-            "subsidy": (Subsidy, "subsidy_rates", _ride_classes)}
-    for flow in ("tax", "subsidy", "incentives", "revenue", "operating_cost"):
-        fd = getattr(money, flow) if money is not None else None
-        if fd is None:
-            continue
-        try:
-            provider = load_object(fd.provider)
-        except Exception:      # not importable here: the core reports it
-            continue
-        for name, (cls, _, _) in ours.items():
-            if isinstance(provider, cls) and name != flow:
-                problems.append(f"{flow}: its provider is the provider of the {name}")
-        if flow not in ours or not isinstance(provider, ours[flow][0]):
-            continue
-        _, knob, parts = ours[flow]
-        if not fd.extensive:
-            problems.append(f"{flow}: the provider returns the amount of the simulated run: set extensive to true")
-        try:
-            n = len(parts(fd.form, dict(fd.params)))
-        except ValueError as exc:
-            problems.append(str(exc))
-            continue
-        domain = domains.get(knob)
-        if domain is None:
-            problems.append(f"{flow}: the knob domains have no knob '{knob}'")
-        else:
-            if domain.dimension != n:
-                problems.append(f"{flow}: the form needs {n} rates, the knob '{knob}' has dimension "
-                                f"{domain.dimension}")
-            if not _is_bound(domain.lower):
-                problems.append(f"{flow}: the lower bounds of the knob '{knob}' must be numbers")
-        if flow == "tax" and "per_vehicle" in fd.params["components"]:
-            fleet = domains.get("fleet_size")
-            if fleet is None or fleet.dimension != 1:
-                problems.append("tax: the fee per vehicle needs the knob 'fleet_size', of dimension 1, in the knob "
-                                "domains")
+    if not isinstance(definition, MoneyFlowDefinition) or name != flow:
+        return [f"this is the provider of the money flow '{flow}'"]
+    problems = []
+    if not definition.extensive:
+        problems.append("the provider returns the amount of the simulated run: set extensive to true")
+    try:
+        n = len(parts(definition.form, dict(definition.params)))
+    except ValueError as exc:
+        return problems + [str(exc)]
+    domain = domains.get(knob)
+    if domain is None:
+        problems.append(f"the knob domains have no knob '{knob}'")
+    else:
+        if domain.dimension != n:
+            problems.append(f"the form needs {n} rates, the knob '{knob}' has dimension {domain.dimension}")
+        if not _is_bound(domain.lower):
+            problems.append(f"the lower bounds of the knob '{knob}' must be numbers")
     return problems

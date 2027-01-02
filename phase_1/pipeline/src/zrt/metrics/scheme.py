@@ -49,8 +49,9 @@ def _windows(defn: MetricDefinition, df: pd.DataFrame) -> list[tuple[tuple[float
     times = df["time"].to_numpy(dtype=float)
     order = np.argsort(times, kind="stable")
     times = times[order]
+    starts = window.start_s + k * step
     # with step == width, a bin ends exactly where the next one starts
-    starts, ends = window.start_s + k * step, window.start_s + (k + width / step) * step
+    ends = window.start_s + (k + 1) * step if step == width else starts + width
     first = np.searchsorted(times, starts, side="left")
     end = np.searchsorted(times, ends, side="left")
     return [((float(a), float(b)), df.iloc[np.sort(order[i:j])]) for a, b, i, j in zip(starts, ends, first, end)]
@@ -102,8 +103,8 @@ def _m(defn: MetricDefinition, df: pd.DataFrame) -> float:
         log.info("metric %s: %d time bins without an element left out", defn.name, empty)
     if left_out:
         log.info("metric %s: %d parts of zero total weight left out", defn.name, left_out)
-    if (empty or left_out) and not parts:  # not the value of an empty set: the sum of no part would be 0
-        return float("nan")
+    if not parts and (empty or left_out or defn.inner_aggregator.name != "sum"):
+        return float("nan")      # every part is left out: not the value of an empty set, where a sum would be 0
     outer_w = np.array(part_w, dtype=float) if defn.outer_weights is not None else None
     return aggregate(defn.outer_aggregator, np.array(parts, dtype=float), outer_w)
 
@@ -154,13 +155,14 @@ def evaluate_metric(
       the value 0 with the inner aggregator `sum`; with any other one it has no value and is left out of the
       outer aggregation, with its outer weight. If every window is left out, the metric is nan. The outer
       weight of an empty window is 0.
-    - Other partition keys: the scheme cannot know the parts that no element has. The provider gives at least
-      one element for every part that the metric needs, with the value 0 if nothing happens there (for
-      example a link without a passage).
+    - Other partition keys: the scheme knows only the parts that hold an element. With the inner aggregator `sum`
+      and no outer weights, the provider gives an element with the value 0 for each empty part (for example a
+      district without a trip). In every other case it gives none, because an empty part is left out.
     - No element: without a partition key there is always exactly one part, the whole set, even when it is
       empty. The `sum` of no values is 0, every other aggregator of no values is nan. So a plain sum of no
       element is 0, a mean over the hours of sums of no element is 0, and a mean over the hours of means of no
-      element is nan. With another partition key, an empty set has no parts.
+      element is nan. With another partition key and an inner aggregator other than `sum`, every part is left out
+      and the metric is nan; with `sum`, the set has no parts.
     - Missing partition key: the elements without a value of the key form one more part, and a warning gives
       their number. A filter on that column can exclude them.
     - Outer weights: see `MetricDefinition.outer_weights`.

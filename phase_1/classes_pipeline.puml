@@ -288,6 +288,7 @@ package "zrt.builder" as P_build {
     +relative_outputs() : str
   }
   class BuildError
+  class ScenarioError
   interface Applier {
     +name: str
     +apply(value, draft, context) : None
@@ -398,6 +399,7 @@ package "zrt.hosts" as P_hosts {
     +stderr: str
   }
   class HostError
+  class ConnectionLost
   class "hosts functions" as F_hosts << (M,#FFF3B0) >> {
     +check_safe_path(path, what) : str
     +files_are_here(host) : bool
@@ -407,6 +409,7 @@ package "zrt.hosts" as P_hosts {
 RunBuilder -down-> ApplierRegistry
 RunBuilder .down.> RunFolder
 RunBuilder ..> BuildError
+BuildError <|-- ScenarioError
 ApplierRegistry -down-> Applier
 ApplierRegistry -down-> Check
 Applier ..> RunFolderDraft
@@ -424,6 +427,7 @@ LocalHost ..|> Host
 SshHost ..|> Host
 Host ..> CommandResult
 Host ..> HostError
+HostError <|-- ConnectionLost
 LocalHost -[hidden]right- SshHost
 CommandResult -[hidden]right- HostError
 HostError -[hidden]right- F_hosts
@@ -436,6 +440,7 @@ legend bottom left
 <$sym_holds> holds
 <$sym_uses> creates, calls or reads
 <$sym_offers> implements a Protocol
+<$sym_inherits> inherits
 endlegend
 @enduml
 
@@ -447,7 +452,7 @@ title Phase 1, level 2 (view 4 of 10): classes of zrt.executor, zrt.flow, zrt.re
 package "zrt.cli" as P_cli {
   class "cli functions" as F_cli << (M,#FFF3B0) >> {
     +main(argv, host_factory) : int
-    +make_host(name, settings) : Host
+    +make_host(name, settings, state_dir, game_options) : Host
     +build_parser() : ArgumentParser
     +cmd_settings(args, settings, factory) : int
     +cmd_validate(args, settings, factory) : int
@@ -581,7 +586,7 @@ package "zrt.executor" as P_exec {
     +poll_seconds: float
     +sleep: Callable
     +max_poll_errors: int
-    +run_all(folders) : list[RunRecord]
+    +run_all(folders, on_record, on_submit, handles) : list[RunRecord]
   }
   class RunExecutor {
     +settings: PersonalSettings
@@ -589,6 +594,7 @@ package "zrt.executor" as P_exec {
     +poll_seconds: float
     +sleep: Callable
     +submit(folder) : JobHandle
+    +find_job(folder) : JobHandle | None
     +state(handle) : str
     +finish(handle) : RunRecord
     +failure_record(folder, message, job_id) : RunRecord
@@ -612,7 +618,7 @@ package "zrt.executor" as P_exec {
   }
   class "slurm functions" as F_slurm << (M,#FFF3B0) >> {
     +JAVA_MODULES: tuple
-    +render_job_script(folder, run, overrides, settings, scenario_dir, options) : str
+    +render_job_script(folder, run, overrides, settings, scenario_dir, options, built_at) : str
     +parse_sacct(text) : tuple
     +map_state(slurm_state) : str
   }

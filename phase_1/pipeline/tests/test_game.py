@@ -18,7 +18,7 @@ from zrt.flow import EvaluationFile, ExperimentFlow, PendingBatch
 from zrt.game import FLEET_FILE, PERSONS_FILE, GameRun, expected, load_game, sample_counts, simulate, stream_seed, systematic
 from zrt.game.appliers import game_registry
 from zrt.game.host import GAME_CODE_VERSION, GAME_MODEL_TAG, GameHost, prepare_game
-from zrt.hosts import LocalHost
+from zrt.hosts import CommandResult, LocalHost
 from zrt.executor.slurm import map_state, parse_sacct
 from zrt.metrics import MetricExtractor, RunOutputs
 
@@ -261,6 +261,8 @@ def test_game_host_answers_sbatch_sacct_and_the_git_checks(tmp_path):
     assert host.run("git -C /x rev-parse HEAD").stdout.strip() == GAME_CODE_VERSION
     assert host.run("git -C /x describe --tags --exact-match").stdout.strip() == GAME_MODEL_TAG
     assert host.run("sacct -j 4", check=False).returncode == 1       # an unknown job
+    queue = host.run('squeue -h -u "$USER" -n zrt-x -o "%i|%T|%o|%k"', login_shell=True, check=False)
+    assert queue == CommandResult(0, "", "")                          # the jobs of the game end at once
     assert host.run("echo hello").stdout.strip() == "hello"          # every other command goes to LocalHost
     assert isinstance(host, LocalHost)
 
@@ -336,6 +338,7 @@ def simulated_car_km(run: GameRun) -> float:
 
 
 def test_flow_metrics_are_close_to_the_closed_form(tmp_path):
+    pytest.importorskip("botorch")      # the check of a search experiment needs it
     flow = make_flow(tmp_path, GameHost())
     flow.check()
     profiles = [pilot_profile(20), pilot_profile(60, 1.0)]
@@ -503,3 +506,31 @@ def test_a_resumed_flow_polls_a_job_that_the_first_process_submitted(tmp_path):
     flow2.run()
     assert not set(host1.submitted) & set(host2.submitted)
     assert set(host1.submitted) | set(host2.submitted) == {f"game-quick-r{i:04d}" for i in range(10)} | {"game-quick-ref"}
+
+
+@pytest.mark.parametrize("accepted", [7, 8])        # the reference run, the 6 runs of the design, a run of the next batch
+def test_a_search_with_refused_runs_goes_on_as_an_uninterrupted_one(tmp_path, accepted):
+    whole_file = small_game_experiment(tmp_path / "whole", 3)
+    flow, host = game_experiment(tmp_path / "whole", whole_file)
+    expected = flow.run()
+
+    cut_file = small_game_experiment(tmp_path / "cut", 3)
+    flow1, host1 = game_experiment(tmp_path / "cut", cut_file)
+    submit = host1._sbatch
+
+    def refuse(script):
+        if len(host1.submitted) >= accepted:
+            return CommandResult(1, "", "sbatch: error: refused")
+        return submit(script)
+
+    host1._sbatch = refuse
+    with pytest.raises(RuntimeError, match=r"(?s)no job could be submitted.*The batch is kept"):
+        flow1.run()
+    assert len(load_yaml(flow1.evaluations_path, EvaluationFile).evaluations) == 6
+    kept = load_yaml(flow1.pending_path, PendingBatch).runs
+    assert len([r for r in kept if r.evaluation is not None]) == accepted - 7
+    flow2, host2 = game_experiment(tmp_path / "cut", cut_file)
+    assert flow2.run() == expected
+    assert load_yaml(flow2.evaluations_path, EvaluationFile).evaluations == \
+        load_yaml(flow.evaluations_path, EvaluationFile).evaluations
+    assert len(host1.submitted) + len(host2.submitted) == len(host.submitted)

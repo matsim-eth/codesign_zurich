@@ -238,10 +238,11 @@ class SearchDriver:
         return out
 
     def _reserve_profiles(self, n: int, position: int = 0) -> list[Profile]:
-        """`n` repeats, with new seeds, of the worst eps-best responses of the policies of the current front.
+        """`n` runs, with new seeds, at the estimated worst eps-best responses of the policies of the current front.
 
-        The targets go round the policies of the front; without a front the runs are ordinary proposals.
-        `position` is the number of reserve runs already made: the seed of a repeat is a function of the settings'
+        Such a response is a candidate of the operator, so no earlier run need have simulated it. The targets go
+        round the policies of the front; without a front the runs are ordinary proposals.
+        `position` is the number of reserve runs already made: the seed of a run is a function of the settings'
         seed and of its position (`run_seed`). The seeds are far from each other, because MATSim starts the random
         numbers of iteration i from seed + i, so that close seeds would share random numbers. Other runs have no seed
         of their own: the flow gives each of them one, from the seed of the run settings and the number of the run.
@@ -271,7 +272,7 @@ class SearchDriver:
         initial design runs once, and a failed run of it is not run again. It is skipped when the prior evaluations
         hold at least as many runs as it has points; a prior with fewer runs gets the remaining design points. If too
         few runs completed to fit the models, the next batches are space-filling.
-        The last `reserve` runs of the budget repeat, with new seeds, the worst responses of the front.
+        The last `reserve` runs of the budget go, with new seeds, to the estimated worst responses of the front.
         """
         s = self.settings
         self.evaluations = list(prior or [])
